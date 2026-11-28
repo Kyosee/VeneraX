@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:venera/components/components.dart';
 import 'package:venera/foundation/app.dart';
@@ -26,7 +27,8 @@ const _folder = 'Reading';
 const _sourceKey = 'favorites_scroll_test';
 
 void main() {
-  TestWidgetsFlutterBinding.ensureInitialized();
+  final binding = TestWidgetsFlutterBinding.ensureInitialized();
+  const memoryChannel = MethodChannel('flutter_memory_info');
   final favorites = LocalFavoritesManager();
   final type = ComicType.fromKey(_sourceKey);
   late Directory temp;
@@ -101,6 +103,12 @@ void main() {
   });
 
   setUp(() {
+    // Widget tests clear native channel mocks after every test.
+    binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      memoryChannel,
+      (call) async =>
+          call.method == 'getFreePhysicalMemorySize' ? 4 << 30 : null,
+    );
     appdata.implicitData.clear();
     appdata.settings['language'] = 'en-US';
     appdata.settings['comicDisplayMode'] = 'detailed';
@@ -115,6 +123,10 @@ void main() {
   });
 
   tearDown(() async {
+    binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      memoryChannel,
+      null,
+    );
     debugDefaultTargetPlatformOverride = null;
     await appdata.saveData(false);
   });
