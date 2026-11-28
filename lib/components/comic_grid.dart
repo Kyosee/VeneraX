@@ -72,13 +72,11 @@ class _SliverGridComicsState extends State<SliverGridComics> {
 
   @override
   void didUpdateWidget(covariant SliverGridComics oldWidget) {
-    if (!comics.isEqualTo(widget.comics)) {
-      comics.clear();
-      for (var comic in widget.comics) {
-        if (_isVisible(comic)) {
-          comics.add(comic);
-        }
-      }
+    final updatedComics = widget.comics.where(_isVisible).toList();
+    final itemsChanged = !comics.isEqualTo(updatedComics);
+    // Equal identities can still carry refreshed titles, covers and metadata.
+    comics = updatedComics;
+    if (itemsChanged) {
       generateHeroID();
     }
     super.didUpdateWidget(oldWidget);

@@ -25,6 +25,8 @@ mixin _LocalFavoritesActions on SelectionMixin<_LocalFavoritesPage, Comic> {
 
   void updateComics();
 
+  void updateFilteredComics();
+
   void downloadSelected() async {
     if (!await ensureDownloadStorageWritable()) return;
     // Build the tasks first, then enqueue them in one batch so the queue is
@@ -399,6 +401,9 @@ mixin _LocalFavoritesActions on SelectionMixin<_LocalFavoritesPage, Comic> {
                                 }
                               }
                             }
+                            if (option == 'move') {
+                              _removeMissingComicsFromView(comics);
+                            }
                             App.rootContext.pop();
                             updateComics();
                             _cancel();
@@ -439,11 +444,26 @@ mixin _LocalFavoritesActions on SelectionMixin<_LocalFavoritesPage, Comic> {
 
   void _cancel() => exitSelectMode();
 
+  void _removeMissingComicsFromView(Iterable<FavoriteItem> changedComics) {
+    final folders = scopeFolders;
+    final removed = changedComics.where((comic) {
+      return !folders.any(
+        (folder) => manager.comicExists(folder, comic.id, comic.type),
+      );
+    }).toSet();
+    if (removed.isEmpty) return;
+    setState(() {
+      comics.removeWhere(removed.contains);
+      updateFilteredComics();
+    });
+  }
+
   void _deleteComicWithId() {
     var toBeDeleted = selectedItems.keys
         .map((e) => e as FavoriteItem)
         .toList();
     LocalFavoritesManager().batchDeleteComics(widget.folder, toBeDeleted);
+    _removeMissingComicsFromView(toBeDeleted);
     _cancel();
   }
 
@@ -485,5 +505,7 @@ mixin _LocalFavoritesActions on SelectionMixin<_LocalFavoritesPage, Comic> {
       manager.deleteComicWithId(widget.folder, c.id, c.type);
       showUndo(() => manager.addComic(widget.folder, c));
     }
+    // A dismissed tile must disappear before the asynchronous reload finishes.
+    _removeMissingComicsFromView([c]);
   }
 }

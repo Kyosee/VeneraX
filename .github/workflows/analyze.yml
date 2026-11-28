@@ -73,6 +73,7 @@ jobs:
           test/webdav_custom_covers_test.dart
           test/sync_skip_test.dart
           test/history_single_delete_test.dart
+          test/favorites_scroll_position_test.dart
           test/reader_rotation_transition_test.dart
           test/reader_settings_search_test.dart
           test/ocr_detector_preprocess_test.dart

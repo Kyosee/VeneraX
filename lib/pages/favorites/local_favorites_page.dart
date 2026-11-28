@@ -340,6 +340,7 @@ class _LocalFavoritesPageState extends State<_LocalFavoritesPage>
     return splitFavoriteTags(comic.tags).authors;
   }
 
+  @override
   void updateFilteredComics() {
     filteredComics = filterComics(comics);
     _applySorting();
@@ -593,8 +594,11 @@ class _LocalFavoritesPageState extends State<_LocalFavoritesPage>
       title = "All".tl;
     }
     final currentComics = visibleComics;
+    final isInitialLoading = isLoading && comics.isEmpty;
 
     Widget body = SmoothCustomScrollView(
+      // Keep the loading viewport from overwriting the folder's saved offset.
+      key: isInitialLoading ? const PageStorageKey('loading') : null,
       controller: scrollController,
       scrollbarTopPadding: context.padding.top + 56,
       slivers: [
@@ -929,7 +933,8 @@ class _LocalFavoritesPageState extends State<_LocalFavoritesPage>
           if (hasActiveFilters)
             SliverToBoxAdapter(child: buildFilterChips(context)),
         ],
-        if (isLoading)
+        // Retain the list and its scroll extent during background refreshes.
+        if (isInitialLoading)
           SliverToBoxAdapter(
             child: SizedBox(
               height: 200,
@@ -995,6 +1000,7 @@ class _LocalFavoritesPageState extends State<_LocalFavoritesPage>
                         c.id,
                         (c as FavoriteItem).type,
                       );
+                      _removeMissingComicsFromView([c]);
                     },
                   ),
                 MenuEntry(
