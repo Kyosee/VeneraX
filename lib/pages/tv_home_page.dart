@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:venera/components/components.dart';
+import 'package:venera/components/tv_focus_card.dart';
 import 'package:venera/foundation/app.dart';
 import 'package:venera/foundation/appdata.dart';
 import 'package:venera/foundation/comic_source/comic_source.dart';
@@ -11,7 +12,6 @@ import 'package:venera/foundation/local.dart';
 import 'package:venera/foundation/read_later.dart';
 import 'package:venera/foundation/reading_widget.dart';
 import 'package:venera/pages/comic_details_page/comic_page.dart';
-import 'package:venera/pages/comic_source_page.dart';
 import 'package:venera/pages/disclaimer.dart';
 import 'package:venera/pages/favorites/favorites_page.dart';
 import 'package:venera/pages/reader/reader.dart';
@@ -63,6 +63,9 @@ class _TvHomePageState extends State<TvHomePage> with RouteAware {
   (ComicType, String)? returnCard;
   bool openedCard = false;
   bool restoreCard = false;
+  final navigationFocus = FocusNode(debugLabel: 'TV navigation');
+  final navigationButtons = List.generate(4, (_) => FocusNode());
+  bool navigationFocused = true;
 
   @override
   void didChangeDependencies() {
@@ -118,6 +121,10 @@ class _TvHomePageState extends State<TvHomePage> with RouteAware {
   void dispose() {
     App.rootRouteObserver.unsubscribe(this);
     cardFocus.dispose();
+    navigationFocus.dispose();
+    for (final node in navigationButtons) {
+      node.dispose();
+    }
     stores.removeListener(refresh);
     if (App.mainNavigatorKey == App.rootNavigatorKey) {
       App.mainNavigatorKey = null;
@@ -130,6 +137,7 @@ class _TvHomePageState extends State<TvHomePage> with RouteAware {
   });
 
   void select(_Shelf value) {
+    if (shelf == value) return;
     returnCard = null;
     openedCard = false;
     restoreCard = false;
@@ -330,6 +338,8 @@ class _TvHomePageState extends State<TvHomePage> with RouteAware {
     setState(() => importing = true);
     try {
       await const ImportComic().files();
+    } catch (error) {
+      if (mounted) context.showMessage(message: error.toString());
     } finally {
       if (mounted) setState(() => importing = false);
     }
@@ -342,46 +352,196 @@ class _TvHomePageState extends State<TvHomePage> with RouteAware {
         label: Text(label.tl),
       );
 
+  Future<void> chooseFolders() async {
+    final favorites = LocalFavoritesManager();
+    await showDialog<void>(
+      context: context,
+      builder: (dialog) => StatefulBuilder(
+        builder: (context, updateDialog) => AlertDialog(
+          title: Text('Favorites'.tl),
+          content: SizedBox(
+            width: 460,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ListTile(
+                    autofocus: true,
+                    title: Text('All'.tl),
+                    trailing: selectedFolders.isEmpty
+                        ? const Icon(Icons.check)
+                        : null,
+                    onTap: () {
+                      selectedFolders.clear();
+                      Navigator.pop(dialog);
+                    },
+                  ),
+                  for (final name in favorites.folderNames)
+                    CheckboxListTile(
+                      title: Text(favorites.folderTree.pathLabel(name)),
+                      value: selectedFolders.contains(name),
+                      onChanged: (selected) => updateDialog(() {
+                        selected == true
+                            ? selectedFolders.add(name)
+                            : selectedFolders.remove(name);
+                      }),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialog),
+              child: Text('Done'.tl),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (mounted) refresh();
+  }
+
+  Future<void> showCardActions(_TvEntry item) async {
+    final selected = await showDialog<String>(
+      context: context,
+      builder: (dialog) => SimpleDialog(
+        title: Text(
+          item.comic.title,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
+        children: [
+          for (final label in [
+            if (item.canRead) 'Read',
+            if (item.canOpenDetails) 'Details',
+            'Favorite',
+            if (item.comic is History) 'Remove history',
+            'Cancel',
+          ])
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(dialog, label),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Text(label.tl),
+              ),
+            ),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    switch (selected) {
+      case 'Read':
+        await read(item);
+      case 'Details':
+        details(item);
+      case 'Favorite':
+        editFavorite(item);
+      case 'Remove history':
+        removeHistory(item.comic as History);
+    }
+  }
+
+  void showSources() => showDialog<void>(
+    context: context,
+    builder: (dialog) => AlertDialog(
+      title: Text('Comic Sources'.tl),
+      scrollable: true,
+      content: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Manage sources on your phone, then restore a WebDAV backup on TV.'
+                .tl,
+          ),
+          const SizedBox(height: 16),
+          for (final source in ComicSource.all())
+            ListTile(title: Text(source.name)),
+        ],
+      ),
+      actions: [
+        TextButton(
+          autofocus: true,
+          onPressed: () => Navigator.pop(dialog),
+          child: Text('Close'.tl),
+        ),
+      ],
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     return PopScope(
-      canPop: shelf == _Shelf.home,
+      canPop: shelf == _Shelf.home && navigationFocused,
       onPopInvokedWithResult: (popped, _) {
-        if (!popped) select(_Shelf.home);
+        if (popped) return;
+        if (navigationFocused) select(_Shelf.home);
+        navigationButtons[shelf.index < 4 ? shelf.index : 0].requestFocus();
       },
       child: Scaffold(
         body: SafeArea(
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 14),
+            padding: EdgeInsets.symmetric(
+              horizontal: MediaQuery.sizeOf(context).width * 0.05,
+              vertical: 16,
+            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    Text(
-                      'VeneraX TV',
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
-                    const Spacer(),
-                    for (final tab in _Shelf.values.take(4))
-                      Padding(
-                        padding: const EdgeInsets.only(left: 4),
-                        child: TextButton(
-                          autofocus: tab == _Shelf.home,
-                          style: TextButton.styleFrom(
-                            backgroundColor: shelf == tab
-                                ? colors.secondaryContainer
-                                : null,
+                Focus(
+                  focusNode: navigationFocus,
+                  canRequestFocus: false,
+                  onFocusChange: (value) =>
+                      setState(() => navigationFocused = value),
+                  child: Row(
+                    children: [
+                      if (MediaQuery.sizeOf(context).width >= 850)
+                        Expanded(
+                          child: Text(
+                            'VeneraX TV',
+                            style: Theme.of(context).textTheme.titleLarge,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                           ),
-                          onPressed: () => select(tab),
-                          child: Text(labels[tab.index].tl),
                         ),
-                      ),
-                  ],
+                      for (final tab in _Shelf.values.take(4))
+                        Expanded(
+                          child: Padding(
+                            padding: const EdgeInsets.only(left: 4),
+                            child: TextButton(
+                              autofocus: tab == _Shelf.home,
+                              focusNode: navigationButtons[tab.index],
+                              style: TextButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 10,
+                                ),
+                                backgroundColor: shelf == tab
+                                    ? colors.secondaryContainer
+                                    : null,
+                              ),
+                              onPressed: () => select(tab),
+                              child: Text(
+                                labels[tab.index].tl,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
-                const Divider(),
-                Expanded(child: content()),
+                const SizedBox(height: 12),
+                Expanded(child: FocusTraversalGroup(child: content())),
+                const SizedBox(height: 8),
+                Text(
+                  'D-pad: browse   OK: open   Hold OK: more   Back: navigation'
+                      .tl,
+                  style: Theme.of(context).textTheme.bodySmall,
+                  maxLines: 2,
+                ),
               ],
             ),
           ),
@@ -391,7 +551,6 @@ class _TvHomePageState extends State<TvHomePage> with RouteAware {
   }
 
   Widget content() {
-    final favorites = LocalFavoritesManager();
     return CustomScrollView(
       key: PageStorageKey(shelf),
       slivers: [
@@ -399,7 +558,8 @@ class _TvHomePageState extends State<TvHomePage> with RouteAware {
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 12),
             child: Text(
-              labels[shelf.index].tl,
+              (shelf == _Shelf.home ? 'Continue reading' : labels[shelf.index])
+                  .tl,
               style: Theme.of(context).textTheme.headlineMedium,
             ),
           ),
@@ -409,19 +569,6 @@ class _TvHomePageState extends State<TvHomePage> with RouteAware {
             spacing: 12,
             runSpacing: 8,
             children: [
-              if (shelf == _Shelf.home) ...[
-                for (final tab in [_Shelf.local, _Shelf.later])
-                  action(
-                    labels[tab.index],
-                    icons[tab.index],
-                    () => select(tab),
-                  ),
-                action(
-                  'Comic Sources',
-                  Icons.extension_outlined,
-                  () => context.to(() => const ComicSourcePage()),
-                ),
-              ],
               if (shelf == _Shelf.local)
                 OutlinedButton.icon(
                   onPressed: importing ? null : importComic,
@@ -434,6 +581,7 @@ class _TvHomePageState extends State<TvHomePage> with RouteAware {
                   Icons.phonelink,
                   () => context.to(() => const TvPairingPage()),
                 ),
+                action('Comic Sources', Icons.extension_outlined, showSources),
                 action(
                   'WebDAV Sync',
                   Icons.sync,
@@ -458,28 +606,7 @@ class _TvHomePageState extends State<TvHomePage> with RouteAware {
                 ),
               ],
               if (shelf == _Shelf.favorites) ...[
-                FilterChip(
-                  label: Text('All'.tl),
-                  selected: selectedFolders.isEmpty,
-                  onSelected: (_) {
-                    selectedFolders.clear();
-                    refresh();
-                  },
-                ),
-                for (final name in favorites.folderNames)
-                  FilterChip(
-                    key: ValueKey(name),
-                    label: Text(favorites.folderTree.pathLabel(name)),
-                    selected: selectedFolders.contains(name),
-                    onSelected: (selected) {
-                      if (selected) {
-                        selectedFolders.add(name);
-                      } else {
-                        selectedFolders.remove(name);
-                      }
-                      refresh();
-                    },
-                  ),
+                action('Choose folders', Icons.folder_outlined, chooseFolders),
                 action(
                   'Network Favorites',
                   Icons.cloud_outlined,
@@ -489,13 +616,14 @@ class _TvHomePageState extends State<TvHomePage> with RouteAware {
             ],
           ),
         ),
-        if (shelf == _Shelf.home)
+        if (shelf == _Shelf.settings)
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.only(top: 22),
               child: Text(
-                'Continue reading'.tl,
-                style: Theme.of(context).textTheme.titleLarge,
+                'Use your phone for typing and source setup. Reading stays on TV.'
+                    .tl,
+                style: Theme.of(context).textTheme.bodyLarge,
               ),
             ),
           ),
@@ -516,9 +644,50 @@ class _TvHomePageState extends State<TvHomePage> with RouteAware {
               }
               final items = snapshot.requireData;
               if (items.isEmpty) {
-                return SliverFillRemaining(
-                  hasScrollBody: false,
-                  child: Center(child: Text('No comics'.tl)),
+                return SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 24),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'No comics'.tl,
+                          style: Theme.of(context).textTheme.titleLarge,
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          'Open a local comic or restore your library with WebDAV.'
+                              .tl,
+                        ),
+                        const SizedBox(height: 18),
+                        Wrap(
+                          spacing: 16,
+                          runSpacing: 12,
+                          children: [
+                            OutlinedButton.icon(
+                              onPressed: importing ? null : importComic,
+                              icon: const Icon(Icons.file_open_outlined),
+                              label: Text('Import Comics'.tl),
+                            ),
+                            action(
+                              'Pair with phone',
+                              Icons.phonelink,
+                              () => context.to(() => const TvPairingPage()),
+                            ),
+                            action(
+                              'WebDAV Sync',
+                              Icons.sync,
+                              () => context.to(
+                                () => const DataSyncSettings(
+                                  section: 'WebDAV Sync',
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
                 );
               }
               if (shelf != _Shelf.history) return grid(items);
@@ -556,6 +725,24 @@ class _TvHomePageState extends State<TvHomePage> with RouteAware {
               );
             },
           ),
+        if (shelf == _Shelf.home)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 16),
+              child: Wrap(
+                spacing: 16,
+                runSpacing: 12,
+                children: [
+                  for (final tab in [_Shelf.local, _Shelf.later])
+                    action(
+                      labels[tab.index],
+                      icons[tab.index],
+                      () => select(tab),
+                    ),
+                ],
+              ),
+            ),
+          ),
       ],
     );
   }
@@ -563,11 +750,14 @@ class _TvHomePageState extends State<TvHomePage> with RouteAware {
   Widget grid(List<_TvEntry> items) => SliverPadding(
     padding: const EdgeInsets.symmetric(vertical: 12),
     sliver: SliverGrid.builder(
-      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-        maxCrossAxisExtent: 370,
-        mainAxisExtent: 100,
-        mainAxisSpacing: 10,
-        crossAxisSpacing: 10,
+      gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+        maxCrossAxisExtent: 240,
+        mainAxisExtent: (MediaQuery.sizeOf(context).height * 0.52).clamp(
+          230,
+          340,
+        ),
+        mainAxisSpacing: 18,
+        crossAxisSpacing: 18,
       ),
       itemCount: items.length,
       findChildIndexCallback: (key) {
@@ -590,89 +780,56 @@ class _TvHomePageState extends State<TvHomePage> with RouteAware {
             : comic;
         final primaryIsDetails =
             shelf == _Shelf.favorites || shelf == _Shelf.later;
-        return Card(
+        return TvFocusCard(
           key: ValueKey((item.type, comic.id)),
-          margin: EdgeInsets.zero,
-          clipBehavior: Clip.antiAlias,
-          child: Row(
+          focusNode: isReturnCard ? cardFocus : null,
+          onPressed: () {
+            if (primaryIsDetails && item.canOpenDetails) {
+              details(item);
+            } else if (item.canRead) {
+              read(item);
+            } else {
+              showCardActions(item);
+            }
+          },
+          onMore: () => showCardActions(item),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Expanded(
-                child: InkWell(
-                  focusNode: isReturnCard ? cardFocus : null,
-                  focusColor: Theme.of(context).colorScheme.primaryContainer,
-                  onTap: primaryIsDetails
-                      ? (item.canOpenDetails ? () => details(item) : null)
-                      : (item.canRead ? () => read(item) : null),
-                  child: Row(
-                    children: [
-                      SizedBox(
-                        width: 64,
-                        height: double.infinity,
-                        child: image == null
-                            ? const Icon(Icons.menu_book_outlined)
-                            : Image(
-                                image: ResizeImage.resizeIfNeeded(
-                                  160,
-                                  null,
-                                  image,
-                                ),
-                                fit: BoxFit.cover,
-                                errorBuilder: (_, _, _) =>
-                                    const Icon(Icons.menu_book_outlined),
-                              ),
+                child: image == null
+                    ? const Icon(Icons.menu_book_outlined)
+                    : Image(
+                        image: ResizeImage.resizeIfNeeded(320, null, image),
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, _, _) =>
+                            const Icon(Icons.menu_book_outlined),
                       ),
-                      Expanded(
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 8),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Text(
-                                comic.title,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: Theme.of(context).textTheme.titleMedium,
-                              ),
-                              Text(
-                                !item.canRead
-                                    ? 'This comic is no longer available'.tl
-                                    : progress?.description ??
-                                          'Start reading'.tl,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
               ),
-              PopupMenuButton<String>(
-                tooltip: 'More'.tl,
-                onSelected: (value) {
-                  switch (value) {
-                    case 'Read':
-                      read(item);
-                    case 'Details':
-                      details(item);
-                    case 'Favorite':
-                      editFavorite(item);
-                    case 'Remove history':
-                      removeHistory(comic as History);
-                  }
-                },
-                itemBuilder: (_) => [
-                  for (final label in [
-                    if (item.canRead) 'Read',
-                    if (item.canOpenDetails) 'Details',
-                    'Favorite',
-                    if (comic is History) 'Remove history',
-                  ])
-                    PopupMenuItem(value: label, child: Text(label.tl)),
-                ],
+              Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      comic.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(
+                        context,
+                      ).textTheme.titleMedium?.copyWith(fontSize: 18),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      !item.canRead
+                          ? 'This comic is no longer available'.tl
+                          : progress?.description ?? 'Start reading'.tl,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
               ),
             ],
           ),

@@ -4,6 +4,7 @@ import 'package:dynamic_color/dynamic_color.dart';
 import 'package:flex_seed_scheme/flex_seed_scheme.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:venera/components/tv_theme.dart';
 import 'package:venera/foundation/tv_platform.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -369,7 +370,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
             var isPaddingCheckError =
                 viewPaddingTop <= 0 || viewPaddingTop > 200;
 
-            if (isPaddingCheckError && Platform.isAndroid) {
+            if (isPaddingCheckError && Platform.isAndroid && !isTvApp) {
               widget = MediaQuery(
                   data: MediaQuery.of(context).copyWith(
                     viewPadding: const EdgeInsets.only(
@@ -386,6 +387,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
 
             widget = OverlayWidget(widget);
             if (isTvApp) {
+              widget = Theme(data: tvTheme(Theme.of(context)), child: widget);
               widget = Shortcuts(shortcuts: const {
                 SingleActivator(LogicalKeyboardKey.select): ActivateIntent(),
               }, child: widget);

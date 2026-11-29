@@ -213,13 +213,14 @@ mixin _ChapterSelectionMixin<T extends StatefulWidget> on State<T> {
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Tooltip(
-            message: "Batch manage".tl,
-            child: IconButton(
-              icon: const Icon(Icons.checklist_rounded),
-              onPressed: enterSelectMode,
+          if (!isTvApp)
+            Tooltip(
+              message: "Batch manage".tl,
+              child: IconButton(
+                icon: const Icon(Icons.checklist_rounded),
+                onPressed: enterSelectMode,
+              ),
             ),
-          ),
           Tooltip(
             message: "Order".tl,
             child: IconButton(
@@ -231,13 +232,14 @@ mixin _ChapterSelectionMixin<T extends StatefulWidget> on State<T> {
               onPressed: onToggleOrder,
             ),
           ),
-          Tooltip(
-            message: "Customize chapter order".tl,
-            child: IconButton(
-              icon: const Icon(Icons.reorder_rounded),
-              onPressed: onCustomizeOrder,
+          if (!isTvApp)
+            Tooltip(
+              message: "Customize chapter order".tl,
+              child: IconButton(
+                icon: const Icon(Icons.reorder_rounded),
+                onPressed: onCustomizeOrder,
+              ),
             ),
-          ),
         ],
       ),
     );

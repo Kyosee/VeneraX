@@ -13,6 +13,7 @@ import 'package:venera/components/related_sources_dialog.dart';
 import 'package:venera/components/rich_comment_content.dart';
 import 'package:venera/foundation/app.dart';
 import 'package:venera/foundation/appdata.dart';
+import 'package:venera/foundation/tv_platform.dart';
 import 'package:venera/foundation/chapter_duplicates.dart';
 import 'package:venera/foundation/comic_collection_store.dart';
 import 'package:venera/foundation/comic_cover_store.dart';
@@ -107,7 +108,9 @@ ImageProvider comicDetailCoverProvider({
   required String cover,
   required LocalComic? localComic,
 }) {
-  final custom = ComicCoverStore.fileFor(ComicCoverStore.reference(sourceKey, id));
+  final custom = ComicCoverStore.fileFor(
+    ComicCoverStore.reference(sourceKey, id),
+  );
   if (custom != null) return CachedImageProvider('file://${custom.path}');
   if (ComicCollectionStore.isCollectionSourceKey(sourceKey)) {
     final current = ComicCollectionStore.find(id)?.displayCover;
@@ -444,12 +447,14 @@ class _ComicPageState extends LoadingState<ComicPage, ComicDetails>
           slivers: [
             ...buildTitle(horizontalInset),
             inset(buildActions()),
-            inset(buildRelatedSources()),
-            inset(buildDescription()),
+            if (!isTvApp) inset(buildRelatedSources()),
+            if (!isTvApp) inset(buildDescription()),
             inset(buildChapters()),
-            inset(buildComments()),
-            inset(buildThumbnails()),
-            inset(buildRecommend()),
+            if (!isTvApp) ...[
+              inset(buildComments()),
+              inset(buildThumbnails()),
+              inset(buildRecommend()),
+            ],
             SliverPadding(
               padding: EdgeInsets.only(
                 bottom: context.padding.bottom + 80,
@@ -880,7 +885,8 @@ class _ComicPageState extends LoadingState<ComicPage, ComicDetails>
         child: Text(comic.title),
       ),
       actions: [
-        if (ComicCollectionStore.isCollectionSourceKey(widget.sourceKey))
+        if (!isTvApp &&
+            ComicCollectionStore.isCollectionSourceKey(widget.sourceKey))
           IconButton(
             icon: Icon(
               ComicCollectionStore.detailDisplayMode ==
@@ -896,17 +902,18 @@ class _ComicPageState extends LoadingState<ComicPage, ComicDetails>
                     .tl,
             onPressed: _toggleCollectionDetailMode,
           ),
-        if (!isDownloaded)
+        if (!isTvApp && !isDownloaded)
           IconButton(
             onPressed: download,
             icon: const Icon(Icons.download_outlined),
             tooltip: 'Download'.tl,
           ),
-        IconButton(
-          onPressed: share,
-          icon: const Icon(Icons.share),
-          tooltip: 'Share'.tl,
-        ),
+        if (!isTvApp)
+          IconButton(
+            onPressed: share,
+            icon: const Icon(Icons.share),
+            tooltip: 'Share'.tl,
+          ),
         if (widget.sourceKey == 'local' ||
             ComicSource.find(widget.sourceKey)?.loadComicInfo != null)
           IconButton(
@@ -916,10 +923,11 @@ class _ComicPageState extends LoadingState<ComicPage, ComicDetails>
             icon: const Icon(Icons.refresh),
             tooltip: 'Refresh'.tl,
           ),
-        IconButton(
-          onPressed: showMoreActions,
-          icon: const Icon(Icons.more_horiz),
-        ),
+        if (!isTvApp)
+          IconButton(
+            onPressed: showMoreActions,
+            icon: const Icon(Icons.more_horiz),
+          ),
       ],
     );
 
@@ -1010,6 +1018,12 @@ class _ComicPageState extends LoadingState<ComicPage, ComicDetails>
         ],
       );
     }
+    if (isTvApp) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(14),
+        child: SizedBox(width: width, height: width / 0.72, child: cover),
+      );
+    }
     return GestureDetector(
       onTap: () => _viewCover(context),
       onLongPress: () => _saveCover(context),
@@ -1037,7 +1051,10 @@ class _ComicPageState extends LoadingState<ComicPage, ComicDetails>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SelectableText(comic.title, style: titleStyle),
+        if (isTvApp)
+          Text(comic.title, style: titleStyle)
+        else
+          SelectableText(comic.title, style: titleStyle),
         if (comic.subTitle?.trim().isNotEmpty == true) ...[
           const SizedBox(height: 6),
           SelectableText(
@@ -1064,11 +1081,13 @@ class _ComicPageState extends LoadingState<ComicPage, ComicDetails>
           pagesText: comic.maxPage?.toString(),
           showTitle: false,
           showDescription: false,
-          onTapAuthor: (author, namespace) {
-            onTapTag(author, namespace ?? 'author');
-          },
-          onTapTag: onTapTag,
-          enableLongPressCopy: true,
+          onTapAuthor: isTvApp
+              ? null
+              : (author, namespace) {
+                  onTapTag(author, namespace ?? 'author');
+                },
+          onTapTag: isTvApp ? null : onTapTag,
+          enableLongPressCopy: !isTvApp,
         ),
       ],
     );
@@ -1103,6 +1122,7 @@ class _ComicPageState extends LoadingState<ComicPage, ComicDetails>
       return SizedBox(
         height: isWide && maxHeight != null ? maxHeight : 52,
         child: FilledButton.icon(
+          autofocus: isTvApp,
           onPressed: read,
           style: filledStyle,
           icon: const Icon(Icons.play_arrow_rounded),
@@ -1120,6 +1140,7 @@ class _ComicPageState extends LoadingState<ComicPage, ComicDetails>
       label: Text("Start".tl),
     );
     final continueButton = FilledButton.icon(
+      autofocus: isTvApp,
       onPressed: continueRead,
       style: filledStyle,
       icon: const Icon(Icons.menu_book_rounded),
@@ -1161,7 +1182,7 @@ class _ComicPageState extends LoadingState<ComicPage, ComicDetails>
               spacing: 8,
               runSpacing: 8,
               children: [
-                if (data!.isLiked != null)
+                if (!isTvApp && data!.isLiked != null)
                   _ActionButton(
                     icon: const Icon(Icons.favorite_border_rounded),
                     activeIcon: const Icon(Icons.favorite_rounded),
@@ -1189,7 +1210,7 @@ class _ComicPageState extends LoadingState<ComicPage, ComicDetails>
                   text: 'Read Later'.tl,
                   onPressed: toggleReadLater,
                 ),
-                if (source?.commentsLoader != null)
+                if (!isTvApp && source?.commentsLoader != null)
                   _ActionButton(
                     icon: const Icon(Icons.chat_bubble_outline_rounded),
                     text: (comic.commentCount ?? 'Comments'.tl).toString(),
@@ -1200,10 +1221,11 @@ class _ComicPageState extends LoadingState<ComicPage, ComicDetails>
                 // not: neither rides the backup, so a comic enabled on one
                 // device showed no button at all on another, with nothing to
                 // tap and no hint why. preTranslate explains and offers to fix.
-                if (ImageTranslationService.isEnabledForComic(
-                  comic.id,
-                  comic.sourceKey,
-                ))
+                if (!isTvApp &&
+                    ImageTranslationService.isEnabledForComic(
+                      comic.id,
+                      comic.sourceKey,
+                    ))
                   Builder(
                     builder: (context) {
                       var manager = PreTranslationTaskManager.instance;
