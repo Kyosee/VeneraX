@@ -89,6 +89,8 @@ class _ComicImageState extends State<ComicImage> with WidgetsBindingObserver {
   Object? _lastException;
   ImageStreamCompleterHandle? _completerHandle;
 
+  final _rawImageKey = GlobalKey();
+
   static final Map<int, Size> _cache = {};
 
   static clear() => _cache.clear();
@@ -158,12 +160,28 @@ class _ComicImageState extends State<ComicImage> with WidgetsBindingObserver {
   }
 
   bool containsPoint(Offset point) {
-    if (!mounted) {
+    if (!mounted || _imageInfo == null || _lastException != null) {
       return false;
     }
-    var renderBox = context.findRenderObject() as RenderBox;
-    var localPoint = renderBox.globalToLocal(point);
-    return renderBox.paintBounds.contains(localPoint);
+    final renderBox = isShownSplit
+        ? context.findRenderObject()
+        : _rawImageKey.currentContext?.findRenderObject();
+    if (renderBox is! RenderBox || !renderBox.attached || !renderBox.hasSize) {
+      return false;
+    }
+    final localPoint = renderBox.globalToLocal(point);
+    if (!renderBox.paintBounds.contains(localPoint)) return false;
+    if (isShownSplit) return true;
+    final image = _imageInfo!.image;
+    final fitted = applyBoxFit(
+      widget.fit ?? BoxFit.scaleDown,
+      Size(image.width.toDouble(), image.height.toDouble()) / _imageInfo!.scale,
+      renderBox.size,
+    );
+    final paintedRect = widget.alignment
+        .resolve(Directionality.maybeOf(context))
+        .inscribe(fitted.destination, Offset.zero & renderBox.size);
+    return paintedRect.contains(localPoint);
   }
 
   void _updateInvertColors() {
@@ -300,6 +318,7 @@ class _ComicImageState extends State<ComicImage> with WidgetsBindingObserver {
     required AlignmentGeometry alignment,
   }) {
     return RawImage(
+      key: isShownSplit ? null : _rawImageKey,
       // Do not clone the image, because RawImage is a stateless wrapper.
       // The image will be disposed by the state that owns it (this one, or the
       // enhancement stage for its processed copy) when it is not needed

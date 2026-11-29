@@ -903,12 +903,20 @@ class _ReaderSettingsState extends State<ReaderSettings> {
                     : null,
                 useDeviceSettings: useDeviceSpecificSettings,
               ),
-              _SwitchSetting(
-                title: 'Long press to zoom'.tl,
-                settingKey: 'enableLongPressToZoom',
+              SelectSetting(
+                title: 'Long press action'.tl,
+                settingKey: 'longPressAction',
+                optionTranslation: {
+                  'menu': 'Image actions'.tl,
+                  'zoom': 'Zoom image'.tl,
+                  'none': 'Not enable'.tl,
+                },
+                help:
+                    'Long press an image to open its actions. On desktop, right-click the image.'
+                        .tl,
                 onChanged: () {
                   setState(() {});
-                  widget.onChanged?.call('enableLongPressToZoom');
+                  widget.onChanged?.call('longPressAction');
                 },
                 comicId: isEnabledSpecificSettings ? widget.comicId : null,
                 comicSource: isEnabledSpecificSettings
@@ -916,7 +924,7 @@ class _ReaderSettingsState extends State<ReaderSettings> {
                     : null,
                 useDeviceSettings: useDeviceSpecificSettings,
               ),
-              if (_effectiveSetting('enableLongPressToZoom') == true)
+              if (_effectiveSetting('longPressAction') == 'zoom')
                 SelectSetting(
                   title: "Long press zoom position".tl,
                   settingKey: "longPressZoomPosition",

@@ -31,6 +31,7 @@ void main() {
     appdata.settings['readerNightMode'] = false;
     appdata.settings['readerNightModeFollowSystem'] = false;
     appdata.settings['showPageNumberInReader'] = true;
+    appdata.settings['longPressAction'] = 'menu';
   });
 
   Future<void> open(
@@ -81,6 +82,78 @@ void main() {
       await tester.tap(section);
       await tester.pumpAndSettle();
       expect(find.text(description), findsOneWidget);
+    });
+  }
+
+  for (final scope in ['global', 'device', 'comic']) {
+    testWidgets('long press action edits the $scope scope', (tester) async {
+      if (scope != 'global') {
+        appdata.settings.setEnabledDeviceSpecificSettings(true);
+        appdata.settings.setDeviceReaderSetting('longPressAction', 'none');
+      }
+      if (scope == 'comic') {
+        appdata.settings.setEnabledComicSpecificSettings(
+          'comic',
+          'source',
+          true,
+        );
+      }
+      final changed = <String>[];
+      await open(tester, onChanged: changed.add);
+      await search(tester, 'Long press action');
+      await select(tester, 'Long press action');
+      expect(find.text('Long press zoom position'), findsNothing);
+      expect(
+        find.text(scope == 'global' ? 'Image actions' : 'Not enable'),
+        findsOneWidget,
+      );
+      await tester.runAsync(() async {
+        await tester.tap(find.widgetWithText(ListTile, 'Long press action'));
+      });
+      await tester.pumpAndSettle();
+      await tester.runAsync(() async {
+        await tester.tap(find.text('Zoom image').last);
+        await appdata.saveData(false);
+      });
+      await tester.pumpAndSettle();
+      expect(
+        appdata.settings.getReaderSetting('comic', 'source', 'longPressAction'),
+        'zoom',
+      );
+      expect(
+        appdata.settings['longPressAction'],
+        scope == 'global' ? 'zoom' : 'menu',
+      );
+      if (scope == 'comic') {
+        expect(
+          appdata.settings.getDeviceReaderSetting('longPressAction'),
+          'none',
+        );
+      }
+      expect(find.text('Long press zoom position'), findsOneWidget);
+      expect(changed, ['longPressAction']);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
+  for (final locale in ['en-US', 'zh-CN', 'zh-TW']) {
+    testWidgets('hidden long press zoom option links to action in $locale', (
+      tester,
+    ) async {
+      appdata.settings['language'] = locale;
+      await open(tester);
+      await search(tester, 'Long press zoom position'.tl);
+      await select(tester, 'Long press zoom position');
+      expect(find.text('Long press action'.tl).hitTestable(), findsOneWidget);
+      expect(find.text('Image actions'.tl), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('settings-search-highlight')),
+        findsOneWidget,
+      );
+      expect(appdata.settings['longPressAction'], 'menu');
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
     });
   }
 

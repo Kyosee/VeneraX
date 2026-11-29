@@ -1996,7 +1996,10 @@ class _ContinuousModeState extends State<_ContinuousMode>
   @override
   void handleDoubleTap(Offset location) {
     if (reader.effectiveSetting('quickCollectImage') == 'DoubleTap') {
-      context.readerScaffold.addImageFavorite();
+      final target = getImageTargetByOffset(location);
+      if (target != null) {
+        context.readerScaffold.addImageFavorite(target: target);
+      }
       return;
     }
     double target;
@@ -2016,7 +2019,7 @@ class _ContinuousModeState extends State<_ContinuousMode>
 
   @override
   void handleLongPressDown(Offset location) {
-    if (!reader.effectiveSetting('enableLongPressToZoom') ||
+    if (reader.effectiveSetting('longPressAction') != 'zoom' ||
         delayedIsScrolling) {
       return;
     }
@@ -2038,7 +2041,7 @@ class _ContinuousModeState extends State<_ContinuousMode>
 
   @override
   void handleLongPressUp(Offset location) {
-    if (!reader.effectiveSetting('enableLongPressToZoom')) {
+    if (!isLongPressing) {
       return;
     }
     double target = photoViewController.getInitialScale!.call()!;
@@ -2112,28 +2115,26 @@ class _ContinuousModeState extends State<_ContinuousMode>
   }
 
   @override
-  Future<Uint8List?> getImageByOffset(Offset offset) async {
-    var imageKey = getImageKeyByOffset(offset);
-    if (imageKey == null) return null;
-    if (imageKey.startsWith("file://")) {
-      return await File(imageKey.substring(7)).readAsBytes();
-    } else {
-      final cache = await CacheManager().findCache(
-        "$imageKey@${context.reader.type.sourceKey}@${context.reader.cid}@${context.reader.eid}",
-      );
-      return cache?.readAsBytes();
-    }
-  }
-
-  @override
-  String? getImageKeyByOffset(Offset offset) {
-    String? imageKey;
-    for (var imageState in imageStates) {
+  _ReaderImageTarget? getImageTargetByOffset(Offset offset) {
+    if (reader.isLoading) return null;
+    for (final imageState in imageStates) {
       if ((imageState as _ComicImageState).containsPoint(offset)) {
-        imageKey = (imageState.widget.image as ReaderImageProvider).imageKey;
+        final provider = imageState.widget.image;
+        if (provider is! ReaderImageProvider) continue;
+        final chapter = reader.widget.chapters == null
+            ? 1
+            : reader.widget.chapters!.ids.toList().indexOf(provider.eid) + 1;
+        final images = _continuousChapterImages[chapter];
+        if (images == null || images.isEmpty) return null;
+        return _ReaderImageTarget(
+          provider: provider,
+          chapter: chapter,
+          maxPage: images.length,
+          coverKey: images.first,
+        );
       }
     }
-    return imageKey;
+    return null;
   }
 }
 

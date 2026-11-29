@@ -39,7 +39,7 @@ class _SettingsSearchEntry {
   String? get fallbackTitle => switch (title) {
     'Paged comic reading mode' => 'Adaptive reading mode',
     'Night mode color' || 'Night mode intensity' => 'Night mode',
-    'Long press zoom position' => 'Long press to zoom',
+    'Long press zoom position' => 'Long press action',
     'Custom tap-to-turn zones' => 'Page turn mode',
     'Top edge tap' ||
     'Bottom edge tap' ||
@@ -105,7 +105,7 @@ class _SettingsSearchEntry {
       if (const [
         'Page turn mode',
         'Double tap to zoom',
-        'Long press to zoom',
+        'Long press action',
         'Long press zoom position',
         'Turn page by volume keys',
         'Custom tap-to-turn zones',
@@ -388,7 +388,11 @@ final _settingsSearchIndex = <_SettingsSearchEntry>[
   _SettingsSearchEntry("Mouse scroll speed", 1, keywords: ["scroll"]),
   _SettingsSearchEntry("Number of images preloaded", 1, keywords: ["preload"]),
   _SettingsSearchEntry("Double tap to zoom", 1, keywords: ["gesture", "zoom"]),
-  _SettingsSearchEntry("Long press to zoom", 1, keywords: ["gesture", "zoom"]),
+  _SettingsSearchEntry(
+    'Long press action',
+    1,
+    keywords: ['gesture', 'zoom', 'image actions', 'right-click'],
+  ),
   _SettingsSearchEntry("Long press zoom position", 1, keywords: ["zoom"]),
   _SettingsSearchEntry('Custom tap-to-turn zones', 1, keywords: ['gesture']),
   _SettingsSearchEntry('Top edge tap', 1, keywords: ['gesture']),

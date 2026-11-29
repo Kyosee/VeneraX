@@ -882,7 +882,10 @@ class _GalleryModeState extends State<_GalleryMode>
   @override
   void handleDoubleTap(Offset location) {
     if (reader.effectiveSetting('quickCollectImage') == 'DoubleTap') {
-      context.readerScaffold.addImageFavorite();
+      final target = getImageTargetByOffset(location);
+      if (target != null) {
+        context.readerScaffold.addImageFavorite(target: target);
+      }
       return;
     }
     // 评论页等非图片页没有对应的 PhotoViewController，置空保护避免空指针
@@ -892,7 +895,7 @@ class _GalleryModeState extends State<_GalleryMode>
 
   @override
   void handleLongPressDown(Offset location) {
-    if (!reader.effectiveSetting('enableLongPressToZoom') || fingers != 1) {
+    if (reader.effectiveSetting('longPressAction') != 'zoom' || fingers != 1) {
       return;
     }
     var photoViewController = photoViewControllers[reader.page];
@@ -914,7 +917,7 @@ class _GalleryModeState extends State<_GalleryMode>
 
   @override
   void handleLongPressUp(Offset location) {
-    if (!reader.effectiveSetting('enableLongPressToZoom') || !isLongPressing) {
+    if (!isLongPressing) {
       return;
     }
     var photoViewController = photoViewControllers[reader.page];
@@ -991,48 +994,27 @@ class _GalleryModeState extends State<_GalleryMode>
   }
 
   @override
-  Future<Uint8List?> getImageByOffset(Offset offset) async {
-    ReaderImageProvider? provider;
-    for (var imageState in imageStates) {
-      if ((imageState as _ComicImageState).containsPoint(offset)) {
-        provider = imageState.widget.image as ReaderImageProvider;
-      }
-    }
-    if (provider == null) return null;
-    if (provider.imageKey.startsWith("file://")) {
-      return await File(provider.imageKey.substring(7)).readAsBytes();
-    } else {
-      final cache = await CacheManager().findCache(
-        "${provider.imageKey}@${provider.sourceKey}@${provider.cid}@${provider.eid}",
-      );
-      return cache?.readAsBytes();
-    }
-  }
-
-  @override
-  String? getImageKeyByOffset(Offset offset) {
-    var range = getCurrentPageImageRange();
+  _ReaderImageTarget? getImageTargetByOffset(Offset offset) {
+    final images = reader.images;
+    if (reader.isLoading || images == null || images.isEmpty) return null;
+    final range = getCurrentPageImageRange();
     if (range == null) return null;
-
-    var (startIndex, endIndex) = range;
-    int actualImageCount = endIndex - startIndex;
-
-    if (actualImageCount == 1) {
-      return reader.images![startIndex];
-    }
-
-    for (var imageState in imageStates) {
+    for (final imageState in imageStates) {
       if ((imageState as _ComicImageState).containsPoint(offset)) {
-        var imageKey =
-            (imageState.widget.image as ReaderImageProvider).imageKey;
-        int index = reader.images!.indexOf(imageKey);
-        if (index >= startIndex && index < endIndex) {
-          return imageKey;
+        final provider = imageState.widget.image;
+        if (provider is ReaderImageProvider &&
+            provider.page > range.$1 &&
+            provider.page <= range.$2) {
+          return _ReaderImageTarget(
+            provider: provider,
+            chapter: reader.chapter,
+            maxPage: images.length,
+            coverKey: images.first,
+          );
         }
       }
     }
-
-    return reader.images![startIndex];
+    return null;
   }
 }
 

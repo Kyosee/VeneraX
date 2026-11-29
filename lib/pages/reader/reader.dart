@@ -50,6 +50,7 @@ import 'package:venera/foundation/shortcuts.dart';
 import 'package:venera/foundation/wide_page_split.dart';
 import 'package:venera/network/download.dart';
 import 'package:venera/network/images.dart';
+import 'package:venera/pages/favorites/favorites_page.dart' show addFavorite;
 import 'package:venera/pages/image_favorites_page/image_favorites_page.dart';
 import 'package:venera/pages/reader/auto_page_turning_button.dart';
 import 'package:venera/pages/reader/auto_scroll_activity.dart';
@@ -1668,6 +1669,20 @@ enum ReaderMode {
   }
 }
 
+class _ReaderImageTarget {
+  const _ReaderImageTarget({
+    required this.provider,
+    required this.chapter,
+    required this.maxPage,
+    required this.coverKey,
+  });
+
+  final ReaderImageProvider provider;
+  final int chapter;
+  final int maxPage;
+  final String coverKey;
+}
+
 abstract interface class _ImageViewController {
   void toPage(int page);
 
@@ -1707,7 +1722,5 @@ abstract interface class _ImageViewController {
   /// stand down to avoid false triggers.
   bool get isImageZoomed;
 
-  Future<Uint8List?> getImageByOffset(Offset offset);
-
-  String? getImageKeyByOffset(Offset offset);
+  _ReaderImageTarget? getImageTargetByOffset(Offset offset);
 }

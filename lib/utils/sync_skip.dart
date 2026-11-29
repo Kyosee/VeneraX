@@ -80,6 +80,7 @@ const syncSkipCategories = <SyncSkipCategory>[
       "autoPageTurningMode",
       "autoScrollSpeed",
       "enableLongPressToZoom",
+      "longPressAction",
       "longPressZoomPosition",
       "enableTurnPageByVolumeKey",
       "enableClockAndBatteryInfoInReader",

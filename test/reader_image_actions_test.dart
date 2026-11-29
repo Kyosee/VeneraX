@@ -1,0 +1,998 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:venera/components/components.dart';
+import 'package:venera/components/window_frame.dart';
+import 'package:venera/foundation/app.dart';
+import 'package:venera/foundation/appdata.dart';
+import 'package:venera/foundation/cache_manager.dart';
+import 'package:venera/foundation/comic_source/comic_source.dart';
+import 'package:venera/foundation/comic_type.dart';
+import 'package:venera/foundation/favorites.dart';
+import 'package:venera/foundation/history.dart';
+import 'package:venera/foundation/image_provider/reader_image.dart';
+import 'package:venera/foundation/js_engine.dart';
+import 'package:venera/foundation/local.dart';
+import 'package:venera/foundation/log.dart';
+import 'package:venera/foundation/res.dart';
+import 'package:venera/foundation/sqlite_connection.dart';
+import 'package:venera/network/images.dart';
+import 'package:venera/network/download.dart';
+import 'package:venera/pages/reader/reader.dart';
+import 'package:venera/utils/translations.dart';
+
+class _CachedPage implements File {
+  _CachedPage(this.bytes);
+
+  final Uint8List bytes;
+
+  @override
+  String get path => 'reader-actions-test.png';
+
+  @override
+  Future<Uint8List> readAsBytes() async => bytes;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _PageCache implements CacheManager {
+  _PageCache(this.pages);
+
+  final Map<String, File> pages;
+  final requests = <String>[];
+
+  @override
+  Future<File?> findCache(String key, [int duration = 604800000]) async {
+    requests.add(key);
+    return pages[key];
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+void main() {
+  final binding = TestWidgetsFlutterBinding.ensureInitialized();
+  const memoryChannel = MethodChannel('flutter_memory_info');
+  const windowChannel = MethodChannel('window_manager');
+  const sourceKey = 'reader_image_actions_test';
+  const comicId = 'image-actions';
+  const favoriteFolder = 'Reader menu favorites';
+  const chapters = ComicChapters({
+    'first': 'First chapter',
+    'second': 'Second chapter',
+  });
+  final chapterImages = {
+    for (final chapter in ['first', 'second'])
+      chapter: [
+        for (var page = 1; page <= 4; page++)
+          'https://reader.invalid/$chapter/$page.png',
+      ],
+  };
+  final chapterRequests = <String?>[];
+  late Directory temp;
+  late ComicSource source;
+  late _PageCache cache;
+  late ui.Image pixels;
+  late Uint8List imageBytes;
+
+  setUpAll(() async {
+    Log.isMuted = true;
+    temp = Directory.systemTemp.createTempSync('reader-image-actions-');
+    App.dataPath = temp.path;
+    App.cachePath = '${temp.path}/cache';
+    await appdata.init();
+    await AppTranslation.init();
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    try {
+      await JsEngine().init();
+      await ComicSourceManager().init();
+      await LocalManager().init();
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+    await HistoryManager().init();
+    ImageFavoriteManager().init();
+    await LocalFavoritesManager().init();
+    LocalFavoritesManager().createFolder(favoriteFolder);
+    source = ComicSource(
+      'Image actions test',
+      sourceKey,
+      null,
+      null,
+      null,
+      null,
+      const [],
+      null,
+      null,
+      null,
+      null,
+      (id, chapter) async {
+        chapterRequests.add(chapter);
+        return Res(List<String>.of(chapterImages[chapter]!));
+      },
+      (image, cid, eid) async {
+        throw const HttpException('Network is disabled in this test');
+      },
+      null,
+      '',
+      '',
+      '1.0.0',
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      false,
+      false,
+      null,
+      null,
+    );
+    ComicSourceManager().add(source);
+    final recorder = ui.PictureRecorder();
+    ui.Canvas(recorder).drawColor(Colors.green, ui.BlendMode.src);
+    final picture = recorder.endRecording();
+    pixels = await picture.toImage(300, 450);
+    imageBytes = (await pixels.toByteData(
+      format: ui.ImageByteFormat.png,
+    ))!.buffer.asUint8List();
+    picture.dispose();
+    cache = _PageCache({
+      for (final chapter in chapterImages.entries)
+        for (final image in chapter.value)
+          ImageDownloader.imageCacheKey(image, sourceKey, comicId, chapter.key):
+              _CachedPage(imageBytes),
+    });
+    CacheManager.instance = cache;
+  });
+
+  setUp(() {
+    binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      windowChannel,
+      (call) async => false,
+    );
+    binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      memoryChannel,
+      (call) async =>
+          call.method == 'getFreePhysicalMemorySize' ? 4 << 30 : null,
+    );
+    cache.requests.clear();
+    chapterRequests.clear();
+    final favorite = ImageFavoriteManager().find(comicId, sourceKey);
+    if (favorite != null) {
+      ImageFavoriteManager().deleteImageFavorite(favorite.images.toList());
+    }
+    LocalFavoritesManager().deleteComicWithId(
+      favoriteFolder,
+      comicId,
+      ComicType(source.intKey),
+    );
+  });
+
+  tearDown(() {
+    binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      windowChannel,
+      null,
+    );
+    binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      memoryChannel,
+      null,
+    );
+    App.mainNavigatorKey = null;
+  });
+
+  tearDownAll(() async {
+    ImageDownloader.cancelAllLoadingImages();
+    await appdata.saveData(false);
+    LocalFavoritesManager().close();
+    HistoryManager().close();
+    LocalManager().close();
+    ComicSourceManager().remove(sourceKey);
+    JsEngine().dispose();
+    CacheManager.instance = null;
+    pixels.dispose();
+    Log.isMuted = false;
+    debugDefaultTargetPlatformOverride = null;
+    final parent = Directory.systemTemp.absolute.path;
+    if (!temp.absolute.path.startsWith('$parent${Platform.pathSeparator}')) {
+      throw StateError('Test directory must remain inside system temp');
+    }
+    await temp.delete(recursive: true);
+  });
+
+  Future<void> pumpIo(WidgetTester tester) async {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 10)),
+    );
+    await tester.pump(const Duration(milliseconds: 20));
+  }
+
+  Future<void> drain(WidgetTester tester, Future<void> Function() work) async {
+    var done = false;
+    Object? failure;
+    StackTrace? failureStack;
+    // Shared database queues must not retain a completed test's fake zone.
+    await tester.runAsync(() async {
+      unawaited(
+        work().then(
+          (_) => done = true,
+          onError: (Object error, StackTrace stack) {
+            failure = error;
+            failureStack = stack;
+            done = true;
+          },
+        ),
+      );
+    });
+    for (var i = 0; i < 500 && !done; i++) {
+      await pumpIo(tester);
+    }
+    if (failure != null) Error.throwWithStackTrace(failure!, failureStack!);
+    expect(done, isTrue, reason: 'Reader writes must settle before teardown');
+  }
+
+  Future<({dynamic reader, dynamic view, History history})> openReader(
+    WidgetTester tester, {
+    ReaderMode mode = ReaderMode.galleryLeftToRight,
+    int initialPage = 1,
+    int perScreen = 1,
+    bool seamless = false,
+    String longPressAction = 'menu',
+    String quickCollectImage = 'No',
+  }) async {
+    for (final entry in <String, dynamic>{
+      'language': 'en-US',
+      'readerMode': mode.key,
+      'adaptiveReading': false,
+      'readerScreenPicNumberForLandscape': perScreen,
+      'readerScreenPicNumberForPortrait': perScreen,
+      'showSingleImageOnFirstPage': false,
+      'splitWidePages': 'off',
+      'showChapterComments': false,
+      'enableContinuousChapterReading': seamless,
+      'enableClockAndBatteryInfoInReader': false,
+      'enableTurnPageByVolumeKey': false,
+      'autoRemoveFromReadLater': false,
+      'autoFullscreenOnRead': false,
+      'enablePageAnimation': false,
+      'enableDoubleTapToZoom': true,
+      'enableTapToTurnPages': false,
+      'limitImageWidth': false,
+      'readerCenterPageOnTurn': false,
+      'readerPageSpacing': 0.0,
+      'preloadImageCount': 0,
+      'quickCollectImage': quickCollectImage,
+      'autoFavoriteCover': false,
+      'localFavoritesFirst': true,
+      'autoCloseFavoritePanel': false,
+      'longPressAction': longPressAction,
+      'galleryFillScreen': false,
+    }.entries) {
+      appdata.settings[entry.key] = entry.value;
+    }
+    for (final chapter in chapterImages.entries) {
+      for (var i = 0; i < chapter.value.length; i++) {
+        for (final resize in [false, true]) {
+          PaintingBinding.instance.imageCache.putIfAbsent(
+            ReaderImageProvider(
+              chapter.value[i],
+              sourceKey,
+              comicId,
+              chapter.key,
+              i + 1,
+              enableResize: resize,
+            ),
+            () => OneFrameImageStreamCompleter(
+              SynchronousFuture(ImageInfo(image: pixels.clone())),
+            ),
+          );
+        }
+      }
+    }
+    final history = History.fromMap({
+      'id': comicId,
+      'type': source.intKey,
+      'title': 'Image actions test',
+      'ep': 1,
+      'page': initialPage,
+    });
+    App.mainNavigatorKey = App.rootNavigatorKey;
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: App.rootNavigatorKey,
+        navigatorObservers: [App.rootRouteObserver],
+        builder: (context, child) => WindowFrame(OverlayWidget(child!)),
+        home: Scaffold(
+          body: Reader(
+            type: ComicType(source.intKey),
+            cid: comicId,
+            name: 'Image actions test',
+            chapters: chapters,
+            history: history,
+            initialChapter: 1,
+            initialPage: initialPage,
+            author: '',
+            tags: const [],
+          ),
+        ),
+      ),
+    );
+    final dynamic reader = tester.state(find.byType(Reader));
+    for (var i = 0; i < 50; i++) {
+      await pumpIo(tester);
+      if (!reader.isLoading &&
+          find.byType(ComicImage).evaluate().isNotEmpty &&
+          PaintingBinding.instance.imageCache.pendingImageCount == 0) {
+        break;
+      }
+    }
+    await tester.pumpAndSettle();
+    final dynamic view = tester.state(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget.runtimeType.toString() ==
+            (mode.isGallery ? '_GalleryMode' : '_ContinuousMode'),
+      ),
+    );
+    expect(reader.isLoading, isFalse);
+    expect(tester.takeException(), isNull);
+    return (reader: reader, view: view, history: history);
+  }
+
+  Future<void> closeReader(WidgetTester tester, History history) async {
+    await tester.pumpWidget(const SizedBox.shrink());
+    PaintingBinding.instance.imageCache.clear();
+    PaintingBinding.instance.imageCache.clearLiveImages();
+    await drain(tester, () => HistoryManager().addHistoryAsync(history));
+    await tester.pump(const Duration(minutes: 2));
+    await drain(
+      tester,
+      () => DatabaseGateway.instance.runExclusive(() async {}),
+    );
+    if (App.isDesktop) await drain(tester, () => WindowFullscreen.set(false));
+  }
+
+  Finder imageFinder(String chapter, int page) => find.byWidgetPredicate(
+    (widget) =>
+        widget is ComicImage &&
+        widget.image is ReaderImageProvider &&
+        (widget.image as ReaderImageProvider).eid == chapter &&
+        (widget.image as ReaderImageProvider).page == page,
+    skipOffstage: false,
+  );
+
+  Rect imageRect(WidgetTester tester, String chapter, int page) {
+    final element = imageFinder(chapter, page).evaluate().single;
+    final box = element.renderObject! as RenderBox;
+    return MatrixUtils.transformRect(
+      box.getTransformTo(null),
+      Offset.zero & box.size,
+    );
+  }
+
+  Offset imagePoint(WidgetTester tester, String chapter, int page) {
+    final visible = imageRect(
+      tester,
+      chapter,
+      page,
+    ).intersect(tester.getRect(find.byType(Reader)));
+    expect(visible.width, greaterThan(5));
+    expect(visible.height, greaterThan(5));
+    return visible.center;
+  }
+
+  Future<void> longPress(WidgetTester tester, Offset point) async {
+    final gesture = await tester.startGesture(point);
+    await tester.pump(const Duration(milliseconds: 600));
+    await gesture.up();
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> doubleTap(WidgetTester tester, Offset point) async {
+    await tester.tapAt(point);
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.tapAt(point);
+    await tester.pumpAndSettle();
+  }
+
+  void expectActions({required bool desktop}) {
+    expect(find.text('Collect the image'), findsOneWidget);
+    expect(find.text('Save Image'), findsOneWidget);
+    expect(find.text('Favorite comic'), findsOneWidget);
+    expect(find.text('Download chapter'), findsOneWidget);
+    expect(find.text('Copy Image'), desktop ? findsOneWidget : findsNothing);
+  }
+
+  void expectCollected(String chapter, int page, int ep) {
+    final favorite = ImageFavoriteManager().find(comicId, sourceKey)!;
+    expect(favorite.images, hasLength(1));
+    expect(favorite.images.single.eid, chapter);
+    expect(favorite.images.single.ep, ep);
+    expect(favorite.images.single.page, page);
+    expect(favorite.images.single.imageKey, chapterImages[chapter]![page - 1]);
+  }
+
+  testWidgets(
+    'touch menu collects the pressed image in a two-image spread',
+    (tester) async {
+      tester.view.physicalSize = const Size(900, 600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      for (final mode in [
+        ReaderMode.galleryLeftToRight,
+        ReaderMode.galleryRightToLeft,
+      ]) {
+        final opened = await openReader(tester, mode: mode, perScreen: 2);
+        try {
+          final point = imagePoint(tester, 'first', 2);
+          expect(opened.reader.pageImageRange, (0, 2));
+          final dynamic target = opened.view.getImageTargetByOffset(point);
+          expect(target.provider.page, 2);
+          expect(target.chapter, 1);
+          await longPress(tester, point);
+          expectActions(desktop: false);
+          expect(find.text('Chapter 1 · Page 2'), findsOneWidget);
+          await tester.tap(find.text('Collect the image'));
+          await tester.pumpAndSettle();
+          expectCollected('first', 2, 1);
+          expect(opened.reader.page, 1);
+          await longPress(tester, point);
+          expect(find.text('Uncollect image'), findsOneWidget);
+          await tester.tap(find.text('Uncollect image'));
+          await tester.pumpAndSettle();
+          expect(ImageFavoriteManager().find(comicId, sourceKey), isNull);
+          expect(tester.takeException(), isNull);
+        } finally {
+          await closeReader(tester, opened.history);
+        }
+      }
+    },
+    variant: TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+    }),
+  );
+
+  testWidgets(
+    'continuous menu uses the pressed image instead of the reading indicator',
+    (tester) async {
+      tester.view.physicalSize = const Size(430, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final opened = await openReader(
+        tester,
+        mode: ReaderMode.continuousTopToBottom,
+      );
+      try {
+        final point = imagePoint(tester, 'first', 2);
+        expect(opened.reader.page, 1);
+        await longPress(tester, point);
+        expect(find.text('Chapter 1 · Page 2'), findsOneWidget);
+        await tester.tap(find.text('Collect the image'));
+        await tester.pumpAndSettle();
+        expectCollected('first', 2, 1);
+
+        await longPress(tester, point);
+        await tester.tap(find.text('Favorite comic'));
+        await tester.pumpAndSettle();
+        final folder = find.widgetWithText(CheckboxListTile, favoriteFolder);
+        expect(folder, findsOneWidget);
+        await tester.ensureVisible(folder);
+        await tester.runAsync(() async {
+          await tester.tap(folder);
+          await appdata.saveData(false);
+        });
+        await tester.pumpAndSettle();
+        final manager = LocalFavoritesManager();
+        expect(manager.find(comicId, ComicType(source.intKey)), [
+          favoriteFolder,
+        ]);
+        final favorite = manager.getComic(
+          favoriteFolder,
+          comicId,
+          ComicType(source.intKey),
+        );
+        expect(favorite.title, 'Image actions test');
+        await tester.tap(find.text('Done'));
+        await tester.pumpAndSettle();
+        expect(folder, findsNothing);
+        expect(opened.reader.page, 1);
+        expect(tester.takeException(), isNull);
+      } finally {
+        await closeReader(tester, opened.history);
+      }
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgets(
+    'cross-chapter menu preserves the pressed chapter and cache identity',
+    (tester) async {
+      tester.view.physicalSize = const Size(430, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final opened = await openReader(
+        tester,
+        mode: ReaderMode.continuousTopToBottom,
+        initialPage: 4,
+        seamless: true,
+      );
+      try {
+        final ScrollController controller = opened.view.scrollController;
+        for (
+          var i = 0;
+          i < 30 && imageFinder('second', 1).evaluate().isEmpty;
+          i++
+        ) {
+          await pumpIo(tester);
+        }
+        expect(
+          imageFinder('second', 1),
+          findsOneWidget,
+          reason:
+              'chapters=$chapterRequests; '
+              'position=${opened.reader.chapter}:${opened.reader.page}; '
+              'maxChapter=${opened.reader.maxChapter}; '
+              'seamless=${opened.view.seamlessChapterReading}; '
+              'providers=${tester.widgetList<ComicImage>(find.byType(ComicImage)).map((image) => image.image)}',
+        );
+        final nextTop = imageRect(tester, 'second', 1).top;
+        controller.jumpTo(controller.offset + nextTop - 450);
+        await tester.pumpAndSettle();
+        expect(opened.reader.chapter, 1);
+        const separatorPoint = Offset(215, 100);
+        expect(opened.view.getImageTargetByOffset(separatorPoint), isNull);
+        await longPress(tester, separatorPoint);
+        expect(find.text('Collect the image'), findsNothing);
+        final point = imagePoint(tester, 'second', 1);
+        final dynamic target = opened.view.getImageTargetByOffset(point);
+        expect(target.chapter, 2);
+        expect(target.provider.eid, 'second');
+        expect(target.provider.page, 1);
+        cache.requests.clear();
+        final bytes = await tester.runAsync<Uint8List>(
+          () => target.provider.loadOriginal() as Future<Uint8List>,
+        );
+        expect(bytes, imageBytes);
+        expect(
+          cache.requests,
+          contains(
+            ImageDownloader.imageCacheKey(
+              chapterImages['second']!.first,
+              sourceKey,
+              comicId,
+              'second',
+            ),
+          ),
+        );
+        expect(cache.requests.any((key) => key.endsWith('@first')), isFalse);
+        await longPress(tester, point);
+        expect(find.text('Chapter 2 · Page 1'), findsOneWidget);
+        await tester.tap(find.text('Collect the image'));
+        await tester.pumpAndSettle();
+        expectCollected('second', 1, 2);
+
+        LocalManager().setNetworkBlocked(true);
+        await longPress(tester, point);
+        await tester.tap(find.text('Download chapter'));
+        for (var i = 0; i < 100; i++) {
+          await pumpIo(tester);
+          if (LocalManager().downloadingTasks.isNotEmpty) break;
+        }
+        final tasks = LocalManager().downloadingTasks;
+        expect(tasks, hasLength(1));
+        final queued = tasks.single as ImagesDownloadTask;
+        expect(queued.comicId, comicId);
+        expect(queued.chapters, ['second']);
+        expect(queued.isPaused, isTrue);
+        await tester.pump(const Duration(seconds: 3));
+        await longPress(tester, point);
+        await tester.tap(find.text('Download chapter'));
+        await tester.pumpAndSettle();
+        expect(tasks, hasLength(1));
+        expect(tasks.single, same(queued));
+        expect(find.text('Download chapter'), findsNothing);
+        expect(find.text('The comic is downloading'), findsOneWidget);
+        await tester.pump(const Duration(seconds: 3));
+
+        appdata.settings['quickCollectImage'] = 'DoubleTap';
+        await doubleTap(tester, point);
+        expect(ImageFavoriteManager().find(comicId, sourceKey), isNull);
+        expect(tester.takeException(), isNull);
+      } finally {
+        LocalManager().cancelAll();
+        LocalManager().setNetworkBlocked(false);
+        await drain(tester, LocalManager().saveCurrentDownloadingTasks);
+        final savedTasks = File('${temp.path}/downloading_tasks.json');
+        final pendingTasks = File('${savedTasks.path}.tmp');
+        // Concurrent queue saves can return before the active writer finishes.
+        bool hasSavedEmptyQueue() =>
+            savedTasks.existsSync() &&
+            savedTasks.readAsStringSync() == '[]' &&
+            !pendingTasks.existsSync();
+        for (var i = 0; i < 100 && !hasSavedEmptyQueue(); i++) {
+          await pumpIo(tester);
+        }
+        expect(hasSavedEmptyQueue(), isTrue);
+        await closeReader(tester, opened.history);
+      }
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgets(
+    'desktop right-click opens once and retains its target after a page turn',
+    (tester) async {
+      tester.view.physicalSize = const Size(900, 600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final opened = await openReader(tester, perScreen: 2);
+      try {
+        final gesture = await tester.startGesture(
+          imagePoint(tester, 'first', 2),
+          kind: PointerDeviceKind.mouse,
+          buttons: kSecondaryMouseButton,
+        );
+        await tester.pump(const Duration(milliseconds: 700));
+        expect(find.text('Collect the image'), findsNothing);
+        await gesture.up();
+        await tester.pumpAndSettle();
+        expectActions(desktop: true);
+        expect(find.text('Settings'), findsOneWidget);
+        expect(find.text('Chapters'), findsOneWidget);
+        expect(find.text('Exit'), findsOneWidget);
+        opened.reader.toNextPage();
+        await tester.pumpAndSettle();
+        expect(opened.reader.pageImageRange, (2, 4));
+        await tester.tap(find.text('Collect the image'));
+        await tester.pumpAndSettle();
+        expectCollected('first', 2, 1);
+        expect(find.text('Collect the image'), findsNothing);
+        expect(tester.takeException(), isNull);
+      } finally {
+        await closeReader(tester, opened.history);
+      }
+    },
+    variant: TargetPlatformVariant({
+      TargetPlatform.windows,
+      TargetPlatform.macOS,
+      TargetPlatform.linux,
+    }),
+  );
+
+  testWidgets(
+    'drag, cancellation, multiple fingers and mouse hold do not open actions',
+    (tester) async {
+      tester.view.physicalSize = const Size(430, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final opened = await openReader(tester);
+      try {
+        final point = imagePoint(tester, 'first', 1);
+        final drag = await tester.startGesture(point);
+        await drag.moveBy(const Offset(60, 0));
+        await tester.pump(const Duration(milliseconds: 100));
+        await drag.moveTo(point);
+        await tester.pump(const Duration(milliseconds: 700));
+        await drag.up();
+        await tester.pumpAndSettle();
+        expect(find.text('Collect the image'), findsNothing);
+
+        final canceled = await tester.startGesture(point);
+        await tester.pump(const Duration(milliseconds: 100));
+        await canceled.cancel();
+        await tester.pump(const Duration(milliseconds: 700));
+        expect(find.text('Collect the image'), findsNothing);
+
+        final first = await tester.startGesture(point, pointer: 10);
+        await tester.pump(const Duration(milliseconds: 100));
+        final second = await tester.startGesture(
+          point + const Offset(30, 0),
+          pointer: 11,
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+        await second.up();
+        await tester.pump(const Duration(milliseconds: 700));
+        await first.up();
+        await tester.pumpAndSettle();
+        expect(find.text('Collect the image'), findsNothing);
+
+        final mouse = await tester.startGesture(
+          point,
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pump(const Duration(milliseconds: 700));
+        await mouse.up();
+        await tester.pumpAndSettle();
+        expect(find.text('Collect the image'), findsNothing);
+        expect(ImageFavoriteManager().find(comicId, sourceKey), isNull);
+        expect(tester.takeException(), isNull);
+      } finally {
+        await closeReader(tester, opened.history);
+      }
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgets(
+    'gallery letterboxing does not target the current image',
+    (tester) async {
+      tester.view.physicalSize = const Size(430, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final opened = await openReader(tester);
+      try {
+        const point = Offset(215, 70);
+        expect(imageRect(tester, 'first', 1).contains(point), isFalse);
+        expect(opened.view.getImageTargetByOffset(point), isNull);
+        await longPress(tester, point);
+        expect(find.text('Collect the image'), findsNothing);
+        expect(ImageFavoriteManager().find(comicId, sourceKey), isNull);
+        expect(tester.takeException(), isNull);
+      } finally {
+        await closeReader(tester, opened.history);
+      }
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgets(
+    'none and zoom long-press choices retain their distinct behavior',
+    (tester) async {
+      tester.view.physicalSize = const Size(430, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      for (final action in ['none', 'zoom']) {
+        final opened = await openReader(tester, longPressAction: action);
+        try {
+          final gesture = await tester.startGesture(
+            imagePoint(tester, 'first', 1),
+          );
+          await tester.pump(const Duration(milliseconds: 700));
+          await tester.pump(const Duration(milliseconds: 300));
+          expect(find.text('Collect the image'), findsNothing);
+          expect(opened.view.isImageZoomed, action == 'zoom');
+          await gesture.up();
+          await tester.pumpAndSettle();
+          expect(opened.view.isImageZoomed, isFalse);
+          expect(tester.takeException(), isNull);
+        } finally {
+          await closeReader(tester, opened.history);
+        }
+      }
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgets(
+    'two-image contain gutters do not open image actions',
+    (tester) async {
+      tester.view.physicalSize = const Size(900, 600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      for (final mode in [
+        ReaderMode.galleryLeftToRight,
+        ReaderMode.galleryRightToLeft,
+      ]) {
+        final opened = await openReader(tester, mode: mode, perScreen: 2);
+        try {
+          for (final point in [const Offset(20, 300), const Offset(880, 300)]) {
+            expect(
+              [
+                imageRect(tester, 'first', 1),
+                imageRect(tester, 'first', 2),
+              ].any((rect) => rect.contains(point)),
+              isTrue,
+              reason:
+                  'The pointer is inside a slot but outside its painted art',
+            );
+            expect(opened.view.getImageTargetByOffset(point), isNull);
+            await longPress(tester, point);
+            expect(find.text('Collect the image'), findsNothing);
+          }
+          expect(ImageFavoriteManager().find(comicId, sourceKey), isNull);
+          expect(tester.takeException(), isNull);
+        } finally {
+          await closeReader(tester, opened.history);
+        }
+      }
+    },
+    variant: TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+    }),
+  );
+
+  testWidgets(
+    'zoomed spread targets its image and ignores it after a page turn',
+    (tester) async {
+      tester.view.physicalSize = const Size(900, 600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final opened = await openReader(tester, perScreen: 2);
+      try {
+        final point = imagePoint(tester, 'first', 2);
+        final left = await tester.startGesture(
+          point - const Offset(80, 0),
+          pointer: 20,
+        );
+        final right = await tester.startGesture(
+          point + const Offset(80, 0),
+          pointer: 21,
+        );
+        await tester.pump();
+        await left.moveBy(const Offset(-80, 0));
+        await right.moveBy(const Offset(80, 0));
+        await tester.pump();
+        await left.up();
+        await right.up();
+        await tester.pumpAndSettle();
+        expect(opened.view.isImageZoomed, isTrue);
+        final zoomedPoint = imagePoint(tester, 'first', 2);
+        final dynamic target = opened.view.getImageTargetByOffset(zoomedPoint);
+        expect(target.provider.page, 2);
+        await longPress(tester, zoomedPoint);
+        expect(find.text('Chapter 1 · Page 2'), findsOneWidget);
+        await tester.tap(find.text('Collect the image'));
+        await tester.pumpAndSettle();
+        expectCollected('first', 2, 1);
+        ImageFavoriteManager().deleteImageFavorite(
+          ImageFavoriteManager().find(comicId, sourceKey)!.images.toList(),
+        );
+
+        opened.reader.toNextPage();
+        await tester.pumpAndSettle();
+        expect(opened.reader.pageImageRange, (2, 4));
+        final nextPoint = imagePoint(tester, 'first', 3);
+        final dynamic nextTarget = opened.view.getImageTargetByOffset(
+          nextPoint,
+        );
+        expect(nextTarget.provider.page, 3);
+        await longPress(tester, nextPoint);
+        expect(find.text('Chapter 1 · Page 3'), findsOneWidget);
+        await tester.tap(find.text('Collect the image'));
+        await tester.pumpAndSettle();
+        expectCollected('first', 3, 1);
+        expect(tester.takeException(), isNull);
+      } finally {
+        await closeReader(tester, opened.history);
+      }
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgets(
+    'double-tap collection uses the pressed image in gallery and continuous modes',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      for (final mode in [
+        ReaderMode.galleryLeftToRight,
+        ReaderMode.galleryRightToLeft,
+        ReaderMode.continuousTopToBottom,
+      ]) {
+        tester.view.physicalSize = mode.isGallery
+            ? const Size(900, 600)
+            : const Size(430, 900);
+        final opened = await openReader(
+          tester,
+          mode: mode,
+          perScreen: mode.isGallery ? 2 : 1,
+          quickCollectImage: 'DoubleTap',
+        );
+        try {
+          expect(opened.reader.page, 1);
+          final point = imagePoint(tester, 'first', 2);
+          await doubleTap(tester, point);
+          expectCollected('first', 2, 1);
+          expect(find.text('Image actions'), findsNothing);
+          await doubleTap(tester, point);
+          expect(ImageFavoriteManager().find(comicId, sourceKey), isNull);
+          expect(tester.takeException(), isNull);
+        } finally {
+          await closeReader(tester, opened.history);
+        }
+      }
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgets(
+    'swipe collection keeps the pointer-down image across a moving boundary',
+    (tester) async {
+      tester.view.physicalSize = const Size(900, 600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      for (final mode in [
+        ReaderMode.galleryLeftToRight,
+        ReaderMode.galleryRightToLeft,
+        ReaderMode.continuousLeftToRight,
+        ReaderMode.continuousRightToLeft,
+      ]) {
+        final opened = await openReader(
+          tester,
+          mode: mode,
+          perScreen: mode.isGallery ? 2 : 1,
+          quickCollectImage: 'Swipe',
+        );
+        try {
+          await tester.pump(const Duration(milliseconds: 250));
+          final rect = imageRect(tester, 'first', 1);
+          final reverse =
+              mode == ReaderMode.galleryRightToLeft ||
+              mode == ReaderMode.continuousRightToLeft;
+          final point = Offset(
+            reverse ? rect.left + 0.1 : rect.right - 0.1,
+            250,
+          );
+          final direction = reverse ? 1.0 : -1.0;
+          final dynamic before = opened.view.getImageTargetByOffset(point);
+          expect(before.provider.page, 1);
+          final swipe = await tester.startGesture(point);
+          for (final distance in [19.0, 31.0, 1.0]) {
+            await swipe.moveBy(Offset(direction * distance, 0));
+            await tester.pump();
+          }
+          final dynamic moved = opened.view.getImageTargetByOffset(point);
+          expect(
+            moved.provider.page,
+            2,
+            reason:
+                '$mode moves a different image under the original point; '
+                'initial=$rect; now=${imageRect(tester, 'first', 1)}',
+          );
+          await swipe.moveBy(const Offset(0, 190));
+          await swipe.up();
+          await tester.pumpAndSettle();
+          expect(
+            ImageFavoriteManager().find(comicId, sourceKey),
+            isNotNull,
+            reason: '$mode collects after a completed cross-axis swipe',
+          );
+          expectCollected('first', 1, 1);
+          ImageFavoriteManager().deleteImageFavorite(
+            ImageFavoriteManager().find(comicId, sourceKey)!.images.toList(),
+          );
+
+          final cancel = await tester.startGesture(
+            imagePoint(tester, 'first', 1),
+          );
+          await cancel.moveBy(const Offset(0, 190));
+          await cancel.cancel();
+          await tester.pumpAndSettle();
+          expect(ImageFavoriteManager().find(comicId, sourceKey), isNull);
+
+          final multiPoint = imagePoint(tester, 'first', 1);
+          final first = await tester.startGesture(multiPoint, pointer: 40);
+          await first.moveBy(const Offset(0, 190));
+          final second = await tester.startGesture(
+            multiPoint + const Offset(30, 0),
+            pointer: 41,
+          );
+          await second.up();
+          await first.up();
+          await tester.pumpAndSettle();
+          expect(ImageFavoriteManager().find(comicId, sourceKey), isNull);
+          expect(tester.takeException(), isNull);
+        } finally {
+          await closeReader(tester, opened.history);
+        }
+      }
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+}

@@ -456,6 +456,7 @@ class Settings with ChangeNotifier {
     'downloadWifiOnly': false, // pause active downloads on metered networks
     'minimizeToTray': false, // Windows 关闭窗口时最小化到系统托盘
     'enableLongPressToZoom': true,
+    'longPressAction': 'menu', // menu, zoom, none
     'longPressZoomPosition': "press", // press, center
     'checkUpdateOnStart': true,
     'autoCleanHistoryDays': '0', // retention days; '0' keeps history forever

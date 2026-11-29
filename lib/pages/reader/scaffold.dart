@@ -63,11 +63,12 @@ class _ReaderScaffoldState extends State<_ReaderScaffold> {
         double mainAxisDistance = 0;
         bool startedAtEdge = false;
         bool startedZoomed = false;
+        _ReaderImageTarget? target;
         // 系统返回手势（iOS 滑动返回、安卓手势导航）从屏幕左右边缘起始；
         // 该区域起始的拖动不参与滑动收藏判定，否则返回手势会被误认成收藏。
         const edgeExclusion = 44.0;
         _imageFavoriteDragListener = _DragListener(
-          onStart: (point) {
+          onStart: (point, imageTarget) {
             crossAxisDistance = 0;
             mainAxisDistance = 0;
             var width = context.reader.size.width;
@@ -76,6 +77,7 @@ class _ReaderScaffoldState extends State<_ReaderScaffold> {
             // 图片放大后单指拖动是平移图片，不应被判成滑动收藏（#143）。
             startedZoomed =
                 context.reader._imageViewController?.isImageZoomed ?? false;
+            target = imageTarget;
           },
           onMove: (offset) {
             // 每次读取当前阅读模式：监听器只注册一次，若捕获创建时的模式，
@@ -99,12 +101,13 @@ class _ReaderScaffoldState extends State<_ReaderScaffold> {
             // 平移图片）整段手势不参与收藏判定。
             final zoomedNow =
                 context.reader._imageViewController?.isImageZoomed ?? false;
-            if (!startedAtEdge &&
+            if (target != null &&
+                !startedAtEdge &&
                 !startedZoomed &&
                 !zoomedNow &&
                 crossAxisDistance.abs() > 150 &&
                 crossAxisDistance.abs() > mainAxisDistance.abs() * 2) {
-              addImageFavorite();
+              addImageFavorite(target: target);
             }
             crossAxisDistance = 0;
             mainAxisDistance = 0;
@@ -661,13 +664,13 @@ class _ReaderScaffoldState extends State<_ReaderScaffold> {
   /// Whether the in-reader download button should show: only for online source
   /// comics (not local ones, whose images are file:// paths) that aren't already
   /// fully downloaded, and whose source can actually download (#16).
-  bool canDownloadFromReader() {
+  bool canDownloadFromReader({_ReaderImageTarget? target}) {
     final reader = context.reader;
     if (reader.type == ComicType.local) return false;
     final source = ComicSource.find(reader.type.sourceKey);
     if (source == null || source.loadComicPages == null) return false;
-    final images = reader.images;
-    if (images != null && images.isNotEmpty && images[0].contains('file://')) {
+    final imageKey = target?.provider.imageKey ?? reader.images?.firstOrNull;
+    if (imageKey?.startsWith('file://') == true) {
       return false;
     }
     return true;
@@ -677,7 +680,7 @@ class _ReaderScaffoldState extends State<_ReaderScaffold> {
   /// downloads the chapter currently open; for a single-chapter comic it
   /// downloads the whole thing. Mirrors the dedup checks the detail page uses
   /// so tapping it twice is harmless (#16).
-  void downloadFromReader() async {
+  void downloadFromReader({String? chapterId}) async {
     final reader = context.reader;
     final source = ComicSource.find(reader.type.sourceKey);
     if (source == null) return;
@@ -704,7 +707,7 @@ class _ReaderScaffoldState extends State<_ReaderScaffold> {
     }
 
     // Multi-chapter: download just the chapter currently being read.
-    final eid = reader.eid;
+    final eid = chapterId ?? reader.eid;
     final local = LocalManager().find(reader.cid, reader.type);
     if (local != null && local.downloadedChapters.contains(eid)) {
       showToast(message: "Already downloaded".tl, context: context);
@@ -730,14 +733,19 @@ class _ReaderScaffoldState extends State<_ReaderScaffold> {
     showToast(message: "Download started".tl, context: context);
   }
 
-  void addImageFavorite() async {
+  void addImageFavorite({_ReaderImageTarget? target}) async {
     // 章节评论页不是图片页：滑动收藏 / 双击收藏手势在此会被误触发，
     // 既没有可收藏的图片，按页码换算出的索引还会越过图片列表导致崩溃，直接忽略。
-    if (context.reader.isOnChapterCommentsPage) {
+    if (target == null &&
+        (context.reader.isLoading || context.reader.isOnChapterCommentsPage)) {
       return;
     }
     try {
-      if (context.reader.images![0].contains('file://')) {
+      final reader = context.reader;
+      final images = reader.images;
+      final coverKey = target?.coverKey ?? images?.firstOrNull;
+      if (coverKey == null) return;
+      if ((target?.provider.imageKey ?? coverKey).startsWith('file://')) {
         showToast(
           message: "Local comic collection is not supported at present".tl,
           context: context,
@@ -745,27 +753,34 @@ class _ReaderScaffoldState extends State<_ReaderScaffold> {
         return;
       }
       String id = context.reader.cid;
-      int ep = context.reader.chapter;
-      String eid = context.reader.eid;
+      int ep = target?.chapter ?? reader.chapter;
+      String eid = target?.provider.eid ?? reader.eid;
       String title = context.reader.history!.title;
       String subTitle = context.reader.history!.subtitle;
-      int maxPage = context.reader.images!.length;
-      int? page = await selectImage();
-      if (page == null) return;
-      page += 1;
+      int maxPage = target?.maxPage ?? images!.length;
+      int? page = target?.provider.page;
+      if (page == null) {
+        final selected = await selectImage();
+        if (!mounted ||
+            selected == null ||
+            reader.eid != eid ||
+            !identical(reader.images, images)) {
+          return;
+        }
+        page = selected + 1;
+      }
+      if (page < 1 || page > maxPage) return;
       String sourceKey = context.reader.type.sourceKey;
-      String imageKey = context.reader.images![page - 1];
+      String imageKey = target?.provider.imageKey ?? images![page - 1];
       List<String> tags = context.reader.widget.tags;
       String author = context.reader.widget.author;
 
       var epName =
-          context.reader.widget.chapters?.titles.elementAtOrNull(
-            context.reader.chapter - 1,
-          ) ??
-          "E${context.reader.chapter}";
+          context.reader.widget.chapters?.titles.elementAtOrNull(ep - 1) ??
+          "E$ep";
       var translatedTags = tags.map((e) => e.translateTagsToCN).toList();
 
-      if (_isImageLiked(page)) {
+      if (ImageFavoriteManager().has(id, sourceKey, eid, page, ep)) {
         ImageFavoriteManager().deleteImageFavorite([
           ImageFavorite(page, imageKey, null, eid, id, ep, sourceKey, epName),
         ]);
@@ -836,7 +851,7 @@ class _ReaderScaffoldState extends State<_ReaderScaffold> {
             var copy = imageFavorite.copyWith(
               page: firstPage,
               isAutoFavorite: true,
-              imageKey: context.reader.images![0],
+              imageKey: coverKey,
             );
             // 不是第一页且开启了自动收藏封面, 自动塞一个封面进去
             imageFavoritesEp = ImageFavoritesEp(
@@ -872,7 +887,9 @@ class _ReaderScaffoldState extends State<_ReaderScaffold> {
       update();
     } catch (e, stackTrace) {
       Log.error("Image Favorite", e, stackTrace);
-      showToast(message: e.toString(), context: context, seconds: 1);
+      if (mounted) {
+        showToast(message: e.toString(), context: context, seconds: 1);
+      }
     }
   }
 
@@ -1730,11 +1747,11 @@ class _ReaderScaffoldState extends State<_ReaderScaffold> {
       if (location == null) {
         return null;
       }
-      var imageKey = imageViewController!.getImageKeyByOffset(location);
-      if (imageKey == null) {
+      final target = imageViewController!.getImageTargetByOffset(location);
+      if (target == null || target.provider.eid != reader.eid) {
         return null;
       }
-      return reader.images!.indexOf(imageKey);
+      return target.provider.page - 1;
     }
   }
 
