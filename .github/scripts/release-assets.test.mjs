@@ -46,48 +46,70 @@ test('manual download links cover exactly the required full packages', () => {
   }
 });
 
-for (const [scope, extensions] of [['mobile', /\.(apk|hap)$/], ['mobile-windows', /\.(apk|hap|exe|zip)$/]]) {
+for (const [scope, extensions] of [
+  ['mobile', /\.(apk|hap)$/],
+  ['mobile-windows', /\.(apk|hap|exe|zip)$/],
+  ['android-windows-preview', /\.(apk|exe|zip)$/],
+]) {
   test(`${scope} preview links match its required packages`, () => {
-    const body = releaseDownloads('https://github.com/Kyosee/VeneraX', 'mobile-9.8.7-beta.1', '9.8.7-beta.1+654', scope);
-    const assets = [...body.matchAll(/\]\((https:[^)]+)\)/g)]
-      .map(match => decodeURIComponent(new URL(match[1]).pathname.split('/').at(-1))).sort();
+    const tag = scope === 'android-windows-preview' ? 'v9.8.7-beta.1' : 'mobile-9.8.7-beta.1';
+    const body = releaseDownloads('https://github.com/Kyosee/VeneraX', tag, '9.8.7-beta.1+654', scope);
+    const urls = [...body.matchAll(/\]\((https:[^)]+)\)/g)].map(match => new URL(match[1]));
+    const assets = urls.map(url => decodeURIComponent(url.pathname.split('/').at(-1))).sort();
     assert.deepEqual(assets, packages.filter(name => extensions.test(name))
       .map(name => name.replace('9.8.7', '9.8.7-beta.1')).sort());
+    assert.ok(urls.every(url => url.pathname.startsWith(`/Kyosee/VeneraX/releases/download/${tag}/`)));
   });
 }
 
-test('a three-platform preview cannot publish without both Windows files', (t) => {
-  const script = readFileSync(new URL('./publish-mobile-preview.sh', import.meta.url), 'utf8');
-  const check = script.replaceAll('\r\n', '\n').match(/^root="\$RUNNER_TEMP\/mobile-preview"[\s\S]*?(?=^repo_url=)/m);
-  assert.ok(check);
-  const directory = mkdtempSync(join(tmpdir(), 'venera-preview-'));
-  t.after(() => rmSync(directory, { recursive: true, force: true }));
-  const root = join(directory, 'mobile-preview');
-  for (const platform of ['android', 'windows', 'harmonyos']) mkdirSync(join(root, platform), { recursive: true });
-  for (const file of packages.filter(name => /\.(apk|hap)$/.test(name))) {
-    writeFileSync(join(root, file.endsWith('.apk') ? 'android' : 'harmonyos', file), 'package');
-  }
-  const validate = () => spawnSync(bash, ['-c', `set -euo pipefail
+for (const scope of ['mobile-windows', 'android-windows-preview']) {
+  test(`${scope} preview requires both Windows files and rejects extras`, (t) => {
+    const script = readFileSync(new URL('./publish-mobile-preview.sh', import.meta.url), 'utf8');
+    const check = script.replaceAll('\r\n', '\n').match(/^root="\$RUNNER_TEMP\/mobile-preview"[\s\S]*?(?=^repo_url=)/m);
+    assert.ok(check);
+    const directory = mkdtempSync(join(tmpdir(), 'venera-preview-'));
+    t.after(() => rmSync(directory, { recursive: true, force: true }));
+    const root = join(directory, 'mobile-preview');
+    for (const platform of ['android', 'windows', 'harmonyos']) mkdirSync(join(root, platform), { recursive: true });
+    const packageFiles = packages.filter(name => scope === 'android-windows-preview'
+      ? name.endsWith('.apk') : /\.(apk|hap)$/.test(name));
+    for (const file of packageFiles) {
+      writeFileSync(join(root, file.endsWith('.apk') ? 'android' : 'harmonyos', file), 'package');
+    }
+    const validateScript = `set -euo pipefail
     fail() { echo "$*" >&2; exit 1; }
-    RUNNER_TEMP=. PREVIEW_SCOPE=mobile-windows version=9.8.7 app_version=9.8.7+654
-    ${check[0]}
-  `], { cwd: directory, encoding: 'utf8' });
-  for (const file of ['VeneraX-9.8.7-windows-installer.exe', 'VeneraX-9.8.7-windows.zip']) {
-    const result = validate();
-    assert.equal(result.status, 1, result.stderr);
-    assert.ok(result.stderr.includes(file), result.stderr);
-    writeFileSync(join(root, 'windows', file), 'package');
-  }
-  const complete = validate();
-  assert.equal(complete.status, 0, complete.stderr);
-});
+    RUNNER_TEMP=.
+    PREVIEW_SCOPE=${scope}
+    version=9.8.7
+    app_version=9.8.7+654
+    scope=\${PREVIEW_SCOPE:-mobile}
+    ${check[0]}`;
+    const validate = () => spawnSync(bash, ['-s'], {
+      cwd: directory,
+      input: validateScript,
+      encoding: 'utf8',
+    });
+    for (const file of ['VeneraX-9.8.7-windows-installer.exe', 'VeneraX-9.8.7-windows.zip']) {
+      const result = validate();
+      assert.equal(result.status, 1, result.stderr);
+      assert.ok(result.stderr.includes(file), result.stderr);
+      writeFileSync(join(root, 'windows', file), 'package');
+    }
+    const complete = validate();
+    assert.equal(complete.status, 0, complete.stderr);
+    writeFileSync(join(root, 'harmonyos', 'unexpected.hap'), 'package');
+    const extra = validate();
+    assert.equal(extra.status, 1, extra.stderr);
+    assert.match(extra.stderr, /Unexpected additional packages/);
+  });
+}
 
 test('a new mobile draft can be used before it appears in the releases list', () => {
   const script = readFileSync(new URL('./publish-mobile-preview.sh', import.meta.url), 'utf8')
     .replaceAll('\r\n', '\n');
   const setup = script.match(/^api="repos\/\$GITHUB_REPOSITORY"[\s\S]*?(?=^read_release\(\))/m);
   assert.ok(setup, 'Mobile draft setup must exist');
-  const result = spawnSync(bash, ['-c', `set -euo pipefail
+  const draftScript = `set -euo pipefail
     root=. tag=mobile-1.0.0-beta.1 body_file=notes.md title='v1.0.0 Beta 1 (Android & HarmonyOS)'
     GITHUB_REPOSITORY=test/app GITHUB_SHA=abc123
     fail() { echo "$*" >&2; exit 1; }
@@ -102,8 +124,8 @@ test('a new mobile draft can be used before it appears in the releases list', ()
       esac
     }
     ${setup[0]}
-    [[ "$id" == 314 ]]
-  `], { encoding: 'utf8' });
+    [[ "$id" == 314 ]]`;
+  const result = spawnSync(bash, ['-s'], { input: draftScript, encoding: 'utf8' });
   assert.ifError(result.error);
   assert.equal(result.status, 0, result.stdout + result.stderr);
 });
@@ -113,6 +135,7 @@ test('prerelease titles describe only platforms with an installable package', ()
   for (const [version, files, expected] of [
     ['3.0.2-beta.2', ['a.hap', 'one.apk', 'two.apk'], 'v3.0.2 Beta 2 (Android & HarmonyOS)'],
     ['3.0.2-beta.3', ['a.hap', 'one.apk', 'installer.exe', 'portable.zip'], 'v3.0.2 Beta 3 (Android, HarmonyOS & Windows)'],
+    ['3.0.4-beta.1', ['one.apk', 'installer.exe', 'portable.zip'], 'v3.0.4 Beta 1 (Android & Windows)'],
     ['2.3.12-test.1', ['device.hap', 'HarmonyOS-TESTING.md'], 'v2.3.12 Test 1 (HarmonyOS)'],
     ['9.8.7-rc.10', packages, 'v9.8.7 RC 10 (Android, HarmonyOS, iOS, Windows, macOS & Linux)'],
   ]) {
@@ -135,9 +158,13 @@ function validate(t, { missing, empty } = {}) {
     }
   }
   writeFileSync(join(directory, 'release-assets', 'VeneraX-debug-9.8.7-654-x86_64.pkg.tar.zst'), 'debug symbols');
-  const result = spawnSync(bash, ['-c', `set -euo pipefail\n${validation}`], {
+  const validationScript = `set -euo pipefail
+app_version=9.8.7+654
+version=9.8.7
+${validation}`;
+  const result = spawnSync(bash, ['-s'], {
     cwd: directory,
-    env: { ...process.env, app_version: '9.8.7+654', version: '9.8.7' },
+    input: validationScript,
     encoding: 'utf8',
   });
   assert.ifError(result.error);

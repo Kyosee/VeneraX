@@ -23,6 +23,7 @@ on:
           - harmonyos
           - native-cache
           - mobile-preview
+          - android-windows-preview
       preview_windows:
         description: "Include Windows x64 in the Android and HarmonyOS preview"
         type: boolean
@@ -150,7 +151,7 @@ jobs:
           path: result/
   Build_Android:
     runs-on: ubuntu-22.04
-    if: ${{ github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'android' || inputs.platform == 'mobile-preview' }}
+    if: ${{ github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'android' || inputs.platform == 'mobile-preview' || inputs.platform == 'android-windows-preview' }}
     steps:
       - uses: actions/checkout@v7
       - run: rm -rf /opt/hostedtoolcache
@@ -299,7 +300,7 @@ jobs:
           retention-days: 7
   Build_Windows:
     runs-on: windows-latest
-    if: ${{ github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'windows' || (inputs.platform == 'mobile-preview' && inputs.preview_windows) }}
+    if: ${{ github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'windows' || (inputs.platform == 'mobile-preview' && inputs.preview_windows) || inputs.platform == 'android-windows-preview' }}
     steps:
       - uses: actions/checkout@v7
       - name: install dependencies
@@ -649,9 +650,12 @@ jobs:
 
   Publish_Mobile_Preview:
     if: >-
-      ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.platform == 'mobile-preview'
-          && needs.Build_Android.result == 'success' && needs.Build_HarmonyOS.result == 'success'
-          && needs.Build_Windows.result == (inputs.preview_windows && 'success' || 'skipped') }}
+      ${{ !cancelled() && github.event_name == 'workflow_dispatch'
+          && ((inputs.platform == 'mobile-preview'
+              && needs.Build_Android.result == 'success' && needs.Build_HarmonyOS.result == 'success'
+              && needs.Build_Windows.result == (inputs.preview_windows && 'success' || 'skipped'))
+            || (inputs.platform == 'android-windows-preview'
+              && needs.Build_Android.result == 'success' && needs.Build_Windows.result == 'success')) }}
     needs: [Build_Android, Build_HarmonyOS, Build_Windows]
     runs-on: ubuntu-22.04
     permissions:
@@ -666,18 +670,19 @@ jobs:
           name: apks
           path: ${{ runner.temp }}/mobile-preview/android
       - uses: actions/download-artifact@v8
+        if: inputs.platform == 'mobile-preview'
         with:
           name: harmonyos_build_arm64
           path: ${{ runner.temp }}/mobile-preview/harmonyos
       - uses: actions/download-artifact@v8
-        if: inputs.preview_windows
+        if: inputs.preview_windows || inputs.platform == 'android-windows-preview'
         with:
           name: windows_build
           path: ${{ runner.temp }}/mobile-preview/windows
       - name: Publish validated preview packages
         env:
           GH_TOKEN: ${{ github.token }}
-          PREVIEW_SCOPE: ${{ inputs.preview_windows && 'mobile-windows' || 'mobile' }}
+          PREVIEW_SCOPE: ${{ inputs.platform == 'android-windows-preview' && 'android-windows-preview' || (inputs.preview_windows && 'mobile-windows' || 'mobile') }}
         run: bash .github/scripts/publish-mobile-preview.sh
 
   Test_AppImage:

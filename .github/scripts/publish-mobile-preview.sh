@@ -8,7 +8,12 @@ cd "$GITHUB_WORKSPACE"
 app_version=$(sed -n 's/^version:[[:space:]]*//p' pubspec.yaml)
 [[ "$app_version" =~ ^([0-9]+\.[0-9]+\.[0-9]+-[0-9A-Za-z.-]+)\+[0-9]+$ ]] || fail "Expected a prerelease version in pubspec.yaml."
 version=${BASH_REMATCH[1]}
-tag="mobile-$version"
+scope=${PREVIEW_SCOPE:-mobile}
+if [[ "$scope" == "android-windows-preview" ]]; then
+  tag="v$version"
+else
+  tag="mobile-$version"
+fi
 notes="release-notes/$tag"
 [[ -s "$notes.en.md" && -s "$notes.zh-CN.md" ]] || fail "Missing release notes for $tag."
 
@@ -17,11 +22,15 @@ assets=("$root/android/VeneraX-$version.apk")
 for abi in arm64-v8a armeabi-v7a x86_64; do
   assets+=("$root/android/VeneraX-$version-$abi.apk")
 done
-assets+=("$root/harmonyos/VeneraX-$app_version-harmonyos-unsigned.hap")
-scope=${PREVIEW_SCOPE:-mobile}
 case "$scope" in
-  mobile) ;;
+  mobile)
+    assets+=("$root/harmonyos/VeneraX-$app_version-harmonyos-unsigned.hap")
+    ;;
   mobile-windows)
+    assets+=("$root/harmonyos/VeneraX-$app_version-harmonyos-unsigned.hap")
+    assets+=("$root/windows/VeneraX-$version-windows-installer.exe" "$root/windows/VeneraX-$version-windows.zip")
+    ;;
+  android-windows-preview)
     assets+=("$root/windows/VeneraX-$version-windows-installer.exe" "$root/windows/VeneraX-$version-windows.zip")
     ;;
   *) fail "Unknown preview scope: $scope" ;;
