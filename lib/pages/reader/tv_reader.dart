@@ -101,11 +101,8 @@ class _TvReaderImageProvider extends ReaderImageProvider {
   String get key => '${super.key}@tv';
 
   @override
-  ImageStreamCompleter loadImage(
-    ReaderImageProvider key,
-    ImageDecoderCallback decode,
-  ) => super.loadImage(
-    key,
-    (buffer, {getTargetSize}) => decode(buffer, getTargetSize: tvDecodeSize),
-  );
+  ui.TargetImageSizeCallback get decodeTargetSize => tvDecodeSize;
+
+  @override
+  int get softwarePixelLimit => 4 * 1024 * 1024;
 }
