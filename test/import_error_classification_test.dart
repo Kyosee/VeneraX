@@ -27,6 +27,16 @@ void main() {
         importErrorMessageKey('invalid archive: bad central directory'),
         'Backup file is corrupted or unsupported',
       );
+      for (final message in [
+        'SqliteException(11): database disk image is malformed',
+        'SqliteException(26): file is not a database',
+        'FormatException: Backup database is corrupted: empty file',
+      ]) {
+        expect(
+          importErrorMessageKey(message),
+          'Backup file is corrupted or unsupported',
+        );
+      }
     });
 
     test('returns null for unrecognized errors', () {

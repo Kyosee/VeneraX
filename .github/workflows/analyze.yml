@@ -72,6 +72,7 @@ jobs:
           test/avif_reader_test.dart
           test/comic_collection_store_test.dart
           test/export_app_data_test.dart
+          test/backup_source_types_test.dart
           test/venera_comics_export_test.dart
           test/webdav_custom_covers_test.dart
           test/sync_skip_test.dart
