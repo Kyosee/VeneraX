@@ -1,0 +1,114 @@
+name: Android TV preview
+
+on:
+  push:
+    branches:
+      - codex/android-tv
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  Build_Android_TV:
+    runs-on: ubuntu-22.04
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.44.3'
+          architecture: x64
+      - name: Verify Android signing secrets
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$KEYSTORE_BASE64" || { echo "ANDROID_KEYSTORE_BASE64 secret is missing"; exit 1; }
+          test -n "$KEYSTORE_PASSWORD" || { echo "ANDROID_KEYSTORE_PASSWORD secret is missing"; exit 1; }
+          test -n "$KEY_ALIAS" || { echo "ANDROID_KEY_ALIAS secret is missing"; exit 1; }
+          test -n "$KEY_PASSWORD" || { echo "ANDROID_KEY_PASSWORD secret is missing"; exit 1; }
+      - name: Decode and install Android signing files
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > android/keystore.jks
+          {
+            printf 'storeFile=keystore.jks\n'
+            printf 'storePassword=%s\n' "$KEYSTORE_PASSWORD"
+            printf 'keyAlias=%s\n' "$KEY_ALIAS"
+            printf 'keyPassword=%s\n' "$KEY_PASSWORD"
+          } > android/key.properties
+      - uses: actions/setup-java@v4
+        with:
+          distribution: oracle
+          java-version: '17'
+      - name: Check rust-toolchain.toml
+        run: rustup show
+      - run: flutter pub get --enforce-lockfile
+      - name: Prepare published Android rhttp
+        run: bash .github/scripts/android-rhttp.sh
+      - name: Build Android TV APKs
+        run: flutter build apk --release --target lib/main_tv.dart --build-name 3.0.2-tv.1 --build-number 263
+      - name: Verify Android TV APKs
+        run: |
+          set -euo pipefail
+          aapt=$(find "$ANDROID_HOME/build-tools" -type f -name aapt -print | sort -V | tail -1)
+          apksigner=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner -print | sort -V | tail -1)
+          test -n "$aapt" || { echo "aapt not found"; exit 1; }
+          test -n "$apksigner" || { echo "apksigner not found"; exit 1; }
+
+          prefix=build/app/outputs/apk/release/VeneraX-TV-3.0.2-tv.1
+          apks=(
+            "$prefix-armeabi-v7a.apk"
+            "$prefix-arm64-v8a.apk"
+            "$prefix-x86_64.apk"
+            "$prefix.apk"
+          )
+          {
+            printf '## Android TV preview\n\n'
+            printf '| APK | Bytes | MiB |\n'
+            printf '| --- | ---: | ---: |\n'
+          } >> "$GITHUB_STEP_SUMMARY"
+          for apk in "${apks[@]}"; do
+            test -s "$apk" || { echo "::error::Missing APK: $apk"; exit 1; }
+            badging=$("$aapt" dump badging "$apk")
+            grep -q "^package: name='io\.github\.kyosee\.venera\.tv'" <<< "$badging" || {
+              echo "::error::Unexpected package name in $apk"
+              exit 1
+            }
+            grep -q '^leanback-launchable-activity:' <<< "$badging" || {
+              echo "::error::Missing Leanback launcher in $apk"
+              exit 1
+            }
+            "$apksigner" verify "$apk"
+            entries=$(unzip -Z1 "$apk")
+            if grep -Eiq 'onnx|mobile_scanner|barcode' <<< "$entries"; then
+              echo "::error::Excluded ONNX or scanner content found in $apk"
+              exit 1
+            fi
+            bytes=$(stat -c '%s' "$apk")
+            mib=$(awk -v bytes="$bytes" 'BEGIN { printf "%.2f", bytes / 1048576 }')
+            printf '| %s | %s | %s |\n' "$(basename "$apk")" "$bytes" "$mib" >> "$GITHUB_STEP_SUMMARY"
+          done
+      - name: Upload Android TV APKs
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-tv-preview
+          path: |
+            build/app/outputs/apk/release/VeneraX-TV-3.0.2-tv.1-armeabi-v7a.apk
+            build/app/outputs/apk/release/VeneraX-TV-3.0.2-tv.1-arm64-v8a.apk
+            build/app/outputs/apk/release/VeneraX-TV-3.0.2-tv.1-x86_64.apk
+            build/app/outputs/apk/release/VeneraX-TV-3.0.2-tv.1.apk
+          if-no-files-found: error
+          retention-days: 14

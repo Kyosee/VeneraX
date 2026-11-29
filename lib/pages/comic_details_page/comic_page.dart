@@ -1080,7 +1080,7 @@ class _ComicPageState extends LoadingState<ComicPage, ComicDetails>
           progressText: chapterProgress.currentTitle ?? history?.description,
           pagesText: comic.maxPage?.toString(),
           showTitle: false,
-          showDescription: false,
+          showDescription: isTvApp,
           onTapAuthor: isTvApp
               ? null
               : (author, namespace) {
