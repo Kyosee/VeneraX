@@ -234,6 +234,7 @@ Long-press the "Pre-translate" button on the detail page to open:
 
 Other options:
 
+- To redo one page: long-press the original/translated image toggle in the reader's top bar, or open the top-bar "…" menu, then choose "Re-translate this page". Both original and translated views support this action. If several images share the screen, select the image before confirming the request. Only the selected page is replaced.
 - To redo only some chapters: select them in the chapter picker and use "Re-translate selected".
 - If the original lettering leaves smudges, open Settings → AI Translation → Advanced translation settings → Text removal. Smart erase uses nearby pixels to restore the background and screentone. Color patch fills the original strokes with a nearby background color.
 

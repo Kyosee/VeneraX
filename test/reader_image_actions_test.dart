@@ -17,6 +17,10 @@ import 'package:venera/foundation/comic_type.dart';
 import 'package:venera/foundation/favorites.dart';
 import 'package:venera/foundation/history.dart';
 import 'package:venera/foundation/image_provider/reader_image.dart';
+import 'package:venera/foundation/image_translation/llm_translator.dart';
+import 'package:venera/foundation/image_translation/translation_config.dart';
+import 'package:venera/foundation/image_translation/translation_models.dart';
+import 'package:venera/foundation/image_translation/translation_service.dart';
 import 'package:venera/foundation/js_engine.dart';
 import 'package:venera/foundation/local.dart';
 import 'package:venera/foundation/log.dart';
@@ -425,6 +429,143 @@ void main() {
     expect(favorite.images.single.page, page);
     expect(favorite.images.single.imageKey, chapterImages[chapter]![page - 1]);
   }
+
+  testWidgets(
+    'single-page translation menus work in original and translated views',
+    (tester) async {
+      tester.view.physicalSize = const Size(900, 600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      appdata.settings['imageTranslationSource'] = 'en';
+      appdata.settings['imageTranslationProviders'] = [
+        {'id': 'test', 'kind': LlmProviderKind.publicFree.token},
+      ];
+      // Only readiness is simulated; cached pages keep OCR and network idle.
+      for (final component in [
+        TranslationModels.activeDetector,
+        TranslationModels.ocrEn,
+      ]) {
+        Directory(component.directory).createSync(recursive: true);
+        for (final spec in component.files) {
+          final file = File(
+            component.filePath(spec.name),
+          ).openSync(mode: FileMode.write);
+          try {
+            file.truncateSync(spec.size ?? 1);
+          } finally {
+            file.closeSync();
+          }
+        }
+        if (component.marker) {
+          File(component.filePath(ModelComponent.markerName)).createSync();
+        }
+      }
+      TranslationModels.invalidateReadyCache();
+      ImageTranslationService.setEnabledForComic(comicId, sourceKey, true);
+      addTearDown(() {
+        ImageTranslationService.setEnabledForComic(comicId, sourceKey, false);
+        appdata.settings['imageTranslationProviders'] = <dynamic>[];
+        TranslationModels.invalidateReadyCache();
+      });
+      expect(ImageTranslationService.enabledFor(comicId, sourceKey), isTrue);
+      for (final chapter in chapterImages.entries) {
+        for (var i = 0; i < chapter.value.length; i++) {
+          final key = ImageTranslationService.cacheKeyFor(
+            sourceKey,
+            comicId,
+            chapter.key,
+            i + 1,
+          );
+          cache.pages[ImageTranslationService.renderedKey(
+            key,
+            TranslationConfig.of(comicId, sourceKey).mode,
+          )] = _CachedPage(
+            imageBytes,
+          );
+        }
+      }
+
+      for (final (mode, perScreen) in [
+        (ReaderMode.galleryLeftToRight, 1),
+        (ReaderMode.galleryLeftToRight, 2),
+        (ReaderMode.continuousTopToBottom, 1),
+      ]) {
+        tester.view.physicalSize = perScreen == 2
+            ? const Size(900, 600)
+            : const Size(390, 844);
+        final opened = await openReader(
+          tester,
+          mode: mode,
+          perScreen: perScreen,
+        );
+        final dynamic scaffold = tester.state(
+          find.byWidgetPredicate(
+            (widget) => widget.runtimeType.toString() == '_ReaderScaffold',
+          ),
+        );
+        Future<void> openChrome() async {
+          if (!scaffold.isOpen) scaffold.openOrClose();
+          await tester.pumpAndSettle();
+        }
+
+        Future<void> checkConfirmation() async {
+          await tester.tap(find.text('Re-translate this page'));
+          await tester.pumpAndSettle();
+          if (perScreen == 2) {
+            await tester.tapAt(imagePoint(tester, 'first', 2));
+            await tester.pumpAndSettle();
+          }
+          expect(
+            find.text(
+              'Translate page $perScreen again? A paid service may charge for this request.',
+            ),
+            findsOneWidget,
+          );
+          await tester.binding.handlePopRoute();
+          await tester.pumpAndSettle();
+          expect(opened.reader.page, 1);
+          expect(tester.takeException(), isNull);
+        }
+
+        try {
+          for (final original in [false, true]) {
+            await openChrome();
+            if (original) {
+              await tester.tap(find.byIcon(Icons.image_outlined));
+              for (var i = 0; i < 10; i++) {
+                await pumpIo(tester);
+              }
+              await tester.pumpAndSettle();
+            }
+            expect(opened.reader.showOriginalPages, original);
+            final toggle = find.byIcon(
+              original ? Icons.translate : Icons.image_outlined,
+            );
+            await tester.longPress(toggle);
+            await tester.pumpAndSettle();
+            expect(find.text('Re-translate this page'), findsOneWidget);
+            expect(opened.reader.showOriginalPages, original);
+            await checkConfirmation();
+            expect(opened.reader.showOriginalPages, original);
+
+            await openChrome();
+            await tester.tap(find.byType(MenuButton));
+            await tester.pumpAndSettle();
+            expect(find.text('Re-translate this page'), findsOneWidget);
+            await checkConfirmation();
+            expect(opened.reader.showOriginalPages, original);
+          }
+        } finally {
+          await closeReader(tester, opened.history);
+        }
+      }
+    },
+    variant: TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+      TargetPlatform.windows,
+    }),
+  );
 
   testWidgets(
     'touch menu collects the pressed image in a two-image spread',

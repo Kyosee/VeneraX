@@ -428,17 +428,30 @@ class _ReaderScaffoldState extends State<_ReaderScaffold> {
     // Show-original toggle: lets the reader compare against the source art
     // without disabling translation in settings.
     widgets.add(
-      Tooltip(
-        message: reader.showOriginalPages
-            ? "Show translated".tl
-            : "Show original".tl,
-        child: IconButton(
-          icon: Icon(
-            reader.showOriginalPages
-                ? Icons.translate
-                : Icons.image_outlined,
+      Builder(
+        builder: (buttonContext) => Tooltip(
+          message: reader.showOriginalPages
+              ? "Show translated".tl
+              : "Show original".tl,
+          triggerMode: TooltipTriggerMode.manual,
+          child: IconButton(
+            icon: Icon(
+              reader.showOriginalPages ? Icons.translate : Icons.image_outlined,
+            ),
+            onPressed: reader.toggleShowOriginalPages,
+            onLongPress: targets == null
+                ? null
+                : () {
+                    final box = buttonContext.findRenderObject() as RenderBox;
+                    showMenuX(context, box.localToGlobal(Offset.zero), [
+                      MenuEntry(
+                        icon: Icons.g_translate_rounded,
+                        text: 'Re-translate this page'.tl,
+                        onClick: _retranslateSelectedPage,
+                      ),
+                    ]);
+                  },
           ),
-          onPressed: reader.toggleShowOriginalPages,
         ),
       ),
     );
@@ -489,7 +502,7 @@ class _ReaderScaffoldState extends State<_ReaderScaffold> {
     final reader = context.reader;
     final eid = reader.eid;
     final images = reader.images;
-    if (images == null) return;
+    if (images == null || _currentTranslationTargets() == null) return;
     final index = await selectImage();
     if (!mounted ||
         reader.eid != eid ||
@@ -501,9 +514,22 @@ class _ReaderScaffoldState extends State<_ReaderScaffold> {
     }
     final page = index + 1;
     final provider = _createImageProviderFromKey(images[index], context, page);
-    final key = provider.translationKey;
-    final config = provider.translationConfig;
-    if (key == null || config == null) return;
+    // Explicit translation also works while the reader displays original art.
+    final config = TranslationConfig.of(provider.cid, provider.sourceKey);
+    final key = ImageTranslationService.cacheKeyFor(
+      provider.sourceKey,
+      provider.cid,
+      eid,
+      page,
+      config: config,
+    );
+    final legacyKey = ImageTranslationService.legacyCacheKeyFor(
+      images[index],
+      provider.sourceKey,
+      provider.cid,
+      eid,
+      config: config,
+    );
     final service = ImageTranslationService.instance;
     if (service.statusOf(key, config.mode) == PageTranslationStatus.translating) {
       context.showMessage(message: 'Translating'.tl);
@@ -533,13 +559,13 @@ class _ReaderScaffoldState extends State<_ReaderScaffold> {
             bytes,
             config,
             chapter: chapter,
-            legacyCacheKey: provider.legacyTranslationKey,
+            legacyCacheKey: legacyKey,
           );
           if (!mounted) return;
           if (!replaced) {
             final previous = ImageTranslationService.pageTranslation(
               key,
-              provider.legacyTranslationKey,
+              legacyKey,
             );
             context.showMessage(
               message: previous.isEmpty
@@ -939,8 +965,7 @@ class _ReaderScaffoldState extends State<_ReaderScaffold> {
           text: 'View page translation'.tl,
           onClick: _viewPageTranslation,
         ),
-      if (!context.reader.showOriginalPages &&
-          _currentTranslationTargets() != null)
+      if (_currentTranslationTargets() != null)
         MenuEntry(
           icon: Icons.g_translate_rounded,
           text: 'Re-translate this page'.tl,
@@ -2029,23 +2054,27 @@ class _SelectImageOverlayContentState
         child: Align(
           alignment: Alignment(0, -0.8),
           child: Container(
-            width: 232,
-            height: 42,
+            constraints: BoxConstraints(
+              maxWidth: math.min(480, context.width - 32),
+            ),
+            padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
               color: context.colorScheme.surface,
               borderRadius: BorderRadius.circular(8),
               border: Border.all(color: context.colorScheme.outlineVariant),
             ),
             child: Row(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                const SizedBox(width: 8),
                 const Icon(Icons.info_outline),
                 const SizedBox(width: 16),
-                Text(
-                  "Click to select an image".tl,
-                  style: TextStyle(
-                    fontSize: 16,
-                    color: context.colorScheme.onSurface,
+                Flexible(
+                  child: Text(
+                    "Click to select an image".tl,
+                    style: TextStyle(
+                      fontSize: 16,
+                      color: context.colorScheme.onSurface,
+                    ),
                   ),
                 ),
               ],
