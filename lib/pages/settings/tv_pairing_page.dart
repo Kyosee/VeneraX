@@ -166,6 +166,7 @@ class _TvPairingPageState extends State<TvPairingPage>
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: Text('Pair with phone'.tl)),
     body: SafeArea(
+      minimum: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
       child: LayoutBuilder(
         builder: (context, size) => Center(
           child: Row(
