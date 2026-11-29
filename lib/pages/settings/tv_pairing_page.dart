@@ -20,6 +20,7 @@ class _TvPairingPageState extends State<TvPairingPage>
   String? status;
   bool starting = false;
   int generation = 0;
+  bool browserPairing = true;
 
   @override
   void initState() {
@@ -90,13 +91,20 @@ class _TvPairingPageState extends State<TvPairingPage>
       final config = SyncConfigPayload.fromJson(json);
       final uri = Uri.tryParse(config.url);
       if (uri == null ||
-          !{'https', 'http'}.contains(uri.scheme) ||
-          uri.host.isEmpty) {
+          uri.scheme != 'https' ||
+          uri.host.isEmpty ||
+          uri.userInfo.isNotEmpty ||
+          uri.hasFragment ||
+          config.url.length > 2048 ||
+          config.user.length > 1024 ||
+          config.pass.length > 4096) {
         return false;
       }
       changes['webdav'] = [config.url, config.user, config.pass];
       changes['disableSyncFields'] = config.disableSyncFields;
-      labels.add('${"WebDAV Sync".tl} · ${uri.host}');
+      labels.add(
+        '${"WebDAV Sync".tl} · ${uri.host}\n${uri.path}\n${"Username".tl}: ${config.user}',
+      );
     }
     final mode = ReaderMode.values
         .where((mode) => mode.key == data['readerMode'])
@@ -165,7 +173,9 @@ class _TvPairingPageState extends State<TvPairingPage>
             children: [
               if (session case final active?)
                 QrImageView(
-                  data: active.code.qr.toString(),
+                  data:
+                      (browserPairing ? active.code.browserQr : active.code.qr)
+                          .toString(),
                   size: size.maxHeight.clamp(120, 236).toDouble(),
                   backgroundColor: Colors.white,
                 ),
@@ -176,14 +186,37 @@ class _TvPairingPageState extends State<TvPairingPage>
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text('Connect both devices to the same Wi-Fi'.tl),
+                      SegmentedButton<bool>(
+                        segments: [
+                          ButtonSegment(
+                            value: true,
+                            label: Text('Phone browser'.tl),
+                          ),
+                          ButtonSegment(
+                            value: false,
+                            label: Text('VeneraX scanner'.tl),
+                          ),
+                        ],
+                        selected: {browserPairing},
+                        onSelectionChanged: (values) =>
+                            setState(() => browserPairing = values.single),
+                      ),
                       if (session != null)
                         Padding(
                           padding: const EdgeInsets.all(12),
                           child: Text(
-                            '${"WebDAV Sync".tl} → ${"Data Sync".tl} → ${"Scan to Import".tl}\n'
-                            '${"Scan with your phone within two minutes.".tl}',
+                            browserPairing
+                                ? 'Scan with your phone camera. Enter settings in the browser, then confirm on TV.'
+                                      .tl
+                                : 'Requires the TV-compatible VeneraX scanner. The stable mobile app can export a config QR for the browser instead.'
+                                      .tl,
                           ),
                         ),
+                      Text('Scan with your phone within two minutes.'.tl),
+                      Text(
+                        'Settings are encrypted. Check the destination and account before accepting. Never share this pairing code.'
+                            .tl,
+                      ),
                       if (status != null) Text(status!.tl),
                       if (starting)
                         const CircularProgressIndicator()

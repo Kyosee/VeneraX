@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; media-src 'self' blob:; connect-src http:; base-uri 'none'; form-action 'none'">
+    <meta name="referrer" content="no-referrer">
+    <title data-i18n="title">把设置送到电视</title>
+    <link rel="stylesheet" href="./style.css">
+    <script type="module" src="./app.mjs"></script>
+  </head>
+  <body>
+    <main>
+      <header class="page-header">
+        <div class="top-row">
+          <span class="brand">VeneraX</span>
+          <div class="language-field">
+            <label for="language" data-i18n="language">语言</label>
+            <select id="language">
+              <option value="zh-CN" lang="zh-CN">简体中文</option>
+              <option value="zh-TW" lang="zh-TW">繁體中文</option>
+              <option value="en" lang="en">English</option>
+            </select>
+          </div>
+        </div>
+        <h1 data-i18n="title">把设置送到电视</h1>
+        <p class="intro" data-i18n="intro">手机输入，电视确认。两台设备请连接同一局域网。</p>
+        <ol class="steps" role="list">
+          <li><span class="step-number" aria-hidden="true">1</span><span data-i18n="stepConnect">连接</span></li>
+          <li><span class="step-number" aria-hidden="true">2</span><span data-i18n="stepConfigure">配置</span></li>
+          <li><span class="step-number" aria-hidden="true">3</span><span data-i18n="stepConfirm">电视确认</span></li>
+        </ol>
+      </header>
+
+      <div class="card pairing-status">
+        <div class="status-heading">
+          <span class="device-icon" aria-hidden="true"></span>
+          <h2 data-i18n="connectionStatus">连接状态</h2>
+        </div>
+        <p id="status" role="status" aria-live="polite" aria-atomic="true">等待配对，请从电视二维码打开此页。</p>
+        <p id="device"></p>
+      </div>
+
+      <form id="settings-form" autocomplete="off" novalidate>
+        <fieldset id="controls" disabled aria-describedby="status">
+          <section class="card" aria-labelledby="webdav-label">
+            <h2>
+              <label class="check-row" for="include-webdav">
+                <input id="include-webdav" type="checkbox" aria-controls="webdav-fields">
+                <span id="webdav-label" data-i18n="webdav">发送 WebDAV 配置</span>
+              </label>
+            </h2>
+            <div id="webdav-fields" class="fields" hidden>
+              <div class="field">
+                <label for="url" data-i18n="url">WebDAV 地址（HTTPS）</label>
+                <input id="url" type="url" autocomplete="off" autocapitalize="none" spellcheck="false">
+              </div>
+              <div class="field">
+                <label for="username" data-i18n="username">账号</label>
+                <input id="username" type="text" autocomplete="off" autocapitalize="none" spellcheck="false">
+              </div>
+              <div class="field">
+                <label for="password" data-i18n="password">密码</label>
+                <input id="password" type="password" autocomplete="off">
+              </div>
+
+              <details class="qr-import">
+                <summary><span data-i18n="importOptions">从二维码导入</span></summary>
+                <div class="qr-fields">
+                  <button id="scan-camera" type="button" data-i18n="scanCamera">扫描配置二维码</button>
+                  <details class="qr-advanced">
+                    <summary><span data-i18n="advancedImport">图片或文本导入</span></summary>
+                    <div class="qr-fields">
+                      <div class="field">
+                        <label for="qr-file" data-i18n="qrFile">读取二维码图片</label>
+                        <input id="qr-file" type="file" accept="image/*">
+                      </div>
+                      <div class="field">
+                        <label for="qr-text" data-i18n="qrText">或粘贴二维码内容</label>
+                        <textarea id="qr-text" rows="4" autocomplete="off" autocapitalize="none" spellcheck="false"></textarea>
+                      </div>
+                    </div>
+                  </details>
+                  <div class="field">
+                    <label for="qr-pin" data-i18n="qrPin">配置二维码的 6 位 PIN</label>
+                    <input id="qr-pin" type="text" inputmode="numeric" maxlength="6" autocomplete="off" spellcheck="false">
+                  </div>
+                  <button id="import-qr" type="button" data-i18n="importQr">读取已有配置</button>
+                </div>
+              </details>
+              <video id="camera" hidden playsinline muted></video>
+              <button id="stop-camera" type="button" hidden data-i18n="stopCamera">关闭相机</button>
+            </div>
+          </section>
+
+          <section class="card" aria-labelledby="reading-label">
+            <h2>
+              <label class="check-row" for="include-reading">
+                <input id="include-reading" type="checkbox">
+                <span id="reading-label" data-i18n="reading">发送阅读偏好</span>
+              </label>
+            </h2>
+            <div class="fields">
+              <div class="field">
+                <label for="reader-mode" data-i18n="readerMode">阅读方式</label>
+                <select id="reader-mode">
+                  <option value="galleryLeftToRight">从左到右</option>
+                  <option value="galleryRightToLeft">从右到左</option>
+                  <option value="continuousTopToBottom">从上到下连续阅读</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="interval" data-i18n="interval">自动翻页间隔（秒）</label>
+                <input id="interval" type="number" min="1" max="20" value="6" inputmode="numeric">
+              </div>
+            </div>
+          </section>
+
+          <button id="send" class="primary" type="submit" data-i18n="send">加密发送到电视</button>
+        </fieldset>
+      </form>
+
+      <footer class="safety-note">
+        <p id="safety" data-i18n="safety">发送后仍需在电视确认。请核对电视上的请求，不要分享配对二维码或截图。</p>
+        <p id="support" data-i18n="support">请使用最新版 Chrome 或 Edge，并允许访问局域网。不支持的浏览器不会转为明文发送。</p>
+        <button id="clear" type="button" data-i18n="clear">清空输入</button>
+      </footer>
+    </main>
+  </body>
+</html>

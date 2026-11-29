@@ -7,8 +7,9 @@
 
     <application
         android:banner="@drawable/tv_banner"
+        android:allowBackup="false"
         android:label="VeneraX TV"
-        tools:replace="android:label">
+        tools:replace="android:label,android:allowBackup">
         <activity
             android:name="io.github.kyosee.venera.MainActivity"
             android:screenOrientation="landscape">

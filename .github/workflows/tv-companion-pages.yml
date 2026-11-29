@@ -1,0 +1,37 @@
+name: TV companion page
+on:
+  push:
+    branches: [codex/android-tv]
+    paths: ['tool/tv-companion/**', '.github/workflows/tv-companion-pages.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: tv-companion-pages
+  cancel-in-progress: true
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tool/tv-companion/pairing.test.mjs
+      - uses: actions/configure-pages@v5
+      - name: Prepare static page
+        run: |
+          mkdir -p _site/tv
+          cp tool/tv-companion/index.html tool/tv-companion/style.css tool/tv-companion/app.mjs tool/tv-companion/pairing.mjs _site/tv/
+          cp -R tool/tv-companion/vendor _site/tv/
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - name: Deploy page
+        id: deploy
+        uses: actions/deploy-pages@v4

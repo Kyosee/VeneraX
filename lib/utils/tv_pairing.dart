@@ -7,6 +7,9 @@ import 'dart:typed_data';
 import 'package:pointycastle/export.dart'
     show AEADParameters, AESEngine, GCMBlockCipher, KeyParameter;
 
+const tvCompanionOrigin = 'https://kyosee.github.io';
+const tvCompanionPage = '$tvCompanionOrigin/VeneraX/tv/';
+
 Uint8List _randomBytes(int length) {
   final random = Random.secure();
   return Uint8List.fromList(List.generate(length, (_) => random.nextInt(256)));
@@ -34,10 +37,19 @@ class TvPairingCode {
     fragment: base64Url.encode(_key),
   );
 
+  Uri get browserQr =>
+      Uri.parse(tvCompanionPage).replace(fragment: qr.toString());
+
   static TvPairingCode? parse(String input) {
-    if (input.length > 512) return null;
+    if (input.length > 1024) return null;
     try {
-      final uri = Uri.parse(input);
+      var uri = Uri.parse(input);
+      if (uri.scheme == 'https') {
+        if (uri.removeFragment().toString() != tvCompanionPage) {
+          return null;
+        }
+        uri = Uri.parse(Uri.decodeComponent(uri.fragment));
+      }
       if (uri.scheme != 'venera' || uri.host != 'tv' || uri.path != '/1') {
         return null;
       }
@@ -129,11 +141,23 @@ class TvPairingCode {
 
 Future<Uint8List> _read(Stream<List<int>> stream) async {
   final bytes = BytesBuilder(copy: false);
-  await for (final chunk in stream.timeout(const Duration(seconds: 8))) {
-    if (bytes.length + chunk.length > 16384) throw const FormatException();
-    bytes.add(chunk);
+  final iterator = StreamIterator(stream);
+  final elapsed = Stopwatch()..start();
+  try {
+    while (true) {
+      final remaining = const Duration(seconds: 8) - elapsed.elapsed;
+      if (remaining <= Duration.zero) {
+        throw TimeoutException('Pairing request timed out');
+      }
+      if (!await iterator.moveNext().timeout(remaining)) break;
+      final chunk = iterator.current;
+      if (bytes.length + chunk.length > 16384) throw const FormatException();
+      bytes.add(chunk);
+    }
+    return bytes.takeBytes();
+  } finally {
+    await iterator.cancel();
   }
-  return bytes.takeBytes();
 }
 
 class TvPairingSession {
@@ -178,8 +202,29 @@ class TvPairingSession {
   ) async {
     final response = request.response;
     bool ownsRequest = false;
+    bool bodyStarted = false;
     bool applied = false;
     try {
+      final origin = request.headers.value('origin');
+      response.headers.set(HttpHeaders.cacheControlHeader, 'no-store');
+      response.headers.set('X-Content-Type-Options', 'nosniff');
+      if (origin != null && origin != tvCompanionOrigin) {
+        response.statusCode = 403;
+        return;
+      }
+      if (origin == tvCompanionOrigin) {
+        response.headers.set('Access-Control-Allow-Origin', tvCompanionOrigin);
+        response.headers.set('Vary', 'Origin');
+        if (request.method == 'OPTIONS' &&
+            request.uri.path == '/settings' &&
+            active) {
+          response.headers.set('Access-Control-Allow-Methods', 'POST');
+          response.headers.set('Access-Control-Allow-Headers', 'Content-Type');
+          response.headers.set('Access-Control-Allow-Private-Network', 'true');
+          response.statusCode = HttpStatus.noContent;
+          return;
+        }
+      }
       if (!active ||
           _pending ||
           request.method != 'POST' ||
@@ -187,17 +232,19 @@ class TvPairingSession {
         response.statusCode = 403;
         return;
       }
-      _pending = ownsRequest = true;
+      bodyStarted = true;
       final body = code._open(await _read(request), 'settings');
       final id = body['id'];
       if (id is! String ||
           id.length != 24 ||
           _used.length >= 64 ||
           !_used.add(id) ||
-          !active) {
+          !active ||
+          _pending) {
         response.statusCode = 403;
         return;
       }
+      _pending = ownsRequest = true;
       applied = await receive(body['settings'] as Map<String, dynamic>);
       if (active) {
         response.add(code._seal({'id': id, 'accepted': applied}, 'receipt'));
@@ -206,6 +253,13 @@ class TvPairingSession {
       response.statusCode = 400;
     } finally {
       try {
+        if (!bodyStarted) {
+          try {
+            await _read(request);
+          } catch (_) {
+            response.persistentConnection = false;
+          }
+        }
         await response.close();
       } on IOException {
         /* Peer disconnected. */
