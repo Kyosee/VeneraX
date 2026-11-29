@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:venera/foundation/cache_manager.dart';
 import 'package:venera/foundation/log.dart';
+import 'package:venera/foundation/tv_platform.dart';
 import 'package:venera/utils/file_type.dart';
 import 'avif_fallback.dart';
 import 'comic_image_codec.dart';
@@ -19,7 +20,7 @@ abstract class BaseImageProvider<T extends BaseImageProvider<T>>
 
   TargetImageSizeCallback? get decodeTargetSize => enableResize ? _getTargetSize : null;
 
-  int get softwarePixelLimit => 32 * 1024 * 1024;
+  int get softwarePixelLimit => (isTvApp ? 4 : 32) * 1024 * 1024;
 
   static TargetImageSize _getTargetSize(int width, int height) {
     // ignore invalid size

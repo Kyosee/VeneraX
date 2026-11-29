@@ -30,13 +30,22 @@ Future<ui.Codec> decodeComicImage(
         height: page.height,
         pixelFormat: ui.PixelFormat.rgba8888,
       );
-      final size = getTargetSize?.call(page.width, page.height);
-      return await _prime(
-        await descriptor.instantiateCodec(
-          targetWidth: size?.width,
-          targetHeight: size?.height,
-        ),
-      );
+      final codec = await descriptor.instantiateCodec();
+      ui.Image? image;
+      try {
+        image = (await codec.getNextFrame()).image;
+        final png = await image.toByteData(format: ui.ImageByteFormat.png);
+        if (png == null) throw const FormatException('Unable to convert AVIF');
+        final encoded = await ui.ImmutableBuffer.fromUint8List(
+          png.buffer.asUint8List(png.offsetInBytes, png.lengthInBytes),
+        );
+        return await _prime(
+          await decode(encoded, getTargetSize: getTargetSize),
+        );
+      } finally {
+        image?.dispose();
+        codec.dispose();
+      }
     } finally {
       descriptor?.dispose();
       raw.dispose();

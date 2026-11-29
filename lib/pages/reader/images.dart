@@ -246,7 +246,7 @@ ReaderImageProvider _createImageProviderFromKey(
   // readiness: a device without translation models can still render a translated
   // page from a stored result that synced across (see renderStoredPage). When
   // models ARE present, missing pages get translated on demand as before.
-  if (!reader.showOriginalPages &&
+  if (!isTvApp && !reader.showOriginalPages &&
       ImageTranslationService.isEnabledForComic(
         reader.cid,
         reader.type.sourceKey,

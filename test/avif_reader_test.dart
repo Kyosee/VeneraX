@@ -9,6 +9,21 @@ import 'package:venera/utils/io.dart';
 
 import 'fixtures/avif_page.dart';
 
+ImageDecoderCallback _withoutAvif() {
+  var first = true;
+  return (buffer, {getTargetSize}) async {
+    if (!first) {
+      return ui.instantiateImageCodecWithSize(
+        buffer,
+        getTargetSize: getTargetSize,
+      );
+    }
+    first = false;
+    buffer.dispose();
+    throw const FormatException('Unsupported AVIF');
+  };
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -19,10 +34,7 @@ void main() {
         decodeComicImage(
           avifPageBytes(),
           softwarePixelLimit: 64,
-          decode: (buffer, {getTargetSize}) async {
-            buffer.dispose();
-            throw const FormatException('Unsupported AVIF');
-          },
+          decode: _withoutAvif(),
         ),
         throwsA(
           predicate((error) => error.toString().contains('Image too large')),
@@ -34,10 +46,7 @@ void main() {
   test('software decoding accepts an extended file-type header', () async {
     final codec = await decodeComicImage(
       extendedAvifPageBytes(),
-      decode: (buffer, {getTargetSize}) async {
-        buffer.dispose();
-        throw const FormatException('Unsupported AVIF');
-      },
+      decode: _withoutAvif(),
     );
     addTearDown(codec.dispose);
     final image = (await codec.getNextFrame()).image;
@@ -56,10 +65,7 @@ void main() {
   test('software decoding preserves transparency and requested size', () async {
     final codec = await decodeComicImage(
       transparentAvifPageBytes(),
-      decode: (buffer, {getTargetSize}) async {
-        buffer.dispose();
-        throw const FormatException('Unsupported AVIF');
-      },
+      decode: _withoutAvif(),
       getTargetSize: (w, h) =>
           ui.TargetImageSize(width: w ~/ 2, height: h ~/ 2),
     );

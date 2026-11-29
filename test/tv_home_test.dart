@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -16,7 +17,9 @@ import 'package:venera/foundation/js_engine.dart';
 import 'package:venera/foundation/local.dart';
 import 'package:venera/foundation/read_later.dart';
 import 'package:venera/foundation/tv_platform.dart';
+import 'package:venera/foundation/image_translation/translation_store.dart';
 import 'package:venera/pages/tv_home_page.dart';
+import 'package:venera/pages/comic_details_page/comic_page.dart';
 import 'package:venera/utils/translations.dart';
 
 void main() {
@@ -145,4 +148,87 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
+
+  testWidgets('TV details show full description with remote scrolling', (
+    tester,
+  ) async {
+    App.isInitialized = true;
+    await tester.runAsync(() => TranslationStore().init());
+    addTearDown(() {
+      App.isInitialized = false;
+      App.domain.close();
+      TranslationStore().close();
+    });
+    await tester.runAsync(() async {
+      final directory = await Directory(
+        '${temp.path}/description-book',
+      ).create();
+      await File('${directory.path}/cover.png').writeAsBytes(
+        base64Decode(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+        ),
+      );
+      await LocalManager().add(
+        LocalComic(
+          id: 'description-book',
+          title: 'Description book',
+          subtitle: '',
+          tags: const [],
+          directory: directory.path,
+          chapters: null,
+          cover: 'cover.png',
+          comicType: ComicType.local,
+          downloadedChapters: const [],
+          createdAt: DateTime(2026),
+          description: List.generate(
+            45,
+            (index) => 'Paragraph $index: read every line with the remote.',
+          ).join('\n'),
+        ),
+      );
+    });
+    tester.view.physicalSize = const Size(1280, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: App.rootNavigatorKey,
+        theme: tvTheme(ThemeData()),
+        home: const ComicPage(id: 'description-book', sourceKey: 'local'),
+      ),
+    );
+    for (var attempt = 0; attempt < 30; attempt++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text('Pre-translate'), findsNothing);
+    expect(find.byTooltip('Download'), findsNothing);
+    expect(
+      find.text('Description'),
+      findsOneWidget,
+      reason: tester
+          .widgetList<Text>(find.byType(Text))
+          .map((text) => text.data)
+          .join(' | '),
+    );
+    await tester.ensureVisible(find.text('Description'));
+    await tester.tap(find.text('Description'));
+    await tester.pumpAndSettle();
+    final body = find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.byType(SingleChildScrollView),
+    );
+    final scroll = tester.widget<SingleChildScrollView>(body).controller!;
+    expect(scroll.offset, 0);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pump();
+    expect(scroll.offset, greaterThan(0));
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
 }

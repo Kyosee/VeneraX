@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:venera/foundation/image_translation/translation_config.dart';
 import 'package:venera/foundation/image_translation/translation_service.dart';
 import 'package:venera/foundation/js_engine.dart';
+import 'package:venera/foundation/tv_platform.dart';
 import 'package:venera/network/images.dart';
 import 'package:venera/utils/file_type.dart';
 import 'package:venera/utils/io.dart';
@@ -107,7 +108,7 @@ class ReaderImageProvider
       try {
         descriptor = await readHeader(buffer);
       } catch (_) {
-        if (!isAvifImage(bytes)) rethrow;
+        if (isTvApp || !isAvifImage(bytes)) rethrow;
         final codec = await decodeComicImage(bytes);
         ui.Image? image;
         try {

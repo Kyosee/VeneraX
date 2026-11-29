@@ -20,6 +20,16 @@ import 'package:venera/foundation/tv_platform.dart';
 import 'package:venera/pages/reader/reader.dart';
 import 'package:venera/utils/translations.dart';
 import 'package:venera/utils/io.dart' show overrideIO;
+import 'package:venera/foundation/image_provider/reader_image.dart';
+
+import 'fixtures/avif_page.dart';
+
+class _TvAvifProbe extends ReaderImageProvider {
+  const _TvAvifProbe() : super('memory://tv-avif', null, 'comic', 'chapter', 1);
+
+  @override
+  Future<Uint8List> load(chunkEvents, checkStop) async => avifPageBytes();
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -121,6 +131,21 @@ void main() {
     }
     expect(tvDecodeSize(180, 720).height, 720);
   });
+
+  test(
+    'TV adaptive probing skips AVIF instead of decoding full-size pixels',
+    () async {
+      await expectLater(
+        const _TvAvifProbe().readDimensions(
+          () {},
+          readHeader: (_) async {
+            throw const FormatException('Unsupported AVIF header');
+          },
+        ),
+        throwsFormatException,
+      );
+    },
+  );
 
   Future<void> until(
     WidgetTester tester,
@@ -355,7 +380,11 @@ void main() {
       }
       expect(Focus.of(start).hasFocus, isTrue);
       await press(tester, LogicalKeyboardKey.select);
-      for (var i = 0; i < 16 && find.byType(AlertDialog).evaluate().isEmpty; i++) {
+      for (
+        var i = 0;
+        i < 16 && find.byType(AlertDialog).evaluate().isEmpty;
+        i++
+      ) {
         await tester.pump(const Duration(seconds: 1));
       }
       expect(find.text('Next Chapter'), findsOneWidget);

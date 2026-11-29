@@ -1080,7 +1080,7 @@ class _ComicPageState extends LoadingState<ComicPage, ComicDetails>
           progressText: chapterProgress.currentTitle ?? history?.description,
           pagesText: comic.maxPage?.toString(),
           showTitle: false,
-          showDescription: isTvApp,
+          showDescription: false,
           onTapAuthor: isTvApp
               ? null
               : (author, namespace) {
@@ -1170,6 +1170,53 @@ class _ComicPageState extends LoadingState<ComicPage, ComicDetails>
     );
   }
 
+  Future<void> showTvDescription() async {
+    final scroll = ScrollController();
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          title: Text('Description'.tl),
+          content: SizedBox(
+            width: 600,
+            child: Focus(
+              autofocus: true,
+              onKeyEvent: (_, event) {
+                if (event.logicalKey != LogicalKeyboardKey.arrowDown &&
+                    event.logicalKey != LogicalKeyboardKey.arrowUp) {
+                  return KeyEventResult.ignored;
+                }
+                if (event is! KeyUpEvent && scroll.hasClients) {
+                  final delta = scroll.position.viewportDimension * 0.65;
+                  scroll.jumpTo(
+                    (scroll.offset +
+                            (event.logicalKey == LogicalKeyboardKey.arrowDown
+                                ? delta
+                                : -delta))
+                        .clamp(0, scroll.position.maxScrollExtent),
+                  );
+                }
+                return KeyEventResult.handled;
+              },
+              child: SingleChildScrollView(
+                controller: scroll,
+                child: Text(comic.description!),
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialog),
+              child: Text('Close'.tl),
+            ),
+          ],
+        ),
+      );
+    } finally {
+      scroll.dispose();
+    }
+  }
+
   Widget buildActions() {
     final source = ComicSource.find(comic.sourceKey);
     return SliverLazyToBoxAdapter(
@@ -1210,6 +1257,12 @@ class _ComicPageState extends LoadingState<ComicPage, ComicDetails>
                   text: 'Read Later'.tl,
                   onPressed: toggleReadLater,
                 ),
+                if (isTvApp && comic.description?.trim().isNotEmpty == true)
+                  _ActionButton(
+                    icon: const Icon(Icons.article_outlined),
+                    text: 'Description'.tl,
+                    onPressed: showTvDescription,
+                  ),
                 if (!isTvApp && source?.commentsLoader != null)
                   _ActionButton(
                     icon: const Icon(Icons.chat_bubble_outline_rounded),

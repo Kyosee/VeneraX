@@ -242,6 +242,7 @@ class _ReaderState extends State<Reader>
   }
 
   bool get showChapterCommentsAtEnd {
+    if (isTvApp) return false;
     if (widget.chapters == null) return false;
     var source = ComicSource.find(type.sourceKey);
     if (source?.chapterCommentsLoader == null) return false;

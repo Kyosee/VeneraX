@@ -71,6 +71,37 @@ void main() {
 
   const url = 'https://img.example.invalid/p/001.avif';
 
+  test('ResizeImage still downsizes the software fallback', () async {
+    final provider = ResizeImage(_Provider(url, avifPageBytes()), width: 8);
+    final key = await provider.obtainKey(ImageConfiguration.empty);
+    var first = true;
+    final stream = provider.loadImage(key, (buffer, {getTargetSize}) async {
+      if (!first) {
+        return ui.instantiateImageCodecWithSize(
+          buffer,
+          getTargetSize: getTargetSize,
+        );
+      }
+      first = false;
+      buffer.dispose();
+      throw const FormatException('Unsupported AVIF');
+    });
+    final ready = Completer<ImageInfo>();
+    final listener = ImageStreamListener(
+      (info, _) => ready.complete(info),
+      onError: ready.completeError,
+    );
+    stream.addListener(listener);
+    try {
+      final info = await ready.future;
+      expect(info.image.width, 8);
+      expect(info.image.height, 4);
+      info.dispose();
+    } finally {
+      stream.removeListener(listener);
+    }
+  });
+
   test('provider size policy survives a native decode failure', () async {
     final provider = _Provider(
       url,
@@ -78,10 +109,18 @@ void main() {
       targetSize: (width, height) =>
           ui.TargetImageSize(width: width ~/ 2, height: height ~/ 2),
     );
+    var first = true;
     final stream = provider.loadImage(provider, (
       buffer, {
       getTargetSize,
     }) async {
+      if (!first) {
+        return ui.instantiateImageCodecWithSize(
+          buffer,
+          getTargetSize: getTargetSize,
+        );
+      }
+      first = false;
       buffer.dispose();
       throw const FormatException('Unsupported AVIF');
     });
@@ -106,10 +145,18 @@ void main() {
       'renders AVIF when the native ${failsAtHeader ? 'header' : 'frame'} decoder fails',
       () async {
         final provider = _Provider(url, avifPageBytes());
+        var first = true;
         final stream = provider.loadImage(provider, (
           buffer, {
           getTargetSize,
         }) async {
+          if (!first) {
+            return ui.instantiateImageCodecWithSize(
+              buffer,
+              getTargetSize: getTargetSize,
+            );
+          }
+          first = false;
           buffer.dispose();
           if (failsAtHeader) throw StateError('Unsupported format');
           return _FailingCodec();
