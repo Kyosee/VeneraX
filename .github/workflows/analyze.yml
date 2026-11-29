@@ -64,6 +64,9 @@ jobs:
           test/comic_state_repository_test.dart
           test/comic_cover_refresh_test.dart
           test/comic_detail_cover_provider_test.dart
+          test/comic_title_layout_test.dart
+          test/comic_description_row_test.dart
+          test/language_tag_display_test.dart
           test/avif_frame_decode_guard_test.dart
           test/avif_input_test.dart
           test/avif_reader_test.dart

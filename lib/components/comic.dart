@@ -980,11 +980,28 @@ class ComicTile extends StatelessWidget {
               ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(4, 4, 4, 0),
-                child: Text(
-                  comic.title.replaceAll('\n', ''),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontWeight: FontWeight.w500),
+                child: SizedBox(
+                  height: _briefComicTitleHeight(context),
+                  child: LayoutBuilder(
+                    builder: (context, titleConstraints) => Align(
+                      alignment: Alignment.topCenter,
+                      // Fallback glyphs can be taller than the default font.
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxWidth: titleConstraints.maxWidth,
+                          ),
+                          child: Text(
+                            comic.title.replaceAll('\n', ''),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontWeight: FontWeight.w500),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
               ),
             ],
