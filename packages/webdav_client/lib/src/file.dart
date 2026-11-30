@@ -7,6 +7,10 @@ class File {
   String? eTag;
   DateTime? cTime;
   DateTime? mTime;
+  final bool _sizeWasOmitted;
+
+  /// Unlike [size], this stays null when the listing omits the content length.
+  int? get reportedSize => _sizeWasOmitted ? null : size;
 
   File({
     this.path,
@@ -14,8 +18,9 @@ class File {
     this.name,
     this.mimeType,
     this.size,
+    bool sizeWasOmitted = false,
     this.eTag,
     this.cTime,
     this.mTime,
-  });
+  }) : _sizeWasOmitted = sizeWasOmitted;
 }

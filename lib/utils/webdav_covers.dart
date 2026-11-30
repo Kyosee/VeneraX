@@ -84,7 +84,20 @@ class WebdavCovers {
     return json;
   }
 
-  Future<void> _downloadImage(File file, String path, {int? expectedSize}) =>
+  Future<Map<String?, int?>> _remoteSizes({bool allowUnlisted = false}) async {
+    try {
+      final entries = await client.readDir('$_directory/');
+      return {for (final entry in entries) entry.name: entry.reportedSize};
+    } on DioException catch (error) {
+      // A restore can still GET named images on a share that denies listing.
+      if (allowUnlisted && const [403, 404, 405, 501].contains(error.response?.statusCode)) {
+        return const {};
+      }
+      rethrow;
+    }
+  }
+
+  Future<void> _downloadImage(File file, String path, {required int? expectedSize}) =>
       ComicCoverStore.installFile(file, (target) async {
         await client.read2File(path, target);
         if (expectedSize != null && expectedSize > 0 &&
@@ -98,18 +111,19 @@ class WebdavCovers {
     if (!directoryExists) await client.mkdir(_directory);
     final names = ComicCoverStore.fileNames(covers);
     if (names.isNotEmpty) {
-      final remote = {for (final entry in await client.readDir('$_directory/')) entry.name: entry.size};
+      final remote = await _remoteSizes();
       for (final name in names) {
         final file = ComicCoverStore.fileFor(ComicCollectionStore.localCoverRef(name))!;
         final path = '$_directory/$name';
         final local = await file.stat();
-        if (local.type != FileSystemEntityType.file || local.size == 0) {
-          // Older clients synced the choice without downloading the image.
-          await _downloadImage(file, path, expectedSize: remote[name]);
+        final remoteSize = remote[name];
+        // Changing a cover creates a new name. A shorter copy may be a partial download.
+        if (local.type != FileSystemEntityType.file || local.size == 0 ||
+            (remoteSize != null && local.size < remoteSize)) {
+          await _downloadImage(file, path, expectedSize: remoteSize);
           continue;
         }
-        if (remote.containsKey(name) &&
-            (remote[name] == null || remote[name] == local.size)) {
+        if (remote.containsKey(name) && (remoteSize == null || remoteSize == local.size)) {
           continue;
         }
         await uploadWithWebdav404Fallback(
@@ -145,10 +159,12 @@ class WebdavCovers {
     if (token != null && !token.startsWith('c')) throw const FormatException('Invalid cover snapshot');
     // Older clients may forward the choices without having cached their images.
     final covers = token == null ? embedded : await _manifest(token);
+    Map<String?, int?>? remote;
     for (final name in ComicCoverStore.fileNames(covers)) {
       final file = ComicCoverStore.fileFor(ComicCollectionStore.localCoverRef(name))!;
       if (await file.exists() && await file.length() > 0) continue;
-      await _downloadImage(file, '$_directory/$name');
+      remote ??= await _remoteSizes(allowUnlisted: true);
+      await _downloadImage(file, '$_directory/$name', expectedSize: remote[name]);
     }
     return covers;
   }

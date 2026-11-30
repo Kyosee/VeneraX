@@ -35,6 +35,9 @@ void main() {
   late Map<String, List<int>> getBodies;
   late List<String> puts;
   late List<String> gets;
+  late int listingStatus;
+  late int listings;
+  late bool reportSizes;
 
   setUp(() async {
     final root = await Directory.systemTemp.createTemp('webdav-cover-test-');
@@ -47,6 +50,9 @@ void main() {
     getBodies = {};
     puts = [];
     gets = [];
+    listingStatus = HttpStatus.multiStatus;
+    listings = 0;
+    reportSizes = true;
     server.listen((request) async {
       final path = request.uri.path;
       final body = await request.fold(<int>[], (List<int> result, part) => result..addAll(part));
@@ -55,15 +61,18 @@ void main() {
         case 'MKCOL':
           response.statusCode = 201;
         case 'PROPFIND':
+          listings++;
+          response.statusCode = listingStatus;
+          if (listingStatus != HttpStatus.multiStatus) break;
           String item(String href, String prop) =>
               '<d:response><d:href>$href</d:href><d:propstat><d:prop>$prop</d:prop>'
               '<d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>';
-          response.statusCode = 207;
           response.headers.contentType = ContentType('application', 'xml');
           response.write('<d:multistatus xmlns:d="DAV:">');
           response.write(item('/venera-covers/', '<d:resourcetype><d:collection/></d:resourcetype>'));
           for (final entry in files.entries) {
-            response.write(item(entry.key, '<d:resourcetype/><d:getcontentlength>${entry.value.length}</d:getcontentlength>'));
+            final length = reportSizes ? '<d:getcontentlength>${entry.value.length}</d:getcontentlength>' : '';
+            response.write(item(entry.key, '<d:resourcetype/>$length'));
           }
           response.write('</d:multistatus>');
         case 'PUT':
@@ -170,6 +179,91 @@ void main() {
     expect(puts, ['/venera-covers/$next.json']);
     expect(jsonDecode(utf8.decode(files[puts.single]!)), after);
     expect(files[previousManifest], original);
+  });
+
+  test('a short restore cannot overwrite the cloud cover on the next publish', () async {
+    const ref = 'collection://book.png';
+    const path = '/venera-covers/book.png';
+    const backup = '20500-2.android.venera';
+    const bytes = [1, 2, 3];
+    final covers = {
+      'customComicCovers': {'source': {'book': ref}},
+      'comicCollections': <String, String>{},
+    };
+    files[path] = bytes;
+    getBodies[path] = [bytes.first];
+    final local = ComicCoverStore.fileFor(ref)!;
+
+    await expectLater(sync.restore(backup, covers), throwsFormatException);
+    expect(await local.exists(), isFalse);
+    getBodies.remove(path);
+    await sync.publish(covers, backup, directoryExists: true);
+    expect(files[path], bytes);
+    expect(await local.readAsBytes(), bytes);
+    expect(puts, isNot(contains(path)));
+  });
+
+  test('a shorter copy of an immutable cover is repaired from the longer one', () async {
+    const ref = 'collection://book.png';
+    const path = '/venera-covers/book.png';
+    const bytes = [1, 2, 3];
+    final covers = {
+      'customComicCovers': {'source': {'book': ref}},
+      'comicCollections': <String, String>{},
+    };
+    final local = ComicCoverStore.fileFor(ref)!;
+    await local.parent.create(recursive: true);
+    await local.writeAsBytes([bytes.first]);
+    files[path] = bytes;
+    await sync.publish(covers, null, directoryExists: true);
+    expect(files[path], bytes);
+    expect(await local.readAsBytes(), bytes);
+    expect(puts, isNot(contains(path)));
+
+    for (final shortBody in [[bytes.first], <int>[]]) {
+      puts.clear();
+      files[path] = shortBody;
+      await sync.publish(covers, null, directoryExists: true);
+      expect(files[path], bytes);
+      expect(puts, contains(path));
+    }
+  });
+
+  test('restore lists once for missing covers and can use a GET-only share', () async {
+    final covers = {
+      'customComicCovers': {'source': {'a': 'collection://a.png', 'b': 'collection://b.png'}},
+    };
+    files['/venera-covers/a.png'] = [1];
+    files['/venera-covers/b.png'] = [2];
+    listingStatus = HttpStatus.forbidden;
+    const backup = '20500-2.android.venera';
+    expect(await sync.restore(backup, covers), covers);
+    expect(listings, 1);
+    expect(gets, containsAll(['/venera-covers/a.png', '/venera-covers/b.png']));
+    gets.clear();
+    expect(await sync.restore(backup, covers), covers);
+    expect(listings, 1);
+    expect(gets, isEmpty);
+  });
+
+  test('an unreported length does not let a short local cover replace the remote', () async {
+    const ref = 'collection://book.png';
+    const path = '/venera-covers/book.png';
+    const covers = {
+      'customComicCovers': {'source': {'book': ref}},
+      'comicCollections': <String, String>{},
+    };
+    final local = ComicCoverStore.fileFor(ref)!;
+    await local.parent.create(recursive: true);
+    await local.writeAsBytes([1]);
+    files[path] = [1, 2, 3];
+    reportSizes = false;
+    await sync.publish(covers, null, directoryExists: true);
+    expect(files[path], [1, 2, 3]);
+    expect(puts, isNot(contains(path)));
+    await local.delete();
+    await sync.publish(covers, null, directoryExists: true);
+    expect(await local.readAsBytes(), [1, 2, 3]);
   });
 
   test('uploads only changed images and restores skipped and historical snapshots', () async {
