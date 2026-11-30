@@ -8,6 +8,7 @@ import 'package:venera/foundation/app.dart';
 import 'package:venera/foundation/comic_collection_store.dart';
 import 'package:venera/foundation/comic_cover_store.dart';
 import 'package:venera/utils/io.dart';
+import 'package:venera/utils/translations.dart';
 import 'package:venera/utils/webdav_upload.dart';
 import 'package:webdav_client/webdav_client.dart' hide File;
 import 'package:zip_flutter/zip_flutter.dart';
@@ -83,6 +84,15 @@ class WebdavCovers {
     return json;
   }
 
+  Future<void> _downloadImage(File file, String path, {int? expectedSize}) =>
+      ComicCoverStore.installFile(file, (target) async {
+        await client.read2File(path, target);
+        if (expectedSize != null && expectedSize > 0 &&
+            await File(target).length() != expectedSize) {
+          throw FormatException('Incomplete custom cover download'.tl);
+        }
+      });
+
   Future<String> publish(Map<String, dynamic> covers, String? previousBackup, {required bool directoryExists}) async {
     if (_same(covers, emptyChoices)) return _empty;
     if (!directoryExists) await client.mkdir(_directory);
@@ -91,10 +101,17 @@ class WebdavCovers {
       final remote = {for (final entry in await client.readDir('$_directory/')) entry.name: entry.size};
       for (final name in names) {
         final file = ComicCoverStore.fileFor(ComicCollectionStore.localCoverRef(name))!;
-        final size = await file.length();
-        if (size == 0) throw const FormatException('Empty cover image');
-        if (remote.containsKey(name) && (remote[name] == null || remote[name] == size)) continue;
         final path = '$_directory/$name';
+        final local = await file.stat();
+        if (local.type != FileSystemEntityType.file || local.size == 0) {
+          // Older clients synced the choice without downloading the image.
+          await _downloadImage(file, path, expectedSize: remote[name]);
+          continue;
+        }
+        if (remote.containsKey(name) &&
+            (remote[name] == null || remote[name] == local.size)) {
+          continue;
+        }
         await uploadWithWebdav404Fallback(
           streamUpload: () => writeFileStreamed(client, file, path),
           bufferedUpload: () async => client.write(path, await file.readAsBytes()),
@@ -131,7 +148,7 @@ class WebdavCovers {
     for (final name in ComicCoverStore.fileNames(covers)) {
       final file = ComicCoverStore.fileFor(ComicCollectionStore.localCoverRef(name))!;
       if (await file.exists() && await file.length() > 0) continue;
-      await ComicCoverStore.installFile(file, (path) => client.read2File('$_directory/$name', path));
+      await _downloadImage(file, '$_directory/$name');
     }
     return covers;
   }
