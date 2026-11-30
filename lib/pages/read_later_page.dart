@@ -91,12 +91,8 @@ class _ReadLaterPageState extends State<ReadLaterPage>
           showToast(
             context: context,
             message: "Deleted @c items".tlParams({"c": removed.length}),
-            trailing: TextButton(
-              onPressed: () {
-                ReadLaterManager().addMultiple(removed);
-              },
-              child: Text("Undo".tl),
-            ),
+            actionLabel: 'Undo'.tl,
+            onAction: () => ReadLaterManager().addMultiple(removed),
           );
         }
       },
@@ -116,12 +112,8 @@ class _ReadLaterPageState extends State<ReadLaterPage>
       showToast(
         context: context,
         message: "Deleted @c items".tlParams({"c": 1}),
-        trailing: TextButton(
-          onPressed: () {
-            ReadLaterManager().addItem(removed);
-          },
-          child: Text("Undo".tl),
-        ),
+        actionLabel: 'Undo'.tl,
+        onAction: () => ReadLaterManager().addItem(removed),
       );
     }
   }

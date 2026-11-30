@@ -279,6 +279,9 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     );
     return ThemeData(
       colorScheme: colors,
+      dialogTheme: DialogThemeData(
+        barrierColor: ContentDialog.barrierColor(brightness),
+      ),
       sliderTheme: appSliderTheme(colors),
       fontFamily: font,
       fontFamilyFallback: fallback,

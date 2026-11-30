@@ -480,10 +480,8 @@ mixin _LocalFavoritesActions on SelectionMixin<_LocalFavoritesPage, Comic> {
       showToast(
         context: context,
         message: "Removed from favorites".tl,
-        trailing: TextButton(
-          onPressed: undo,
-          child: Text("Undo".tl),
-        ),
+        actionLabel: 'Undo'.tl,
+        onAction: undo,
       );
     }
 

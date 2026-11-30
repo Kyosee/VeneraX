@@ -43,62 +43,47 @@ Future<String?> newFolder({String? parent}) async {
               ],
             ).paddingHorizontal(16),
             actions: [
-              Expanded(
-                child: OverflowBar(
-                  alignment: MainAxisAlignment.end,
-                  overflowAlignment: OverflowBarAlignment.end,
-                  spacing: 4,
-                  overflowSpacing: 8,
-                  children: [
-                    TextButton(
-                      child: Text("Import from file".tl),
-                      onPressed: () async {
-                        var file = await selectFile(ext: ['json']);
-                        if (file == null) return;
-                        var data = await file.readAsBytes();
-                        try {
-                          created = manager.fromJson(
-                            utf8.decode(data),
-                            parent: location,
-                          );
-                        } catch (e) {
-                          context.showMessage(message: "Failed to import".tl);
-                          return;
-                        }
-                        context.pop();
-                      },
-                    ),
-                    FilledButton(
-                      onPressed: () {
-                        var e = validateFolderName(controller.text);
-                        if (e != null) {
-                          setState(() {
-                            error = e;
-                          });
-                          return;
-                        }
-                        try {
-                          created = manager.createFolder(controller.text);
-                          if (location != null &&
-                              manager.supportsFolderNesting &&
-                              manager.existsFolder(location!)) {
-                            manager.moveFolder(created!, location);
-                          }
-                        } catch (err) {
-                          Log.error("Create Folder", err.toString());
-                          // A folder created but not moved stays at the top level,
-                          // so the dialog closes as usual; a failed create stays.
-                          if (created == null) {
-                            setState(() => error = err.toString());
-                            return;
-                          }
-                        }
-                        context.pop();
-                      },
-                      child: Text("Create".tl),
-                    ),
-                  ],
-                ),
+              OutlinedButton(
+                child: Text("Import from file".tl),
+                onPressed: () async {
+                  var file = await selectFile(ext: ['json']);
+                  if (file == null) return;
+                  var data = await file.readAsBytes();
+                  try {
+                    created = manager.fromJson(utf8.decode(data), parent: location);
+                  } catch (e) {
+                    context.showMessage(message: "Failed to import".tl);
+                    return;
+                  }
+                  context.pop();
+                },
+              ),
+              FilledButton(
+                onPressed: () {
+                  var e = validateFolderName(controller.text);
+                  if (e != null) {
+                    setState(() => error = e);
+                    return;
+                  }
+                  try {
+                    created = manager.createFolder(controller.text);
+                    if (location != null &&
+                        manager.supportsFolderNesting &&
+                        manager.existsFolder(location!)) {
+                      manager.moveFolder(created!, location);
+                    }
+                  } catch (err) {
+                    Log.error("Create Folder", err.toString());
+                    // A folder created but not moved stays at the top level,
+                    // so the dialog closes as usual; a failed create stays.
+                    if (created == null) {
+                      setState(() => error = err.toString());
+                      return;
+                    }
+                  }
+                  context.pop();
+                },
+                child: Text("Create".tl),
               ),
             ],
           );

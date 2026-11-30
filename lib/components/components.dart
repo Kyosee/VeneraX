@@ -54,6 +54,7 @@ part 'loading.dart';
 part 'menu.dart';
 part 'mobile_menu.dart';
 part 'message.dart';
+part 'content_dialog.dart';
 part 'navigation_bar.dart';
 part 'pop_up_widget.dart';
 part 'scroll.dart';
