@@ -126,6 +126,17 @@ class ContentDialog extends StatelessWidget {
       ? const Color(0x85050912)
       : const Color(0x3b29364f);
 
+  static void close<T>(BuildContext context, [T? result]) {
+    if (!context.mounted) return;
+    final route = ModalRoute.of<T>(context);
+    if (route == null || !route.isActive) return;
+    if (route.isCurrent) {
+      route.navigator!.pop<T>(result);
+    } else {
+      route.navigator!.removeRoute<T>(route, result);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);

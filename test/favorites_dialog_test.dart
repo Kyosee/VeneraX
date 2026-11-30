@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:venera/components/components.dart' show showInfoDialog;
 import 'package:venera/foundation/app.dart';
 import 'package:venera/foundation/appdata.dart';
 import 'package:venera/foundation/comic_source/comic_source.dart';
@@ -50,6 +51,7 @@ class _FavoriteSource implements ComicSource {
 
 FavoriteData _networkFavorites({
   Future<Res<Map<String, String>>> Function([String? comicId])? loadFolders,
+  Future<Res<bool>> Function(String)? deleteFolder,
   required AddOrDelFavFunc change,
   bool singleFolder = false,
 }) => FavoriteData(
@@ -59,6 +61,7 @@ FavoriteData _networkFavorites({
   loadComic: null,
   loadNext: null,
   loadFolders: loadFolders,
+  deleteFolder: deleteFolder,
   addOrDelFavorite: change,
   singleFolderForSingleComic: singleFolder,
 );
@@ -208,6 +211,96 @@ void main() {
     await tapFolder(tester, 'Gamma');
     expect(manager.find(_comic.id, comicType), ['Gamma']);
     expect(find.text('Done').hitTestable(), findsOneWidget);
+  });
+
+  Future<void> openNetworkDeletion(
+    WidgetTester tester,
+    Map<String, String> folders,
+    Future<Res<bool>> Function(String) remove,
+  ) async {
+    ComicSourceManager().add(
+      _FavoriteSource(
+        favoriteData: _networkFavorites(
+          change: (_, _, _, _) async => const Res(true),
+          loadFolders: ([_]) async => Res(Map.of(folders)),
+          deleteFolder: remove,
+        ),
+      ),
+    );
+    final previous = appdata.implicitData['favoriteFolder'];
+    addTearDown(() => appdata.implicitData['favoriteFolder'] = previous);
+    appdata.implicitData['favoriteFolder'] = {
+      'name': _comic.sourceKey,
+      'isNetwork': true,
+    };
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: App.rootNavigatorKey,
+        home: const Scaffold(body: FavoritesPage()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.delete_outline).hitTestable());
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('pending network deletion dismisses only its own dialog', (
+    tester,
+  ) async {
+    final deletion = Completer<Res<bool>>();
+    final folders = {'remote': 'Remote folder'};
+    await openNetworkDeletion(tester, folders, (id) async {
+      final result = await deletion.future;
+      if (result.success) folders.remove(id);
+      return result;
+    });
+    await tester.tap(find.text('Confirm'));
+    await tester.pump();
+    await tester.tapAt(const Offset(5, 5));
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    expect(find.text('Delete folder?'), findsOneWidget);
+    expect(find.byTooltip('Close'), findsNothing);
+    showInfoDialog(
+      context: App.rootContext,
+      title: 'New notice',
+      content: 'Details',
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    deletion.complete(const Res(true));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('New notice').hitTestable(), findsOneWidget);
+    expect(find.text('Delete folder?'), findsNothing);
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    expect(find.text('Remote folder'), findsNothing);
+    expect(App.rootNavigatorKey.currentState!.canPop(), isFalse);
+  });
+
+  testWidgets('failed network deletion unlocks the dialog for cancellation', (
+    tester,
+  ) async {
+    final deletion = Completer<Res<bool>>();
+    var attempts = 0;
+    await openNetworkDeletion(tester, {'remote': 'Remote folder'}, (_) {
+      attempts++;
+      return deletion.future;
+    });
+    await tester.tap(find.text('Confirm'));
+    await tester.tap(find.text('Confirm'));
+    await tester.pump();
+    deletion.completeError(StateError('Source disconnected'));
+    await tester.pump();
+    final cancel = find.widgetWithText(OutlinedButton, 'Cancel');
+    expect(tester.widget<OutlinedButton>(cancel).onPressed, isNotNull);
+    expect(attempts, 1);
+    await tester.tap(cancel);
+    await tester.pumpAndSettle();
+    expect(find.text('Remote folder'), findsOneWidget);
+    expect(App.rootNavigatorKey.currentState!.canPop(), isFalse);
   });
 
   testWidgets('network folders keep other selections when one is removed', (

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -190,6 +192,33 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(actionColor(), const Color(0xffffadb6));
+  });
+
+  testWidgets('finishing an input dialog leaves a newer notice open', (
+    tester,
+  ) async {
+    final page = await mountPage(tester);
+    final validation = Completer<String?>();
+    showInputDialog(
+      context: page,
+      title: 'Edit name',
+      onConfirm: (_) => validation.future,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Confirm'));
+    await tester.pump();
+    showInfoDialog(context: page, title: 'New notice', content: 'Details');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    validation.complete(null);
+    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(find.text('New notice').hitTestable(), findsOneWidget);
+    expect(find.text('Edit name'), findsNothing);
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    expect(Navigator.of(page).canPop(), isFalse);
   });
 
   testWidgets('a plain toast lets taps reach the page beneath it', (

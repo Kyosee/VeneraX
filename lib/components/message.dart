@@ -515,7 +515,7 @@ Future<void> showInputDialog({
                     result = futureOr;
                   }
                   if (result == null) {
-                    context.pop();
+                    ContentDialog.close(context);
                   } else {
                     setState(() => error = result.toString());
                   }

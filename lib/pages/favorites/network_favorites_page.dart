@@ -6,70 +6,74 @@ Future<bool> _deleteComic(
   String sourceKey,
   String? favId,
 ) async {
-  var source = ComicSource.find(sourceKey);
-  if (source == null) {
-    return false;
-  }
-
-  var result = false;
-  bool loading = false;
-
-  await showDialog(
-    context: App.rootContext,
-    builder: (context) {
-      return StatefulBuilder(
-        builder: (context, setState) {
-          return PopScope(
-            canPop: !loading,
-            child: ContentDialog(
-              title: "Remove".tl,
-              compact: true,
-              tone: DialogTone.danger,
-              dismissible: !loading,
-              content: Text(
-                "Remove comic from favorite?".tl,
-              ).paddingHorizontal(16),
-              actions: [
-                OutlinedButton(
-                  onPressed: loading ? null : context.pop,
-                  child: Text("Cancel".tl),
-                ),
-                Button.filled(
-                  isLoading: loading,
-                  onPressed: () async {
-                    setState(() {
-                      loading = true;
-                    });
-                    var res = await source.favoriteData!.addOrDelFavorite!(
-                      cid,
-                      fid ?? '',
-                      false,
-                      favId,
-                    );
-                    if (res.success) {
-                      // Invalidate network cache so next loads fetch fresh data
-                      NetworkCacheManager().clear();
-                      context.showMessage(message: "Deleted".tl);
-                      result = true;
-                      context.pop();
-                    } else {
-                      setState(() {
-                        loading = false;
-                      });
-                      context.showMessage(message: res.errorMessage!);
-                    }
-                  },
-                  child: Text("Confirm".tl),
-                ),
-              ],
-            ),
-          );
-        },
-      );
+  final remove = ComicSource.find(sourceKey)?.favoriteData?.addOrDelFavorite;
+  if (remove == null) return false;
+  return _confirmNetworkDeletion(
+    App.rootContext,
+    title: 'Remove'.tl,
+    message: 'Remove comic from favorite?'.tl,
+    remove: () async {
+      final result = await remove(cid, fid ?? '', false, favId);
+      if (result.success) NetworkCacheManager().clear();
+      return result;
     },
   );
+}
 
-  return result;
+Future<bool> _confirmNetworkDeletion(
+  BuildContext context, {
+  required String title,
+  required String message,
+  required Future<Res<bool>> Function() remove,
+}) async {
+  var loading = false;
+  final deleted = await showDialog<bool>(
+    context: context,
+    builder: (_) => StatefulBuilder(
+      builder: (context, setState) => PopScope<bool>(
+        canPop: !loading,
+        child: ContentDialog(
+          title: title,
+          compact: true,
+          tone: DialogTone.danger,
+          dismissible: !loading,
+          content: Text(message).paddingHorizontal(16),
+          actions: [
+            OutlinedButton(
+              onPressed: loading ? null : context.pop,
+              child: Text('Cancel'.tl),
+            ),
+            Button.filled(
+              isLoading: loading,
+              onPressed: () async {
+                if (loading || ModalRoute.of(context)?.isCurrent != true) {
+                  return;
+                }
+                setState(() => loading = true);
+                String? error;
+                try {
+                  error = (await remove()).errorMessage;
+                } catch (exception, stack) {
+                  Log.error('Network Favorites', exception, stack);
+                  error = exception.toString();
+                }
+                if (!context.mounted) return;
+                if (error != null) {
+                  setState(() => loading = false);
+                  context.showMessage(message: error);
+                  return;
+                }
+                context.showMessage(message: 'Deleted'.tl);
+                ContentDialog.close(context, true);
+              },
+              child: Text('Confirm'.tl),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+  return deleted ?? false;
 }
 
 class NetworkFavoritePage extends StatelessWidget {
@@ -423,53 +427,14 @@ class _FolderTile extends StatelessWidget {
     );
   }
 
-  void onDeleteFolder(BuildContext context) {
-    bool loading = false;
-    showDialog(
-      context: context,
-      builder: (context) {
-        return StatefulBuilder(
-          builder: (context, setState) {
-            return PopScope(
-              canPop: !loading,
-              child: ContentDialog(
-                title: "Delete".tl,
-                compact: true,
-                tone: DialogTone.danger,
-                dismissible: !loading,
-                content: Text("Delete folder?".tl).paddingHorizontal(16),
-                actions: [
-                  OutlinedButton(
-                    onPressed: loading ? null : context.pop,
-                    child: Text("Cancel".tl),
-                  ),
-                  Button.filled(
-                    isLoading: loading,
-                    onPressed: () async {
-                      setState(() {
-                        loading = true;
-                      });
-                      var res = await deleteFolder!();
-                      if (res.success) {
-                        context.showMessage(message: "Deleted".tl);
-                        context.pop();
-                        updateState?.call();
-                      } else {
-                        setState(() {
-                          loading = false;
-                        });
-                        context.showMessage(message: res.errorMessage!);
-                      }
-                    },
-                    child: Text("Confirm".tl),
-                  ),
-                ],
-              ),
-            );
-          },
-        );
-      },
+  Future<void> onDeleteFolder(BuildContext context) async {
+    final deleted = await _confirmNetworkDeletion(
+      context,
+      title: 'Delete'.tl,
+      message: 'Delete folder?'.tl,
+      remove: deleteFolder!,
     );
+    if (deleted && context.mounted) updateState?.call();
   }
 }
 
