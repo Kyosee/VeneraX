@@ -930,12 +930,18 @@ class _ReaderScaffoldState extends State<_ReaderScaffold> {
       context: context,
       builder: (dialogContext) => ContentDialog(
         title: "This chapter was replaced".tl,
+        compact: true,
+        tone: DialogTone.danger,
         content: Text(
           "The @n images collected from this chapter are from an earlier version of it. Delete them to collect images from the current version."
               .tlParams({'n': old.imageFavorites.length}),
         ).paddingHorizontal(16).paddingVertical(8),
         actions: [
-          TextButton(
+          OutlinedButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: Text("Cancel".tl),
+          ),
+          OutlinedButton(
             onPressed: () => Navigator.of(dialogContext).pop(false),
             child: Text("View old images".tl),
           ),
@@ -1609,8 +1615,11 @@ class _ReaderScaffoldState extends State<_ReaderScaffold> {
     showDialog(
       context: context,
       builder: (context) {
-        return AlertDialog(
-          title: Text("Jump to page".tl),
+        return ContentDialog(
+          title: "Jump to page".tl,
+          compact: true,
+          tone: DialogTone.confirm,
+          icon: Icons.find_in_page_outlined,
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1643,11 +1652,11 @@ class _ReaderScaffoldState extends State<_ReaderScaffold> {
             ],
           ),
           actions: [
-            TextButton(
+            OutlinedButton(
               onPressed: () => Navigator.of(context).pop(),
               child: Text("Cancel".tl),
             ),
-            TextButton(
+            FilledButton(
               onPressed: () {
                 var page = int.tryParse(controller.text);
                 if (page != null) {

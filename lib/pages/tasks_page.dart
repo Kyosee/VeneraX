@@ -159,15 +159,18 @@ class _TasksPageState extends State<TasksPage>
   void _clearAllHistory() {
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text("Clear History".tl),
+      builder: (context) => ContentDialog(
+        title: "Clear History".tl,
+        compact: true,
+        tone: DialogTone.danger,
+        icon: Icons.delete_outline,
         content: Text("Delete all task history?".tl),
         actions: [
-          TextButton(
+          OutlinedButton(
             onPressed: () => Navigator.pop(context),
             child: Text("Cancel".tl),
           ),
-          TextButton(
+          FilledButton(
             onPressed: () {
               dataSyncManager.clearHistory();
               followUpdateManager.clearHistory();

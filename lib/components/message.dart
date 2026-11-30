@@ -101,73 +101,80 @@ class _ToastOverlayState extends State<_ToastOverlay> {
           ),
       left: 12,
       right: 12,
-      child: Align(
-        alignment: Alignment.bottomCenter,
-        child: Focus(
-          canRequestFocus: false,
-          onFocusChange: (value) {
-            focused = value;
-            scheduleDismissal();
-          },
-          child: MouseRegion(
-            onEnter: (_) {
-              hovered = true;
+      child: IgnorePointer(
+        ignoring: widget.trailing == null,
+        child: Align(
+          alignment: Alignment.bottomCenter,
+          child: Focus(
+            canRequestFocus: false,
+            onFocusChange: (value) {
+              focused = value;
               scheduleDismissal();
             },
-            onExit: (_) {
-              hovered = false;
-              scheduleDismissal();
-            },
-            child: Material(
-              color: colors.toast,
-              borderRadius: BorderRadius.circular(11),
-              textStyle: Theme.of(
-                context,
-              ).textTheme.bodyMedium?.copyWith(color: colors.toastInk),
-              child: Container(
-                constraints: const BoxConstraints(maxWidth: 560, minHeight: 42),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 13,
-                  vertical: 6,
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  spacing: 9,
-                  children: [
-                    IconTheme(
-                      data: IconThemeData(color: colors.toastInk, size: 18),
-                      child:
-                          widget.icon ?? const Icon(Icons.info_outline_rounded),
-                    ),
-                    Flexible(
-                      child: Semantics(
-                        liveRegion: true,
-                        child: Text(
-                          widget.message,
-                          maxLines: 4,
-                          overflow: TextOverflow.ellipsis,
+            child: MouseRegion(
+              onEnter: (_) {
+                hovered = true;
+                scheduleDismissal();
+              },
+              onExit: (_) {
+                hovered = false;
+                scheduleDismissal();
+              },
+              child: Material(
+                color: colors.toast,
+                borderRadius: BorderRadius.circular(11),
+                textStyle: Theme.of(
+                  context,
+                ).textTheme.bodyMedium?.copyWith(color: colors.toastInk),
+                child: Container(
+                  constraints: const BoxConstraints(
+                    maxWidth: 560,
+                    minHeight: 42,
+                  ),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 13,
+                    vertical: 6,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: 9,
+                    children: [
+                      IconTheme(
+                        data: IconThemeData(color: colors.toastInk, size: 18),
+                        child:
+                            widget.icon ??
+                            const Icon(Icons.info_outline_rounded),
+                      ),
+                      Flexible(
+                        child: Semantics(
+                          liveRegion: true,
+                          child: Text(
+                            widget.message,
+                            maxLines: 4,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
                       ),
-                    ),
-                    if (widget.trailing != null)
-                      ConstrainedBox(
-                        constraints: BoxConstraints(
-                          maxWidth: math.min(220.0, context.width * .4),
-                        ),
-                        child: TextButtonTheme(
-                          data: TextButtonThemeData(
-                            style: TextButton.styleFrom(
-                              foregroundColor: colors.toastAction,
-                              minimumSize: const Size(44, 44),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
+                      if (widget.trailing != null)
+                        ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxWidth: math.min(220.0, context.width * .4),
+                          ),
+                          child: TextButtonTheme(
+                            data: TextButtonThemeData(
+                              style: TextButton.styleFrom(
+                                foregroundColor: colors.toastAction,
+                                minimumSize: const Size(44, 44),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                ),
                               ),
                             ),
+                            child: widget.trailing!,
                           ),
-                          child: widget.trailing!,
                         ),
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),

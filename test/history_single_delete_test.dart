@@ -12,6 +12,8 @@ import 'package:venera/pages/history_page.dart';
 import 'package:venera/utils/translations.dart';
 
 const _setting = 'clearReadingProgressOnSingleHistoryDelete';
+const _listOnlyMessage =
+    'This removes records from the history list only. Reading progress and reading time statistics will be kept.';
 final _readAt = DateTime(2026, 11, 11, 10);
 
 History _history({String id = 'target', int type = 0, int page = 2}) =>
@@ -49,15 +51,11 @@ Future<void> _showHistory(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
-Future<void> _deleteFromMenu(WidgetTester tester, History history) async {
+Future<void> _openMenuDeletion(WidgetTester tester, History history) async {
   final tile = tester
       .widgetList<ComicTile>(find.byType(ComicTile))
       .firstWhere((tile) => tile.comic == history);
   tile.menuOptions!.firstWhere((entry) => entry.text == 'Remove').onClick();
-  await tester.pumpAndSettle();
-  await tester.tap(find.text('Confirm'));
-  // Let the history write queue leave the widget test's fake-async zone.
-  await tester.runAsync(() async {});
   await tester.pumpAndSettle();
 }
 
@@ -68,6 +66,18 @@ void main() {
   late Map<String, dynamic> originalSettings;
   late HistoryManager manager;
   HistoryManager? originalHistoryManager;
+
+  void recordFiveMinutes(History history) {
+    manager.recordReadingDuration(
+      id: history.id,
+      type: history.type,
+      title: history.title,
+      subtitle: history.subtitle,
+      cover: history.cover,
+      startedAt: _readAt,
+      duration: const Duration(minutes: 5),
+    );
+  }
 
   setUpAll(() async {
     TestWidgetsFlutterBinding.ensureInitialized();
@@ -155,25 +165,41 @@ void main() {
 
   for (final clearProgress in [false, true]) {
     testWidgets(
-      'single menu deletion clears progress only when $clearProgress',
+      'cancel keeps history and confirmed menu deletion follows clearProgress=$clearProgress',
       (tester) async {
         appdata.settings[_setting] = clearProgress;
         final target = _history();
         final otherSource = _history(type: 7);
         manager.addHistory(target);
         manager.addHistory(otherSource);
-        manager.recordReadingDuration(
-          id: target.id,
-          type: target.type,
-          title: target.title,
-          subtitle: target.subtitle,
-          cover: target.cover,
-          startedAt: _readAt,
-          duration: const Duration(minutes: 5),
-        );
+        recordFiveMinutes(target);
         await _showHistory(tester);
 
-        await _deleteFromMenu(tester, target);
+        await _openMenuDeletion(tester, target);
+        expect(find.text('Delete 1 history entry?'), findsOneWidget);
+        expect(
+          find.text(
+            clearProgress
+                ? 'This removes the record from the history list and clears its reading progress according to your settings. Reading time statistics will be kept.'
+                : _listOnlyMessage,
+          ),
+          findsOneWidget,
+        );
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+        expect(manager.getAll(), unorderedEquals([target, otherSource]));
+        expect(manager.find(target.id, target.type)!.page, 2);
+        expect(
+          manager.getReadingStatistics(now: _readAt).total,
+          const Duration(minutes: 5),
+        );
+        expect(find.text('Undo'), findsNothing);
+
+        await _openMenuDeletion(tester, target);
+        await tester.tap(find.widgetWithText(FilledButton, 'Delete record'));
+        // Let the history write queue leave the widget test's fake-async zone.
+        await tester.runAsync(() async {});
+        await tester.pumpAndSettle();
 
         expect(manager.getAll(), [otherSource]);
         final saved = manager.find(target.id, target.type);
@@ -191,6 +217,7 @@ void main() {
 
         await tester.tap(find.text('Undo'));
         await tester.pumpAndSettle();
+        expect(find.text('Undo'), findsNothing);
         expect(manager.find(target.id, target.type)!.page, 2);
         expect(manager.find(target.id, target.type)!.ep, 3);
         expect(manager.find(target.id, target.type)!.readEpisode, {
@@ -213,9 +240,7 @@ void main() {
     final target = _history();
     manager.addHistory(target);
     await _showHistory(tester);
-    final tile = tester.widget<ComicTile>(find.byType(ComicTile));
-    tile.menuOptions!.firstWhere((entry) => entry.text == 'Remove').onClick();
-    await tester.pumpAndSettle();
+    await _openMenuDeletion(tester, target);
 
     await tester.runAsync(
       () => manager.addHistoryAsync(
@@ -224,7 +249,7 @@ void main() {
           ..readEpisode = {'1', '2', '3', '4'},
       ),
     );
-    await tester.tap(find.text('Confirm'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete record'));
     await tester.runAsync(() async {});
     await tester.pumpAndSettle();
     expect(manager.find(target.id, target.type), isNull);
@@ -267,6 +292,7 @@ void main() {
       }
       await tester.tap(find.text('Undo'));
       await tester.pumpAndSettle();
+      expect(find.text('Undo'), findsNothing);
       expect(manager.find(target.id, target.type)!.page, 2);
       await tester.pump(const Duration(seconds: 3));
       await tester.pumpWidget(const SizedBox.shrink());
@@ -282,6 +308,7 @@ void main() {
     final second = _history(id: 'other');
     manager.addHistory(first);
     manager.addHistory(second);
+    recordFiveMinutes(first);
     await _showHistory(tester);
 
     await tester.tap(find.byTooltip('Multi-Select'));
@@ -291,14 +318,28 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Delete'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Confirm'));
+    expect(find.text('Delete 2 history entries?'), findsOneWidget);
+    expect(find.text(_listOnlyMessage), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(manager.getAll(), unorderedEquals([first, second]));
+    await tester.tap(find.byTooltip('Delete'));
+    await tester.pumpAndSettle();
+    expect(find.text('Delete 2 history entries?'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete records'));
     await tester.runAsync(() async {});
     await tester.pumpAndSettle();
 
     expect(manager.getAll(), isEmpty);
     expect(manager.find(first.id, first.type)!.page, 2);
     expect(manager.find(second.id, second.type)!.readEpisode, {'1', '2', '3'});
-    await tester.pump(const Duration(seconds: 3));
+    expect(
+      manager.getReadingStatistics(now: _readAt).total,
+      const Duration(minutes: 5),
+    );
+    await tester.tap(find.text('Undo'));
+    await tester.pumpAndSettle();
+    expect(manager.getAll(), unorderedEquals([first, second]));
     await tester.pumpWidget(const SizedBox.shrink());
     expect(tester.takeException(), isNull);
   });
@@ -309,6 +350,7 @@ void main() {
     appdata.settings[_setting] = true;
     final target = _history();
     manager.addHistory(target);
+    recordFiveMinutes(target);
     await _showHistory(tester);
 
     tester
@@ -317,12 +359,21 @@ void main() {
         .firstWhere((entry) => entry.text == 'Clear History')
         .onClick();
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Clear'));
+    expect(find.text(_listOnlyMessage), findsOneWidget);
+    expect(
+      find.widgetWithText(OutlinedButton, 'Clear Unfavorited'),
+      findsOneWidget,
+    );
+    await tester.tap(find.widgetWithText(FilledButton, 'Clear all history'));
     await tester.pumpAndSettle();
 
     expect(manager.getAll(), isEmpty);
     expect(manager.find(target.id, target.type)!.page, 2);
     expect(manager.find(target.id, target.type)!.readEpisode, {'1', '2', '3'});
+    expect(
+      manager.getReadingStatistics(now: _readAt).total,
+      const Duration(minutes: 5),
+    );
     await tester.pumpWidget(const SizedBox.shrink());
     expect(tester.takeException(), isNull);
   });

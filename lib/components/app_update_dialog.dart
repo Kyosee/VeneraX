@@ -186,13 +186,11 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
       child: Dialog(
         backgroundColor: colors.surface,
         surfaceTintColor: Colors.transparent,
-        elevation: 12,
-        shadowColor: const Color(0x300c1e44),
+        elevation: 0,
         insetPadding: const EdgeInsets.symmetric(horizontal: 17, vertical: 24),
         constraints: const BoxConstraints(maxWidth: 430, maxHeight: 680),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(27),
-          side: const BorderSide(color: Color(0x18ffffff)),
         ),
         clipBehavior: Clip.antiAlias,
         child: LayoutBuilder(

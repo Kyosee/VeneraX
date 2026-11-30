@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:venera/components/components.dart'
+    show ContentDialog, DialogTone;
 import 'package:venera/foundation/app.dart';
 import 'package:venera/foundation/appdata.dart';
 import 'package:venera/foundation/background_keepalive.dart';
@@ -101,13 +103,16 @@ class _OnboardingPageState extends State<OnboardingPage> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => OnboardingTheme(
-        builder: (context) => AlertDialog(
-          title: Text('Restore this backup?'.tl),
+        builder: (context) => ContentDialog(
+          title: 'Restore this backup?'.tl,
+          compact: true,
+          tone: DialogTone.confirm,
+          icon: Icons.restore,
           content: Text(
             '${selection.name}\n\n${'Restores favorites, history, sources, and settings. Downloaded comic images are not included in an app data backup.'.tl}',
           ),
           actions: [
-            TextButton(
+            OutlinedButton(
               onPressed: () => Navigator.pop(context, false),
               child: Text('Cancel'.tl),
             ),

@@ -130,11 +130,14 @@ class _GlossaryEditorPageState extends State<GlossaryEditorPage> {
       context: context,
       builder: (context) => ContentDialog(
         title: "Remove term".tl,
+        compact: true,
+        tone: DialogTone.danger,
         content: Text(
           "Delete only, or block it so it's never added again?".tl,
         ).paddingHorizontal(16),
         actions: [
-          TextButton(
+          OutlinedButton(onPressed: context.pop, child: Text("Cancel".tl)),
+          OutlinedButton(
             onPressed: () {
               context.pop();
               _removeEntry(source);

@@ -128,7 +128,7 @@ class _TranslationModelsPageState extends State<TranslationModelsPage> {
                   ? "Remove @name? Other languages keep using the shared model."
                   : "Remove @name and its downloaded model? Pages already translated from it are kept.")
               .tlParams({'name': language.name}),
-      btnColor: context.colorScheme.error,
+      destructive: true,
       onConfirm: () {
         TranslationSources.remove(language.code);
         _update();
@@ -613,7 +613,7 @@ class _TranslationModelsPageState extends State<TranslationModelsPage> {
               content:
                   "Remove the custom detection model and its downloaded file?"
                       .tl,
-              btnColor: context.colorScheme.error,
+              destructive: true,
               onConfirm: () {
                 TranslationSources.removeDetector(model!);
                 _update();
@@ -859,7 +859,7 @@ class _TranslationModelsPageState extends State<TranslationModelsPage> {
                         context: context,
                         title: title,
                         content: "Delete the downloaded model files?".tl,
-                        btnColor: context.colorScheme.error,
+                        destructive: true,
                         onConfirm: () => store.delete(component),
                       ),
                     ),

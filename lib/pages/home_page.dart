@@ -823,6 +823,7 @@ class _SyncButtonState extends State<_SyncButton> with WidgetsBindingObserver {
                       context: App.rootContext,
                       builder: (context) => ContentDialog(
                         title: "Error".tl,
+                        tone: DialogTone.error,
                         // A background op may clear lastError between the tap
                         // and this dialog building — don't null-assert.
                         content: Text(

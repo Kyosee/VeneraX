@@ -108,6 +108,8 @@ void main() {
     for (final brightness in Brightness.values) {
       await open(tester, brightness: brightness);
       final dialog = tester.widget<Dialog>(find.byType(Dialog));
+      expect(dialog.elevation, 0);
+      expect((dialog.shape! as RoundedRectangleBorder).side, BorderSide.none);
       expect(
         dialog.backgroundColor,
         brightness == Brightness.dark ? const Color(0xff202530) : Colors.white,

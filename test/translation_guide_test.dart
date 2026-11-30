@@ -258,13 +258,73 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Testing translation'), findsOneWidget);
-    await tester.tap(find.byIcon(Icons.close));
+    await tester.tap(find.byTooltip('Close'));
     await tester.pumpAndSettle();
     response.complete(null);
     await tester.pumpAndSettle();
     expect(find.text('Translation failed'), findsNothing);
     expect(testService.hitTestable(), findsOneWidget);
   });
+
+  for (final succeeds in [true, false]) {
+    testWidgets('service result shows the actual provider reply: $succeeds', (
+      tester,
+    ) async {
+      size(tester, 390);
+      appdata.settings['imageTranslationProviders'] = [
+        {'id': 'local', 'kind': LlmProviderKind.customScript.token},
+      ];
+      final previousScripts = appdata.settings[LlmProviderStore.scriptsKey];
+      addTearDown(
+        () => appdata.settings[LlmProviderStore.scriptsKey] = previousScripts,
+      );
+      appdata.settings[LlmProviderStore.scriptsKey] = {
+        'local': succeeds
+            ? 'function translate({texts}) { return texts.map(t => t + "!"); }'
+            : 'function translate() { throw new Error("Sample provider refused"); }',
+      };
+      await tester.runAsync(() => rootBundle.loadString('assets/init.js'));
+      await show(tester, const TranslationGuidePage());
+      await tap(tester, find.text('Connect a translation service'));
+      final testService = find.text('Test translation');
+      await tester.ensureVisible(testService);
+      await tester.tap(testService);
+      final result = find.text(
+        succeeds ? 'Translation succeeded' : 'Translation failed',
+      );
+      // QuickJS returns through a native port outside the fake widget clock.
+      for (var i = 0; i < 100 && result.evaluate().isEmpty; i++) {
+        await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      expect(result, findsOneWidget);
+      expect(find.text('こんにちは\nありがとう'), findsOneWidget);
+      if (succeeds) {
+        expect(find.text('こんにちは!\nありがとう!'), findsOneWidget);
+      } else {
+        expect(find.textContaining('Sample provider refused'), findsOneWidget);
+      }
+      final mark = find.byIcon(
+        succeeds
+            ? Icons.check_circle_outline_rounded
+            : Icons.error_outline_rounded,
+      );
+      final color = tester.widget<Icon>(mark).color!;
+      final dominant = succeeds ? color.g : color.r;
+      expect(dominant, greaterThan(succeeds ? color.r : color.g));
+      expect(dominant, greaterThan(color.b));
+      final confirm = find.widgetWithText(FilledButton, 'Got it');
+      final surface = find.descendant(
+        of: confirm,
+        matching: find.byType(Material),
+      );
+      final fill = tester.widget<Material>(surface).color!;
+      expect(fill.b, greaterThan(fill.r));
+      expect(fill.b, greaterThan(fill.g));
+      await tap(tester, confirm);
+      expect(find.text('Test translation').hitTestable(), findsOneWidget);
+    });
+  }
 
   testWidgets('reader waits for setup and respects the per-device opt-out', (
     tester,

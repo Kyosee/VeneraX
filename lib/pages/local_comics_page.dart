@@ -795,6 +795,8 @@ class _LocalComicsPageState extends State<LocalComicsPage>
         return StatefulBuilder(builder: (context, state) {
           return ContentDialog(
             title: "Delete".tl,
+            compact: true,
+            tone: DialogTone.danger,
             content: Column(
               children: [
                 SwitchListTile(
@@ -827,8 +829,9 @@ class _LocalComicsPageState extends State<LocalComicsPage>
               ],
             ),
             actions: [
+              OutlinedButton(onPressed: context.pop, child: Text("Cancel".tl)),
               if (comics.length == 1 && comics.first.hasChapters)
-                TextButton(
+                OutlinedButton(
                   child: Text("Delete Chapters".tl),
                   onPressed: () {
                     context.pop();

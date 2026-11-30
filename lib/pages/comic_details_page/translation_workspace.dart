@@ -478,6 +478,7 @@ class _SelectPreTranslateChapterState extends State<_SelectPreTranslateChapter>
                 .tlParams({'count': picked.length})
           : 'About to translate @count chapters. If your configured LLM endpoint is paid, this may cost money.'
                 .tlParams({'count': picked.length}),
+      destructive: replace,
       onConfirm: () async {
         // Recheck after confirmation: another action may have started a chapter.
         if (picked.any(_isChapterActive)) {
@@ -566,6 +567,7 @@ class _SelectPreTranslateChapterState extends State<_SelectPreTranslateChapter>
                 .tlParams({'title': widget.entries[picked.single].$2})
           : 'This removes stored translations and rendered pages of @count chapters. The original images are unaffected.'
                 .tlParams({'count': picked.length}),
+      destructive: true,
       onConfirm: () async {
         if (picked.any(_isChapterActive)) return;
         for (final index in picked) {
@@ -596,6 +598,7 @@ class _SelectPreTranslateChapterState extends State<_SelectPreTranslateChapter>
       content:
           'This deletes this comic’s translated text and rendered pages for the selected languages and text scope, and resets its glossary.'
               .tl,
+      destructive: true,
       onConfirm: () async {
         for (final task in _manager.currentTasks.toList()) {
           if (task.matchesScope(widget.cid, widget.sourceKey, widget.config)) {

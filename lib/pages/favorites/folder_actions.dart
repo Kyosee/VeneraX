@@ -139,6 +139,8 @@ Future<List<String>?> _showDeleteFolderDialog(String folder) async {
         builder: (context, setState) {
           return ContentDialog(
             title: "Delete".tl,
+            compact: true,
+            tone: DialogTone.danger,
             content: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -180,10 +182,8 @@ Future<List<String>?> _showDeleteFolderDialog(String folder) async {
               ],
             ).paddingHorizontal(16).paddingVertical(8),
             actions: [
+              OutlinedButton(onPressed: context.pop, child: Text("Cancel".tl)),
               FilledButton(
-                style: FilledButton.styleFrom(
-                  backgroundColor: context.colorScheme.error,
-                ),
                 onPressed: () {
                   deleted = manager.deleteFolder(
                     folder,

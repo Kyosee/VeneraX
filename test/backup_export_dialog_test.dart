@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:venera/components/components.dart';
 import 'package:venera/foundation/app.dart';
 import 'package:venera/foundation/appdata.dart';
+import 'package:venera/foundation/import_tasks.dart';
 import 'package:venera/pages/settings/settings_page.dart';
 import 'package:venera/utils/data_sync.dart';
 import 'package:venera/utils/translations.dart';
@@ -63,7 +64,7 @@ void main() {
         expect(find.byType(LinearProgressIndicator), findsOneWidget);
 
         // SQLite runs on a real isolate; pump the UI between its replies.
-        final error = find.text('Export failed');
+        final error = find.text('Backup export failed');
         final clock = Stopwatch()..start();
         while (error.evaluate().isEmpty &&
             clock.elapsed < const Duration(seconds: 10)) {
@@ -76,12 +77,73 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byType(LinearProgressIndicator), findsNothing);
         expect(find.textContaining(name), findsOneWidget);
-        await tester.tap(find.text('OK'));
+        expect(find.text('data.venera'), findsOneWidget);
+        expect(find.byIcon(Icons.error_outline_rounded), findsOneWidget);
+        await tester.tap(find.text('Got it'));
         await tester.pumpAndSettle();
         expect(find.byType(ContentDialog), findsNothing);
         expect(tester.takeException(), isNull);
         file.deleteSync();
       }
+    },
+  );
+
+  testWidgets(
+    'background import reopens the same task; applying cannot be canceled',
+    (tester) async {
+      final manager = ImportTaskManager.instance;
+      final task = ImportTask(
+        id: 'active',
+        fileName: 'library.venera',
+        filePath: '',
+        isPica: false,
+        createdAt: DateTime(2026),
+        phase: ImportPhase.extracting,
+        extractedBytes: 1048576,
+      );
+      manager.currentTasks.add(task);
+      addTearDown(() => manager.currentTasks.remove(task));
+      await tester.pumpWidget(
+        MaterialApp(
+          home: const Scaffold(
+            body: DataSyncSettings(section: 'Data import & export'),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final reopen = find.text('View import progress');
+      await tester.ensureVisible(reopen);
+      await tester.tap(reopen);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(
+        tester
+            .widget<LinearProgressIndicator>(
+              find.byType(LinearProgressIndicator),
+            )
+            .value,
+        isNull,
+      );
+      expect(find.textContaining('Extracted'), findsOneWidget);
+      await tester.tap(find.text('Run in background'));
+      await tester.pumpAndSettle();
+      expect(manager.currentTasks.single, same(task));
+      expect(find.byType(ContentDialog), findsNothing);
+      task.phase = ImportPhase.applying;
+      await tester.tap(reopen);
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<OutlinedButton>(
+              find.widgetWithText(OutlinedButton, 'Cancel import'),
+            )
+            .onPressed,
+        isNull,
+      );
+      expect(find.textContaining('%'), findsNothing);
+      await tester.tap(find.text('Run in background'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
     },
   );
 }

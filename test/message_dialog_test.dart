@@ -9,6 +9,7 @@ Future<BuildContext> mountPage(
   WidgetTester tester, {
   Brightness brightness = Brightness.light,
   double textScale = 1,
+  Widget? body,
 }) async {
   late BuildContext page;
   await tester.pumpWidget(
@@ -23,7 +24,7 @@ Future<BuildContext> mountPage(
       home: Builder(
         builder: (context) {
           page = context;
-          return const Scaffold();
+          return Scaffold(body: body);
         },
       ),
     ),
@@ -189,6 +190,25 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(actionColor(), const Color(0xffffadb6));
+  });
+
+  testWidgets('a plain toast lets taps reach the page beneath it', (
+    tester,
+  ) async {
+    var taps = 0;
+    final page = await mountPage(
+      tester,
+      body: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => taps++,
+        child: const SizedBox.expand(),
+      ),
+    );
+    showToast(context: page, message: 'Download started');
+    await tester.pump();
+    await tester.tapAt(tester.getCenter(find.text('Download started')));
+    expect(taps, 1);
+    await tester.pump(const Duration(seconds: 5));
   });
 
   testWidgets('an undo toast replaces old feedback and runs its action once', (

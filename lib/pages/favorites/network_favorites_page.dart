@@ -12,48 +12,57 @@ Future<bool> _deleteComic(
   }
 
   var result = false;
+  bool loading = false;
 
   await showDialog(
     context: App.rootContext,
     builder: (context) {
-      bool loading = false;
       return StatefulBuilder(
         builder: (context, setState) {
-          return ContentDialog(
-            title: "Remove".tl,
-            content: Text(
-              "Remove comic from favorite?".tl,
-            ).paddingHorizontal(16),
-            actions: [
-              Button.filled(
-                isLoading: loading,
-                color: context.colorScheme.error,
-                onPressed: () async {
-                  setState(() {
-                    loading = true;
-                  });
-                  var res = await source.favoriteData!.addOrDelFavorite!(
-                    cid,
-                    fid ?? '',
-                    false,
-                    favId,
-                  );
-                  if (res.success) {
-                    // Invalidate network cache so next loads fetch fresh data
-                    NetworkCacheManager().clear();
-                    context.showMessage(message: "Deleted".tl);
-                    result = true;
-                    context.pop();
-                  } else {
+          return PopScope(
+            canPop: !loading,
+            child: ContentDialog(
+              title: "Remove".tl,
+              compact: true,
+              tone: DialogTone.danger,
+              dismissible: !loading,
+              content: Text(
+                "Remove comic from favorite?".tl,
+              ).paddingHorizontal(16),
+              actions: [
+                OutlinedButton(
+                  onPressed: loading ? null : context.pop,
+                  child: Text("Cancel".tl),
+                ),
+                Button.filled(
+                  isLoading: loading,
+                  onPressed: () async {
                     setState(() {
-                      loading = false;
+                      loading = true;
                     });
-                    context.showMessage(message: res.errorMessage!);
-                  }
-                },
-                child: Text("Confirm".tl),
-              ),
-            ],
+                    var res = await source.favoriteData!.addOrDelFavorite!(
+                      cid,
+                      fid ?? '',
+                      false,
+                      favId,
+                    );
+                    if (res.success) {
+                      // Invalidate network cache so next loads fetch fresh data
+                      NetworkCacheManager().clear();
+                      context.showMessage(message: "Deleted".tl);
+                      result = true;
+                      context.pop();
+                    } else {
+                      setState(() {
+                        loading = false;
+                      });
+                      context.showMessage(message: res.errorMessage!);
+                    }
+                  },
+                  child: Text("Confirm".tl),
+                ),
+              ],
+            ),
           );
         },
       );
@@ -415,38 +424,47 @@ class _FolderTile extends StatelessWidget {
   }
 
   void onDeleteFolder(BuildContext context) {
+    bool loading = false;
     showDialog(
       context: context,
       builder: (context) {
-        bool loading = false;
         return StatefulBuilder(
           builder: (context, setState) {
-            return ContentDialog(
-              title: "Delete".tl,
-              content: Text("Delete folder?".tl).paddingHorizontal(16),
-              actions: [
-                Button.filled(
-                  isLoading: loading,
-                  color: context.colorScheme.error,
-                  onPressed: () async {
-                    setState(() {
-                      loading = true;
-                    });
-                    var res = await deleteFolder!();
-                    if (res.success) {
-                      context.showMessage(message: "Deleted".tl);
-                      context.pop();
-                      updateState?.call();
-                    } else {
+            return PopScope(
+              canPop: !loading,
+              child: ContentDialog(
+                title: "Delete".tl,
+                compact: true,
+                tone: DialogTone.danger,
+                dismissible: !loading,
+                content: Text("Delete folder?".tl).paddingHorizontal(16),
+                actions: [
+                  OutlinedButton(
+                    onPressed: loading ? null : context.pop,
+                    child: Text("Cancel".tl),
+                  ),
+                  Button.filled(
+                    isLoading: loading,
+                    onPressed: () async {
                       setState(() {
-                        loading = false;
+                        loading = true;
                       });
-                      context.showMessage(message: res.errorMessage!);
-                    }
-                  },
-                  child: Text("Confirm".tl),
-                ),
-              ],
+                      var res = await deleteFolder!();
+                      if (res.success) {
+                        context.showMessage(message: "Deleted".tl);
+                        context.pop();
+                        updateState?.call();
+                      } else {
+                        setState(() {
+                          loading = false;
+                        });
+                        context.showMessage(message: res.errorMessage!);
+                      }
+                    },
+                    child: Text("Confirm".tl),
+                  ),
+                ],
+              ),
             );
           },
         );

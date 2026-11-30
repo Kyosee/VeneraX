@@ -543,17 +543,14 @@ Future<void> _testTranslationService(
     message: "Testing translation".tl,
     allowCancel: false,
   );
-  String? result;
+  const sample = ['こんにちは', 'ありがとう'];
+  var translations = <String>[];
   String? error;
   try {
-    var res = await LlmTranslator.translateBatch(const [
-      'こんにちは',
-      'ありがとう',
-    ], targetLang);
-    result = res.texts.where((t) => t.isNotEmpty).join(' / ');
-    if (result.isEmpty) {
+    final result = await LlmTranslator.translateBatch(sample, targetLang);
+    translations = result.texts;
+    if (translations.every((text) => text.isEmpty)) {
       error = "The model returned an empty response".tl;
-      result = null;
     }
   } catch (e) {
     error = e.toString();
@@ -561,19 +558,20 @@ Future<void> _testTranslationService(
   if (controller.closed) return;
   controller.close();
   if (!context.mounted) return;
-  await showDialog<void>(
+  await showInfoDialog(
     context: context,
-    builder: (context) => ContentDialog(
-      title: error == null
-          ? "Translation succeeded".tl
-          : "Translation failed".tl,
-      content: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: Text(error ?? "こんにちは / ありがとう →\n$result", style: ts.s14),
-      ),
-      actions: [
-        FilledButton(onPressed: () => context.pop(), child: Text("OK".tl)),
-      ],
+    title: error == null ? 'Translation succeeded'.tl : 'Translation failed'.tl,
+    tone: error == null ? DialogTone.success : DialogTone.error,
+    confirmText: 'Got it',
+    content: '',
+    detail: DialogDetails(
+      entries: {
+        'Original'.tl: sample.join('\n'),
+        if (error == null)
+          'Translation'.tl: translations.join('\n')
+        else
+          'Error'.tl: error,
+      },
     ),
   );
 }
