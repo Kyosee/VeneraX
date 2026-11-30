@@ -76,11 +76,12 @@ class _OnboardingPageState extends State<OnboardingPage> {
     try {
       await widget.ensureServices();
       await action();
-    } catch (_) {
+    } catch (e) {
       if (mounted) {
         setState(
-          () => _error =
-              'Unable to finish this step. Please retry or skip it for now.',
+          () => _error = e is BackupDatabaseException
+              ? e.localizedMessage
+              : 'Unable to finish this step. Please retry or skip it for now.',
         );
       }
     } finally {

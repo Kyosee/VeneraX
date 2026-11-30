@@ -31,6 +31,7 @@ import 'package:venera/utils/ext.dart';
 import 'package:zip_flutter/zip_flutter.dart';
 
 import 'io.dart';
+import 'translations.dart';
 
 /// Coarse phases of a data import, reported to the UI for progress display.
 /// The extracting phase reports bytes-written-so-far (indeterminate) by
@@ -55,6 +56,70 @@ class ImportException implements Exception {
   const ImportException(this.messageKey);
   @override
   String toString() => messageKey;
+}
+
+enum _BackupStore {
+  history('history.db', 'Reading history'),
+  favorites('local_favorite.db', 'Local Favorites'),
+  readLater('read_later.db', 'Read Later'),
+  cookies('cookie.db', 'Site cookies'),
+  downloads('local.db', 'Local comics'),
+  library('data/venera.db', 'Comic library'),
+  translations('image_translation.db', 'Translation Results');
+
+  const _BackupStore(this.entry, this.label);
+  final String entry;
+  final String label;
+
+  T check<T>(T Function() operation) {
+    try {
+      return operation();
+    } catch (e, stack) {
+      _report(e, stack);
+    }
+  }
+
+  Future<void> copySnapshot(String source, String target) async {
+    try {
+      await writeDatabaseSnapshot(source, target);
+    } catch (e, stack) {
+      _report(e, stack);
+    }
+  }
+
+  Never _report(Object error, StackTrace stack) {
+    final reason = switch (error) {
+      SnapshotCheckFailure.emptyFile => 'Database file is empty',
+      SnapshotCheckFailure.inconsistent => 'Database integrity check failed',
+      SqliteException(extendedResultCode: 1555 || 2067) => 'Conflicting record identifiers',
+      SqliteException(resultCode: 11 || 26) => 'Database is damaged or unsupported',
+      SqliteException(resultCode: 13) ||
+      FileSystemException(osError: OSError(errorCode: 28 || 112)) => 'Not enough storage space',
+      SqliteException() || FileSystemException() => 'Database could not be read or written',
+      _ => null,
+    };
+    Error.throwWithStackTrace(
+      reason == null ? error : BackupDatabaseException._(
+        this, reason, error is SqliteException ? error.extendedResultCode : null,
+      ),
+      stack,
+    );
+  }
+}
+
+/// Only archive entry names and safe reasons cross the worker isolate.
+class BackupDatabaseException implements Exception {
+  const BackupDatabaseException._(this._store, this._reason, [this._code]);
+  final _BackupStore _store;
+  final String _reason;
+  final int? _code;
+
+  String _describe(String label, String reason) =>
+      '$label (${_store.entry}): $reason${_code == null ? '' : ' (SQLite $_code)'}';
+
+  String get localizedMessage => _describe(_store.label.tl, _reason.tl);
+  @override
+  String toString() => _describe(_store.label, _reason);
 }
 
 /// Maps a low-level extraction/IO error to a user-facing translation key, or
@@ -231,52 +296,32 @@ void _rewriteLegacySourceTypes(Directory cacheDir, Map<int, String> typeMap) {
     return;
   }
 
-  var historyFile = cacheDir.joinFile("history.db");
-  if (historyFile.existsSync()) {
-    var db = openRawDatabase(historyFile.path);
-    try {
-      _rewriteLegacyTypeColumn(db, 'history', 'type', typeMap);
-    } finally {
-      db.dispose();
-    }
-  }
-
-  var localFavoriteFile = cacheDir.joinFile("local_favorite.db");
-  if (localFavoriteFile.existsSync()) {
-    var db = openRawDatabase(localFavoriteFile.path);
-    try {
-      var tables = db
-          .select("SELECT name FROM sqlite_master WHERE type='table';")
-          .map((e) => e["name"] as String)
-          .where((e) => e != "folder_order" && e != "folder_sync")
-          .toList();
-      for (var table in tables) {
-        _rewriteLegacyTypeColumn(db, table, 'type', typeMap);
+  void rewrite(_BackupStore store, void Function(Database) apply) {
+    final file = cacheDir.joinFile(store.entry);
+    if (!file.existsSync()) return;
+    store.check(() {
+      final db = openRawDatabase(file.path);
+      try {
+        apply(db);
+      } finally {
+        db.dispose();
       }
-    } finally {
-      db.dispose();
-    }
+    });
   }
 
-  var localFile = cacheDir.joinFile("local.db");
-  if (localFile.existsSync()) {
-    var db = openRawDatabase(localFile.path);
-    try {
-      _rewriteLegacyTypeColumn(db, 'comics', 'comic_type', typeMap);
-    } finally {
-      db.dispose();
+  rewrite(_BackupStore.history, (db) => _rewriteLegacyTypeColumn(db, 'history', 'type', typeMap));
+  rewrite(_BackupStore.favorites, (db) {
+    final tables = db
+        .select("SELECT name FROM sqlite_master WHERE type='table';")
+        .map((e) => e["name"] as String)
+        .where((e) => e != "folder_order" && e != "folder_sync")
+        .toList();
+    for (final table in tables) {
+      _rewriteLegacyTypeColumn(db, table, 'type', typeMap);
     }
-  }
-
-  var readLaterFile = cacheDir.joinFile("read_later.db");
-  if (readLaterFile.existsSync()) {
-    var db = openRawDatabase(readLaterFile.path);
-    try {
-      _rewriteLegacyTypeColumn(db, 'read_later', 'type', typeMap);
-    } finally {
-      db.dispose();
-    }
-  }
+  });
+  rewrite(_BackupStore.downloads, (db) => _rewriteLegacyTypeColumn(db, 'comics', 'comic_type', typeMap));
+  rewrite(_BackupStore.readLater, (db) => _rewriteLegacyTypeColumn(db, 'read_later', 'type', typeMap));
 }
 
 /// [includeLocalComics] controls whether the local comic library manifest
@@ -355,43 +400,47 @@ Future<File> _exportAppData({
   snapshotError = await Isolate.run(() async {
     String? error;
     var domainFile = DomainDatabase.databasePathFor(dataPath);
-    for (final name in [
-      'history.db', 'local_favorite.db', 'read_later.db', 'cookie.db',
-      if (includeLocalComics) 'local.db',
+    for (final store in [
+      _BackupStore.history, _BackupStore.favorites, _BackupStore.readLater,
+      _BackupStore.cookies, if (includeLocalComics) _BackupStore.downloads,
     ]) {
-      final sourcePath = FilePath.join(dataPath, name);
+      final sourcePath = FilePath.join(dataPath, store.entry);
       if (File(sourcePath).existsSync()) {
-        await writeDatabaseSnapshot(
-          sourcePath, FilePath.join(snapshotDir.path, name),
+        await store.copySnapshot(
+          sourcePath, FilePath.join(snapshotDir.path, store.entry),
         );
       }
     }
     var translationStoreFile = FilePath.join(dataPath, "image_translation.db");
     final hasTranslations = includeTranslations && File(translationStoreFile).existsSync();
     if (hasTranslations) {
-      TranslationStore.writeSyncSnapshot(
-        sourcePath: translationStoreFile,
-        targetPath: translationSnapshot,
-      );
-      validateDatabaseSnapshot(translationSnapshot);
+      _BackupStore.translations.check(() {
+        TranslationStore.writeSyncSnapshot(
+          sourcePath: translationStoreFile,
+          targetPath: translationSnapshot,
+        );
+        validateDatabaseSnapshot(translationSnapshot);
+      });
     }
     if (File(domainFile).existsSync()) {
       if (keptComicIds != null) {
         try {
-          DomainDatabase.writeSyncSnapshot(
-            sourcePath: domainFile,
-            targetPath: domainSnapshot,
-            keptComicIds: keptComicIds,
-          );
-          validateDatabaseSnapshot(domainSnapshot);
+          _BackupStore.library.check(() {
+            DomainDatabase.writeSyncSnapshot(
+              sourcePath: domainFile,
+              targetPath: domainSnapshot,
+              keptComicIds: keptComicIds,
+            );
+            validateDatabaseSnapshot(domainSnapshot);
+          });
         } catch (e) {
           error = e.toString();
           final partial = File(domainSnapshot);
           if (partial.existsSync()) partial.deleteSync();
-          await writeDatabaseSnapshot(domainFile, domainSnapshot);
+          await _BackupStore.library.copySnapshot(domainFile, domainSnapshot);
         }
       } else {
-        await writeDatabaseSnapshot(domainFile, domainSnapshot);
+        await _BackupStore.library.copySnapshot(domainFile, domainSnapshot);
       }
     }
     var zipFile = ZipFile.open(cacheFilePath);
@@ -483,10 +532,11 @@ Set<String> _keptDomainComicIds() {
   String domainId(String sourceKey, String comicId) =>
       repository.identityFor(sourceKey, comicId).comicId;
   final comics = <ComicID>{
-    ...HistoryManager().recordedComics(),
-    ...LocalFavoritesManager().allComicIds(),
-    ...LocalManager().allComicIds(),
-    for (final comic in App.readLater.getAll()) ComicID(comic.type, comic.id),
+    ..._BackupStore.history.check(HistoryManager().recordedComics),
+    ..._BackupStore.favorites.check(LocalFavoritesManager().allComicIds),
+    ..._BackupStore.downloads.check(LocalManager().allComicIds),
+    for (final comic in _BackupStore.readLater.check(App.readLater.getAll))
+      ComicID(comic.type, comic.id),
   };
   return {
     for (final comic in comics) domainId(comic.type.sourceKey, comic.id),
@@ -829,10 +879,12 @@ Future<bool> comicSourceFilesEqual(Directory incoming, Directory live) async {
 }
 
 // Keep the isolate closure separate from import callbacks and their UI state.
-Future<void> _validateIncomingDatabases(List<String> paths) => Isolate.run(() {
-  for (final path in paths) {
+Future<void> _validateIncomingDatabases(String directory, List<_BackupStore> stores) =>
+    Isolate.run(() {
+  for (final store in stores) {
+    final path = FilePath.join(directory, store.entry);
     if (File(path).existsSync()) {
-      validateDatabaseSnapshot(path);
+      store.check(() => validateDatabaseSnapshot(path));
     }
   }
 });
@@ -875,23 +927,18 @@ Future<ImportOutcome> _importAppDataLocked(
       shouldCancel: () => shouldCancel?.call() ?? false,
     );
     if (cacheDir.joinFile(translationExportMarker).existsSync()) {
-      await _validateIncomingDatabases([
-        cacheDir.joinFile('image_translation.db').path,
-      ]);
+      await _validateIncomingDatabases(cacheDirPath, [_BackupStore.translations]);
       return await _importTranslationPackage(cacheDir, report);
     }
     if (requireTranslationsOnly) {
       throw const FormatException('Expected a translation package');
     }
     // Validate every incoming store before the first live file is replaced.
-    await _validateIncomingDatabases([
-      for (final name in [
-        'history.db', 'local_favorite.db', 'read_later.db', 'cookie.db',
-        'data/venera.db',
-        if (restoreLocalComics) 'local.db',
-        if (mergeTranslations) 'image_translation.db',
-      ])
-        FilePath.join(cacheDirPath, name),
+    await _validateIncomingDatabases(cacheDirPath, [
+      _BackupStore.history, _BackupStore.favorites, _BackupStore.readLater,
+      _BackupStore.cookies, _BackupStore.library,
+      if (restoreLocalComics) _BackupStore.downloads,
+      if (mergeTranslations) _BackupStore.translations,
     ]);
     var legacySourceTypeMap = _loadLegacySourceTypeMap(
       cacheDir,

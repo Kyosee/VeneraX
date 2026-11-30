@@ -205,7 +205,8 @@ void main() {
     'immediate and deferred WebDAV restores align versions without publishing',
     () async {
       final archive = await backup();
-      final bytes = await archive.readAsBytes();
+      final validBytes = await archive.readAsBytes();
+      List<int> bytes = validBytes;
       final requests = <String>[];
       var rejectDownload = false;
       var rejectUpload = false;
@@ -267,6 +268,30 @@ void main() {
         appdata.searchHistory = ['local data'];
         await DataSync().setSyncMode(WebdavSyncMode.manual, settle: false);
 
+        // Both restore buttons should identify the same bad store before applying any settings.
+        final damaged = ZipDecoder().decodeBytes(validBytes)
+          ..addFile(ArchiveFile('history.db', 0, <int>[]));
+        bytes = ZipEncoder().encode(damaged);
+        final previousLanguage = appdata.settings['language'];
+        appdata.settings['language'] = 'zh-CN';
+        try {
+          for (final specific in [false, true]) {
+            final rejected = specific
+                ? await DataSync().downloadSpecificBackup('20767-4.win.venera')
+                : await DataSync().downloadData(userRestore: true);
+            const detail = '历史记录 (history.db): 数据库文件是空的';
+            expect(rejected.errorMessage, detail);
+            expect(rejected.subData, isA<BackupDatabaseException>());
+            expect(DataSync().lastError, detail);
+            expect(DataSync().syncLogs.first['error'], detail);
+            expect(appdata.settings['dataVersion'], 100);
+            expect(appdata.searchHistory, ['local data']);
+            expect(DataSync().initialRestoreDeferred, isTrue);
+          }
+        } finally {
+          appdata.settings['language'] = previousLanguage;
+          bytes = validBytes;
+        }
         final result = await DataSync().downloadData(userRestore: true);
         expect(result.errorMessage, isNull, reason: requests.toString());
         expect(appdata.searchHistory, ['restored search']);
@@ -283,6 +308,7 @@ void main() {
         rejectDownload = true;
         final failed = await DataSync().downloadSpecificBackup('20767-4.win.venera');
         expect(failed.error, isTrue);
+        expect(failed.subData, isNull);
         expect(DataSync().initialRestoreDeferred, isTrue);
         expect(appdata.settings['dataVersion'], 100);
         expect(appdata.searchHistory, ['local data']);
@@ -328,6 +354,28 @@ void main() {
         final automatic = await DataSync().uploadData();
         expect(automatic.error, isTrue);
         expect(requests, hasLength(requestCount));
+
+        // A broken local store must be named without publishing a partial backup.
+        final cookieJar = SingleInstanceCookieJar.instance!;
+        cookieJar.dispose();
+        final cookieFile = File(cookieJar.path);
+        final originalCookie = await cookieFile.readAsBytes();
+        try {
+          await cookieFile.writeAsString('private fixture content');
+          final rejected = await DataSync().uploadData(force: true);
+          final detail = rejected.errorMessage;
+          expect(rejected.subData, isA<BackupDatabaseException>());
+          expect(detail, contains('(cookie.db):'));
+          expect(detail, isNot(contains(directory.path)));
+          expect(detail, isNot(contains('private fixture content')));
+          expect(DataSync().syncLogs.first['error'], detail);
+          expect(DataSync().lastError, detail);
+          expect(requests.skip(requestCount), isNot(contains('PUT')));
+          expect(appdata.settings['dataVersion'], 4);
+        } finally {
+          await cookieFile.writeAsBytes(originalCookie);
+          cookieJar.init();
+        }
         rejectUpload = true;
         final rejected = await DataSync().uploadData(force: true);
         expect(rejected.error, isTrue);

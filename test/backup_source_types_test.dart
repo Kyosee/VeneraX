@@ -245,6 +245,19 @@ void main() {
     'implicit': jsonDecode(jsonEncode(appdata.implicitData)),
   };
 
+  Matcher failsIn(String store, [String? reason]) => throwsA(
+    isA<BackupDatabaseException>().having(
+      (e) => e.toString(),
+      'safe database detail',
+      allOf([
+        contains('($store): '),
+        if (reason != null) contains(reason),
+        isNot(contains(root.path)),
+        isNot(contains('UPDATE "')),
+      ]),
+    ),
+  );
+
   setUp(() async {
     await importAppData(backup(type: 0, includeMap: false, id: 'device'));
   });
@@ -416,7 +429,7 @@ void main() {
       final before = snapshot();
       await expectLater(
         importAppData(backup(emptyHistory: true, includeMap: false)),
-        throwsA(anything),
+        failsIn('history.db', 'Database file is empty'),
       );
       expect(snapshot(), before);
     },
@@ -428,7 +441,7 @@ void main() {
       final before = snapshot();
       await expectLater(
         importAppData(backup(corruptHistoryIndex: true)),
-        throwsA(anything),
+        failsIn('history.db'),
       );
       expect(snapshot(), before);
     },
@@ -454,7 +467,7 @@ void main() {
         }
         final file = File('${root.path}/translations-${sequence++}.venera')
           ..writeAsBytesSync(ZipEncoder().encode(archive));
-        await expectLater(importAppData(file), throwsA(anything));
+        await expectLater(importAppData(file), failsIn('image_translation.db'));
         expect(snapshot(), before);
       },
     );
@@ -472,7 +485,7 @@ void main() {
       try {
         await expectLater(
           exportAppData(includeTranslations: false),
-          throwsA(anything),
+          failsIn('cookie.db', 'Database is damaged or unsupported'),
         );
         expect(snapshot(), before);
         expect(
@@ -498,7 +511,10 @@ void main() {
         final before = snapshot();
         final file = backup(type: oldType, collisionStore: store);
         final original = file.readAsBytesSync();
-        await expectLater(importAppData(file), throwsA(isA<SqliteException>()));
+        await expectLater(
+          importAppData(file),
+          failsIn(store, 'Conflicting record identifiers'),
+        );
         expect(snapshot(), before);
         expect(
           SourcePlatformResolver.sourceKeyFromLegacyInt(oldType),
@@ -514,7 +530,7 @@ void main() {
         final before = snapshot();
         final file = backup(corruptStore: store, includeMap: false);
         final original = file.readAsBytesSync();
-        await expectLater(importAppData(file), throwsA(anything));
+        await expectLater(importAppData(file), failsIn(store));
         expect(snapshot(), before);
         expect(file.readAsBytesSync(), original);
       },

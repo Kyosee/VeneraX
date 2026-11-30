@@ -220,9 +220,11 @@ class ImportTaskManager with ChangeNotifier {
       task.status = ImportTaskStatus.canceled;
     } catch (e, s) {
       task.status = ImportTaskStatus.failed;
-      task.error = e is ImportException
-          ? e.messageKey
-          : (importErrorMessageKey(e) ?? e.toString());
+      task.error = switch (e) {
+        BackupDatabaseException() => e.localizedMessage,
+        ImportException() => e.messageKey,
+        _ => importErrorMessageKey(e) ?? e.toString(),
+      };
       Log.error('Import Data', e.toString(), s);
     } finally {
       task.finishedAt = DateTime.now();

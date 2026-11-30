@@ -268,10 +268,22 @@ class _DataSyncSettingsState extends State<DataSyncSettings> {
               _CallbackSetting(
                 title: "Export App Data".tl,
                 callback: () async {
-                  var controller = showLoadingDialog(context);
-                  var file = await exportAppData(sync: false);
-                  await saveFile(filename: "data.venera", file: file);
-                  controller.close();
+                  final controller = showLoadingDialog(context);
+                  String? error;
+                  try {
+                    final file = await exportAppData(sync: false);
+                    await saveFile(filename: "data.venera", file: file);
+                  } catch (e, s) {
+                    Log.error('Export Data', e, s);
+                    error = e is BackupDatabaseException
+                        ? e.localizedMessage
+                        : (diskFullMessageKey(e) ?? 'Could not save the backup file.').tl;
+                  } finally {
+                    controller.close();
+                  }
+                  if (error != null && context.mounted) {
+                    showDialogMessage(context, 'Export failed'.tl, error);
+                  }
                 },
                 actionTitle: 'Export'.tl,
               ),

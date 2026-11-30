@@ -168,6 +168,15 @@ class DataSync with ChangeNotifier, WidgetsBindingObserver {
     appdata.writeImplicitData();
   }
 
+  Res<bool> _backupFailure(DataSyncTaskType action, Object error, {String? taskId, String? fileName}) {
+    final detail = error is BackupDatabaseException ? error : null;
+    final message = detail?.localizedMessage ?? error.toString();
+    _lastError = message;
+    _addSyncLog(action.name, fileName, false, message);
+    if (taskId != null) DataSyncTaskManager.instance.failTask(taskId, message);
+    return Res(null, errorMessage: message, subData: detail);
+  }
+
   List<Map<String, dynamic>> get syncLogs {
     final raw = appdata.implicitData[_syncLogKey];
     if (raw is List) return raw.cast<Map<String, dynamic>>();
@@ -1012,10 +1021,7 @@ class DataSync with ChangeNotifier, WidgetsBindingObserver {
         // dataVersion is only adopted AFTER a successful publish, so a failure
         // here needs no version rollback — the local claim never moved.
         Log.error("Upload Data", e, s);
-        _lastError = e.toString();
-        _addSyncLog('upload', null, false, e.toString());
-        taskManager.failTask(task.id, e.toString());
-        return Res.error(e.toString());
+        return _backupFailure(DataSyncTaskType.upload, e, taskId: task.id);
       } finally {
         data?.deleteIgnoreError();
       }
@@ -1258,10 +1264,7 @@ class DataSync with ChangeNotifier, WidgetsBindingObserver {
         }
       } catch (e, s) {
         Log.error("Data Sync", e, s);
-        _lastError = e.toString();
-        _addSyncLog('download', null, false, e.toString());
-        taskManager.failTask(task.id, e.toString());
-        return Res.error(e.toString());
+        return _backupFailure(DataSyncTaskType.download, e, taskId: task.id);
       }
     } finally {
       _isDownloading = false;
@@ -1449,9 +1452,7 @@ class DataSync with ChangeNotifier, WidgetsBindingObserver {
         return const Res(true);
       } catch (e, s) {
         Log.error("Data Sync", e, s);
-        _lastError = e.toString();
-        _addSyncLog('download', fileName, false, e.toString());
-        return Res.error(e.toString());
+        return _backupFailure(DataSyncTaskType.download, e, fileName: fileName);
       }
     } finally {
       _isDownloading = false;

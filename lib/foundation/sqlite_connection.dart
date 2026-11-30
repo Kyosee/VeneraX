@@ -52,17 +52,19 @@ Database openRawDatabase(String path, {OpenMode mode = OpenMode.readWrite}) {
   return sqlite3.open(path, mode: mode);
 }
 
+enum SnapshotCheckFailure implements Exception { emptyFile, inconsistent }
+
 /// Checks table pages and indexes without modifying an incoming snapshot.
 void validateDatabaseSnapshot(String path) {
   // SQLite treats a truncated zero-byte file as a new, valid empty database.
   if (File(path).lengthSync() == 0) {
-    throw const FormatException('Backup database is corrupted: empty file');
+    throw SnapshotCheckFailure.emptyFile;
   }
   final db = openRawDatabase(path, mode: OpenMode.readOnly);
   try {
     final result = db.select('PRAGMA integrity_check(1);');
     if (result.length != 1 || result.single[0] != 'ok') {
-      throw const FormatException('Backup database is corrupted or unsupported');
+      throw SnapshotCheckFailure.inconsistent;
     }
   } finally {
     db.dispose();
