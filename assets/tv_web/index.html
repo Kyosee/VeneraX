@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="referrer" content="no-referrer">
+    <title data-i18n="pageTitle">VeneraX TV · 局域网配置</title>
+    <link rel="stylesheet" href="/style.css">
+    <script src="/vendor/jsQR.js" defer></script>
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <main class="shell">
+      <header class="topbar">
+        <div class="brand-group">
+          <div class="brand-badge" aria-hidden="true">TV</div>
+          <div>
+            <h1 data-i18n="pageTitle">VeneraX TV 局域网配置</h1>
+            <p class="subtitle" id="tv-address-pill" data-i18n="subtitle">纯本地局域网直连 · 不经过任何外网服务器</p>
+          </div>
+        </div>
+        <select id="lang-select" aria-label="Language" class="lang-select">
+          <option value="zh-CN">简体中文</option>
+          <option value="zh-TW">繁體中文</option>
+          <option value="en">English</option>
+        </select>
+      </header>
+
+      <div id="banner" class="banner" role="status" aria-live="polite" hidden></div>
+
+      <section id="pin-gate" class="card pin-card" hidden>
+        <h2 data-i18n="pinGateTitle">输入电视屏幕上的 6 位配对码</h2>
+        <p class="muted" data-i18n="pinGateDesc">手动输入局域网地址时需校验电视上的 6 位配对码以完成连接。</p>
+        <form id="pin-form" class="pin-form" autocomplete="off">
+          <input id="pin-input" type="text" inputmode="numeric" maxlength="6" placeholder="000000" autocomplete="off" required>
+          <button type="submit" class="btn primary" data-i18n="pinUnlock">验证连接</button>
+        </form>
+      </section>
+
+      <div id="workspace" hidden>
+        <nav class="tabs" role="tablist" aria-label="Configuration sections">
+          <button class="tab active" type="button" role="tab" data-tab="webdav" aria-selected="true" data-i18n="tabWebdav">WebDAV 同步</button>
+          <button class="tab" type="button" role="tab" data-tab="library" aria-selected="false" data-i18n="tabLibrary">WebDAV 书库</button>
+          <button class="tab" type="button" role="tab" data-tab="reading" aria-selected="false" data-i18n="tabReading">阅读偏好</button>
+          <button class="tab" type="button" role="tab" data-tab="backup" aria-selected="false" data-i18n="tabBackup">本地备份</button>
+        </nav>
+
+        <!-- WebDAV Sync Tab -->
+        <section class="panel" data-panel="webdav">
+          <div class="card status-card" id="sync-status-card">
+            <div class="row-between">
+              <div>
+                <div class="label-sm" data-i18n="currentSyncStatus">当前电视同步状态</div>
+                <div class="status-title" id="sync-status-text">—</div>
+              </div>
+              <button type="button" class="btn subtle" id="btn-sync-now" hidden data-i18n="syncNow">立即同步</button>
+            </div>
+          </div>
+
+          <form id="webdav-form" class="card stack" autocomplete="off" novalidate>
+            <h2 data-i18n="webdavCardTitle">配置 WebDAV 数据同步</h2>
+            <div class="field">
+              <label for="wd-url" data-i18n="wdUrl">WebDAV 地址（支持 https:// 或局域网 http://）</label>
+              <input id="wd-url" type="url" placeholder="https://dav.example.com/venera/ 或 http://192.168.1.10:5244/dav/" autocapitalize="none" spellcheck="false" autocomplete="off">
+              <p class="hint warn" id="wd-http-hint" hidden data-i18n="httpHint">提示：当前为 HTTP 明文地址，仅建议在可信家庭局域网 NAS 中使用。</p>
+            </div>
+            <div class="field-grid">
+              <div class="field">
+                <label for="wd-user" data-i18n="username">账号</label>
+                <input id="wd-user" type="text" autocapitalize="none" spellcheck="false" autocomplete="off">
+              </div>
+              <div class="field">
+                <label for="wd-pass" data-i18n="password">密码</label>
+                <div class="pass-wrap">
+                  <input id="wd-pass" type="password" autocomplete="off">
+                  <button type="button" class="toggle-pass" data-target="wd-pass" aria-label="Toggle password">👁</button>
+                </div>
+              </div>
+            </div>
+            <div class="field">
+              <label for="wd-mode" data-i18n="syncMode">同步策略</label>
+              <select id="wd-mode">
+                <option value="dataSaver" data-i18n="modeDataSaver">省流同步（推荐，启动与退出时自动同步）</option>
+                <option value="manual" data-i18n="modeManual">仅手动同步</option>
+                <option value="realtime" data-i18n="modeRealtime">实时自动同步</option>
+              </select>
+            </div>
+            <label class="check-line">
+              <input id="wd-sync-after" type="checkbox" checked>
+              <span data-i18n="syncAfterSave">电视确认保存后立即拉取云端书架</span>
+            </label>
+            <div id="wd-test-result" class="inline-msg" hidden></div>
+            <div class="actions">
+              <button type="button" class="btn secondary" id="btn-wd-test" data-i18n="testConnection">测试连接</button>
+              <button type="submit" class="btn primary" id="btn-wd-send" data-i18n="sendToTv">发送到电视确认</button>
+            </div>
+          </form>
+
+          <details class="card accordion">
+            <summary data-i18n="qrImportTitle">从手机版 VeneraX 配置二维码导入</summary>
+            <div class="stack accordion-body">
+              <p class="muted" data-i18n="qrImportDesc">在手机版 VeneraX 的 WebDAV 设置中导出配置二维码并截图，上传图片或粘贴二维码内容，由电视本地离线解密。</p>
+              <div class="field">
+                <label for="qr-file" data-i18n="qrChooseImage">选择配置二维码图片</label>
+                <input id="qr-file" type="file" accept="image/*">
+              </div>
+              <div class="field">
+                <label for="qr-raw" data-i18n="qrRawText">或粘贴 venera://sync 内容</label>
+                <textarea id="qr-raw" rows="3" autocapitalize="none" spellcheck="false" placeholder="venera://sync?v=1&d=..."></textarea>
+              </div>
+              <div class="field">
+                <label for="qr-pin" data-i18n="qrPin">配置二维码 6 位 PIN</label>
+                <input id="qr-pin" type="text" inputmode="numeric" maxlength="6" placeholder="123456">
+              </div>
+              <button type="button" class="btn secondary" id="btn-qr-import" data-i18n="qrDecrypt">电视端离线解密并填入</button>
+            </div>
+          </details>
+        </section>
+
+        <!-- WebDAV Comic Library Tab -->
+        <section class="panel" data-panel="library" hidden>
+          <div class="card stack">
+            <h2 data-i18n="existingLibraries">已配置的 WebDAV 漫画库</h2>
+            <div id="library-list" class="lib-list"></div>
+          </div>
+
+          <form id="library-form" class="card stack" autocomplete="off" novalidate>
+            <h2 data-i18n="addLibraryTitle">添加 WebDAV 漫画库</h2>
+            <div class="field">
+              <label for="lib-name" data-i18n="libName">书库名称（可选）</label>
+              <input id="lib-name" type="text" placeholder="例如：家庭 NAS 漫画">
+            </div>
+            <div class="field">
+              <label for="lib-url" data-i18n="libUrl">WebDAV 服务地址（支持 http:// 与 https://）</label>
+              <input id="lib-url" type="url" placeholder="http://192.168.1.10:5244/dav/" autocapitalize="none" spellcheck="false">
+            </div>
+            <div class="field">
+              <label for="lib-root" data-i18n="libRoot">漫画根目录路径（留空则为根目录 /）</label>
+              <input id="lib-root" type="text" placeholder="/comics/" autocapitalize="none" spellcheck="false">
+            </div>
+            <div class="field-grid">
+              <div class="field">
+                <label for="lib-user" data-i18n="username">账号</label>
+                <input id="lib-user" type="text" autocapitalize="none" spellcheck="false">
+              </div>
+              <div class="field">
+                <label for="lib-pass" data-i18n="password">密码</label>
+                <div class="pass-wrap">
+                  <input id="lib-pass" type="password">
+                  <button type="button" class="toggle-pass" data-target="lib-pass" aria-label="Toggle password">👁</button>
+                </div>
+              </div>
+            </div>
+            <div id="lib-test-result" class="inline-msg" hidden></div>
+            <div class="actions">
+              <button type="button" class="btn secondary" id="btn-lib-test" data-i18n="testConnection">测试连接</button>
+              <button type="submit" class="btn primary" id="btn-lib-send" data-i18n="addToTv">发送到电视添加</button>
+            </div>
+          </form>
+        </section>
+
+        <!-- Reading Preferences Tab -->
+        <section class="panel" data-panel="reading" hidden>
+          <form id="reading-form" class="card stack" autocomplete="off">
+            <h2 data-i18n="readingCardTitle">电视阅读与显示偏好</h2>
+            <div class="field">
+              <label for="rd-mode" data-i18n="readerMode">阅读方向</label>
+              <select id="rd-mode">
+                <option value="galleryLeftToRight" data-i18n="rmLtr">单页 · 从左到右</option>
+                <option value="galleryRightToLeft" data-i18n="rmRtl">单页 · 从右到左（日漫）</option>
+                <option value="continuousTopToBottom" data-i18n="rmStrip">条漫 · 从上到下连续阅读</option>
+                <option value="continuousLeftToRight" data-i18n="rmContLtr">连续 · 从左到右</option>
+                <option value="continuousRightToLeft" data-i18n="rmContRtl">连续 · 从右到左</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="rd-layout" data-i18n="tvLayout">电视画面模式</label>
+              <select id="rd-layout">
+                <option value="fitPage" data-i18n="layoutFitPage">单页适应屏幕高度</option>
+                <option value="doublePage" data-i18n="layoutDouble">双页拼页（适合 16:9 宽屏看日漫）</option>
+                <option value="fitWidth" data-i18n="layoutFitWidth">适应屏幕宽度（上下键滚动）</option>
+              </select>
+            </div>
+            <div class="field-grid">
+              <div class="field">
+                <label for="rd-interval" data-i18n="autoInterval">自动翻页间隔（1–20 秒）</label>
+                <input id="rd-interval" type="number" min="1" max="20" value="5" inputmode="numeric">
+              </div>
+              <div class="field">
+                <label for="rd-preload" data-i18n="preloadPages">预加载页数</label>
+                <select id="rd-preload">
+                  <option value="0" data-i18n="preload0">0 页（极低内存）</option>
+                  <option value="1" data-i18n="preload1">1 页（推荐）</option>
+                  <option value="2" data-i18n="preload2">2 页（流畅）</option>
+                </select>
+              </div>
+            </div>
+            <div class="field">
+              <label for="rd-theme" data-i18n="tvTheme">电视外观主题</label>
+              <select id="rd-theme">
+                <option value="dark" data-i18n="themeDark">深色影院（推荐）</option>
+                <option value="light" data-i18n="themeLight">浅色</option>
+                <option value="system" data-i18n="themeSystem">跟随系统</option>
+              </select>
+            </div>
+            <button type="submit" class="btn primary" id="btn-rd-send" data-i18n="sendToTv">发送到电视确认</button>
+          </form>
+        </section>
+
+        <!-- Local Backup Upload Tab -->
+        <section class="panel" data-panel="backup" hidden>
+          <form id="backup-form" class="card stack" autocomplete="off">
+            <h2 data-i18n="backupCardTitle">局域网上传本地备份恢复</h2>
+            <p class="muted" data-i18n="backupDesc">直接从手机或电脑选择 .venera / .picadata 备份文件，通过局域网传给电视并在电视确认后恢复收藏、历史、图源和设置。</p>
+            <div class="field">
+              <label for="backup-file" data-i18n="chooseBackupFile">选择备份文件（最大 64 MB）</label>
+              <input id="backup-file" type="file" accept=".venera,.picadata">
+            </div>
+            <button type="submit" class="btn primary" id="btn-backup-upload" data-i18n="uploadRestore">上传并在电视确认恢复</button>
+          </form>
+        </section>
+      </div>
+
+      <footer class="footer">
+        <p data-i18n="footerNote">所有数据仅在当前家庭局域网内直传电视，网页不保存密码，且每次写入均需在电视屏幕上按确认键生效。</p>
+      </footer>
+    </main>
+  </body>
+</html>

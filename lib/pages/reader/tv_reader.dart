@@ -9,7 +9,11 @@ final _tvArrowKeys = {
 
 void _tvTurn(_ReaderState reader, bool forward, KeyEvent event) {
   final turned = forward ? reader.toNextPage() : reader.toPrevPage();
-  if (turned || event is! KeyDownEvent) return;
+  if (turned) {
+    reader._clearTvPendingChapter();
+    return;
+  }
+  if (event is! KeyDownEvent) return;
   forward ? reader.toNextChapter() : reader.toPrevChapter(toLastPage: true);
 }
 
@@ -65,12 +69,16 @@ Widget _tvPageImage(
 
 /// Keep even panoramic pages within the TV decoder's pixel and texture limits.
 @visibleForTesting
-ui.TargetImageSize tvDecodeSize(int width, int height) {
+ui.TargetImageSize tvDecodeSize(
+  int width,
+  int height, {
+  int pixelBudget = 4 << 20,
+}) {
   final scale = math.min(
     1.0,
     math.min(
       8192 / math.max(width, height),
-      math.sqrt((4 << 20) / (width * height)),
+      math.sqrt(pixelBudget / (width * height)),
     ),
   );
   return ui.TargetImageSize(
@@ -86,6 +94,7 @@ class _TvReaderImageProvider extends ReaderImageProvider {
     super.cid,
     super.eid,
     super.page, {
+    this.pixelBudget = 4 << 20,
     super.enableResize,
     super.translationKey,
     super.legacyTranslationKey,
@@ -97,12 +106,15 @@ class _TvReaderImageProvider extends ReaderImageProvider {
     super.chapterTitle,
   });
 
-  @override
-  String get key => '${super.key}@tv';
+  final int pixelBudget;
 
   @override
-  ui.TargetImageSizeCallback get decodeTargetSize => tvDecodeSize;
+  String get key => '${super.key}@tv$pixelBudget';
 
   @override
-  int get softwarePixelLimit => 4 * 1024 * 1024;
+  ui.TargetImageSizeCallback get decodeTargetSize =>
+      (w, h) => tvDecodeSize(w, h, pixelBudget: pixelBudget);
+
+  @override
+  int get softwarePixelLimit => pixelBudget;
 }

@@ -132,6 +132,8 @@ flutter:
     - assets/translation.json
     - assets/init.js
     - assets/avif/
+    - assets/tv_web/
+    - assets/tv_web/vendor/
     - assets/app_icon.png
     - assets/app_icon.ico
     - assets/tags.json

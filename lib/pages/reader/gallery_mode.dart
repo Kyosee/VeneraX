@@ -132,7 +132,16 @@ class _GalleryModeState extends State<_GalleryMode>
     // 到 2。向后保留 1 页（返回上一页时同样流畅）。超出解码窗口的页仍只下载，
     // 由 [_cachePage] 走 _preDownloadImage。
     if (isTvApp) {
-      if (preCacheCount > 0) _precacheImage(startPage + 1, context);
+      if (preCacheCount > 0) {
+        final maxPre = math.min(totalPages, startPage + preCacheCount);
+        for (var p = startPage + 1; p <= maxPre; p++) {
+          if (isChapterCommentsPage(p)) continue;
+          final (s, e) = getPageImagesRange(p);
+          for (var img = s; img < e; img++) {
+            _precacheImage(img + 1, context);
+          }
+        }
+      }
       return;
     }
     final decodeAhead = preCacheCount.clamp(1, 2);
@@ -628,7 +637,8 @@ class _GalleryModeState extends State<_GalleryMode>
             }
             return PhotoViewGalleryPageOptions.customChild(
               childSize: viewportSize,
-              controller: photoViewControllers[index],
+              disableGestures: isTvApp,
+              controller: isTvApp ? null : photoViewControllers[index],
               minScale: PhotoViewComputedScale.contained * 1.0,
               maxScale: PhotoViewComputedScale.covered * 10.0,
               child: buildPageImages(pageImages, startIndex),

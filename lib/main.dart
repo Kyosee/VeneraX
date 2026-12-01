@@ -4,8 +4,8 @@ import 'package:dynamic_color/dynamic_color.dart';
 import 'package:flex_seed_scheme/flex_seed_scheme.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:venera/components/tv_theme.dart';
 import 'package:venera/foundation/tv_platform.dart';
+import 'package:venera/tv/theme/tv_theme.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:venera/foundation/log.dart';
@@ -326,11 +326,17 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
         navigatorKey: App.rootNavigatorKey,
         navigatorObservers: [App.rootRouteObserver],
         darkTheme: getTheme(primary, secondary, tertiary, Brightness.dark),
-        themeMode: switch (appdata.settings['theme_mode']) {
-          'light' => ThemeMode.light,
-          'dark' => ThemeMode.dark,
-          _ => ThemeMode.system
-        },
+        themeMode: isTvApp
+            ? switch (appdata.settings['tvThemeMode']) {
+                'light' => ThemeMode.light,
+                'system' => ThemeMode.system,
+                _ => ThemeMode.dark,
+              }
+            : switch (appdata.settings['theme_mode']) {
+                'light' => ThemeMode.light,
+                'dark' => ThemeMode.dark,
+                _ => ThemeMode.system,
+              },
         color: Colors.transparent,
         localizationsDelegates: [
           GlobalMaterialLocalizations.delegate,
@@ -387,7 +393,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
 
             widget = OverlayWidget(widget);
             if (isTvApp) {
-              widget = Theme(data: tvTheme(Theme.of(context)), child: widget);
+              widget = Theme(data: buildTvTheme(Theme.of(context)), child: widget);
               widget = Shortcuts(shortcuts: const {
                 SingleActivator(LogicalKeyboardKey.select): ActivateIntent(),
               }, child: widget);

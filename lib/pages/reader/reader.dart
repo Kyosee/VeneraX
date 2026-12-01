@@ -59,6 +59,9 @@ import 'package:venera/pages/reader/night_mode_button.dart';
 import 'package:venera/pages/reader/rotation_transition.dart';
 import 'package:venera/pages/reader/shader_image.dart';
 import 'package:venera/pages/settings/settings_page.dart';
+import 'package:venera/tv/lan_server/tv_lan_protocol.dart';
+import 'package:venera/tv/reader/tv_reader_osd.dart';
+import 'package:venera/tv/theme/tv_focus.dart' show isTvMenuKey;
 import 'package:venera/utils/clipboard_image.dart';
 import 'package:venera/utils/data_sync.dart';
 import 'package:venera/utils/ext.dart';
@@ -305,16 +308,52 @@ class _ReaderState extends State<Reader>
   bool _tvDialogOpen = false;
   bool _tvExiting = false;
   int? _previousCacheBytes;
+  int? _tvPendingNextChapter;
+  Timer? _tvNextChapterTimer;
 
-  bool get tvFitWidth =>
-      effectiveSetting('tvFitWidth') as bool? ??
-      mode == ReaderMode.continuousTopToBottom;
+  TvReaderLayoutMode get tvLayoutMode {
+    final explicit = TvReaderLayoutMode.tryFromKey(
+      effectiveSetting('tvLayoutMode'),
+    );
+    if (explicit != null) {
+      if (explicit == TvReaderLayoutMode.doublePage && !mode.isGallery) {
+        return TvReaderLayoutMode.fitPage;
+      }
+      return explicit;
+    }
+    return tvFitWidth
+        ? TvReaderLayoutMode.fitWidth
+        : TvReaderLayoutMode.fitPage;
+  }
 
-  int get tvPreloadCount => effectiveSetting('tvPreloadCount') == 0 ? 0 : 1;
+  bool get tvFitWidth {
+    final explicit = TvReaderLayoutMode.tryFromKey(
+      effectiveSetting('tvLayoutMode'),
+    );
+    if (explicit != null) return explicit == TvReaderLayoutMode.fitWidth;
+    return effectiveSetting('tvFitWidth') as bool? ??
+        mode == ReaderMode.continuousTopToBottom;
+  }
+
+  int get tvPreloadCount {
+    final raw = effectiveSetting('tvPreloadCount');
+    if (raw is int) return raw.clamp(0, 2);
+    return 1;
+  }
+
+  void _clearTvPendingChapter({bool refresh = false}) {
+    _tvNextChapterTimer?.cancel();
+    _tvNextChapterTimer = null;
+    if (_tvPendingNextChapter != null) {
+      _tvPendingNextChapter = null;
+      if (refresh && mounted) update();
+    }
+  }
 
   Future<void> _exitTvReader() async {
     if (_tvExiting) return;
     _tvExiting = true;
+    _clearTvPendingChapter();
     stopAutoPageTurning();
     await _flushReadingProgress(sync: false);
     if (!mounted) return;
@@ -330,38 +369,22 @@ class _ReaderState extends State<Reader>
     if (!isTvApp) return super.toNextChapter();
     final next = visibleChapterFrom(chapter, 1);
     if (next == null || isLoading || _tvExiting) return false;
-    if (!_tvDialogOpen) unawaited(_confirmTvChapter(next));
-    return true;
-  }
-
-  Future<void> _confirmTvChapter(int next) async {
-    _tvDialogOpen = true;
-    stopAutoPageTurning();
-    final from = chapter;
-    try {
-      final accepted = await showDialog<bool>(
-        context: context,
-        builder: (dialog) => AlertDialog(
-          title: Text('Next Chapter'.tl),
-          content: Text(widget.chapters!.titles.elementAt(next - 1)),
-          actions: [
-            TextButton(
-              autofocus: true,
-              onPressed: () => Navigator.pop(dialog, false),
-              child: Text('Cancel'.tl),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(dialog, true),
-              child: Text('Continue'.tl),
-            ),
-          ],
-        ),
-      );
-      if (mounted && accepted == true && chapter == from) toChapter(next);
-    } finally {
-      _tvDialogOpen = false;
-      if (mounted) focusNode.requestFocus();
+    if (appdata.settings['tvAutoNextChapter'] == true) {
+      _clearTvPendingChapter();
+      return toChapter(next);
     }
+    if (_tvPendingNextChapter == next) {
+      _clearTvPendingChapter();
+      return toChapter(next);
+    }
+    stopAutoPageTurning();
+    _tvPendingNextChapter = next;
+    _tvNextChapterTimer?.cancel();
+    _tvNextChapterTimer = Timer(const Duration(seconds: 4), () {
+      _clearTvPendingChapter(refresh: true);
+    });
+    update();
+    return true;
   }
 
   /// Lives here rather than in the gallery so the refresh interval keeps
@@ -546,6 +569,7 @@ class _ReaderState extends State<Reader>
     unawaited(_flushReadingProgress());
     _disposeAutoPageTurning();
     _einkRefresher.dispose();
+    _tvNextChapterTimer?.cancel();
     focusNode.dispose();
     ImageTranslationService.instance.removeListener(_onPageTranslated);
     ImageTranslationService.instance.clearQueue();
@@ -653,20 +677,63 @@ class _ReaderState extends State<Reader>
       return PopScope(
         canPop: false,
         onPopInvokedWithResult: (didPop, _) {
-          if (!didPop) unawaited(_exitTvReader());
+          if (didPop) return;
+          if (_scaffoldState?.isOpen == true) {
+            _scaffoldState?.openOrClose();
+            return;
+          }
+          if (_tvPendingNextChapter != null) {
+            _clearTvPendingChapter(refresh: true);
+            return;
+          }
+          unawaited(_exitTvReader());
         },
         child: Focus(
           focusNode: focusNode,
           autofocus: true,
           onKeyEvent: (_, event) {
-            if (_tvDialogOpen || _tvExiting || _readerMenuOpen) {
-              return KeyEventResult.ignored;
-            }
+            if (_tvDialogOpen || _tvExiting) return KeyEventResult.ignored;
             final key = event.logicalKey;
-            if (key == LogicalKeyboardKey.select ||
+            final menuKey = isTvMenuKey(key);
+            if (_readerMenuOpen) {
+              // The bars handle everything except Menu, which closes them.
+              if (!menuKey) return KeyEventResult.ignored;
+              if (event is KeyDownEvent) _scaffoldState?.openOrClose();
+              return KeyEventResult.handled;
+            }
+            if (menuKey ||
+                key == LogicalKeyboardKey.select ||
                 key == LogicalKeyboardKey.enter ||
                 key == LogicalKeyboardKey.numpadEnter) {
-              if (event is KeyDownEvent) _scaffoldState?.openOrClose();
+              if (event is KeyDownEvent) {
+                final next = _tvPendingNextChapter;
+                if (next != null && !menuKey) {
+                  _clearTvPendingChapter();
+                  toChapter(next);
+                } else {
+                  _clearTvPendingChapter(refresh: true);
+                  _scaffoldState?.openOrClose();
+                }
+              }
+            } else if (key == LogicalKeyboardKey.mediaPlayPause ||
+                key == LogicalKeyboardKey.mediaPlay ||
+                key == LogicalKeyboardKey.mediaPause) {
+              if (event is KeyDownEvent) toggleAutoPageTurning();
+            } else if (key == LogicalKeyboardKey.pageDown ||
+                key == LogicalKeyboardKey.channelUp) {
+              if (event is KeyDownEvent) {
+                final next = visibleChapterFrom(chapter, 1);
+                if (next != null) {
+                  _clearTvPendingChapter();
+                  toChapter(next);
+                }
+              }
+            } else if (key == LogicalKeyboardKey.pageUp ||
+                key == LogicalKeyboardKey.channelDown) {
+              if (event is KeyDownEvent) {
+                _clearTvPendingChapter();
+                toPrevChapter();
+              }
             } else if (_tvArrowKeys.contains(key)) {
               if (!isLoading && images?.isNotEmpty == true) {
                 _imageViewController?.handleKeyEvent(event);
@@ -965,7 +1032,14 @@ abstract mixin class _ImagePerPageHandler {
 
   /// The number of images displayed on one screen
   int get imagesPerPage {
-    if (isTvApp || mode.isContinuous) return 1;
+    if (mode.isContinuous) return 1;
+    if (isTvApp) {
+      final reader = this as _ReaderState;
+      return mode.isGallery &&
+              reader.tvLayoutMode == TvReaderLayoutMode.doublePage
+          ? 2
+          : 1;
+    }
     if (isPortrait) {
       return appdata.settings.getReaderSetting(
             cid,

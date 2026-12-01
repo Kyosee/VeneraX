@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:venera/components/tv_focus_card.dart';
+import 'package:venera/tv/theme/tv_focus.dart';
 
 void main() {
   testWidgets('remote click opens once and hold opens only the action menu', (
@@ -12,7 +12,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: TvFocusCard(
+          body: TvFocusSurface(
             autofocus: true,
             onPressed: () => opened++,
             onMore: () => menus++,
@@ -34,7 +34,7 @@ void main() {
   });
 
   testWidgets(
-    'directional focus moves one book at a time and cancels a pending hold',
+    'directional focus moves one item at a time and cancels a pending hold',
     (tester) async {
       final first = FocusNode();
       final second = FocusNode();
@@ -47,14 +47,14 @@ void main() {
           home: Scaffold(
             body: Row(
               children: [
-                TvFocusCard(
+                TvFocusSurface(
                   focusNode: first,
                   autofocus: true,
                   onPressed: () => opened++,
                   onMore: () => menus++,
                   child: const SizedBox(width: 150, height: 180),
                 ),
-                TvFocusCard(
+                TvFocusSurface(
                   focusNode: second,
                   onPressed: () => opened++,
                   child: const SizedBox(width: 150, height: 180),
@@ -77,4 +77,29 @@ void main() {
       expect(opened, 1);
     },
   );
+
+  testWidgets('disabled surfaces cannot take focus or activate', (
+    tester,
+  ) async {
+    final node = FocusNode();
+    addTearDown(node.dispose);
+    var opened = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TvFocusSurface(
+            focusNode: node,
+            enabled: false,
+            onPressed: () => opened++,
+            child: const Text('Locked'),
+          ),
+        ),
+      ),
+    );
+    node.requestFocus();
+    await tester.pump();
+    expect(node.hasFocus, isFalse);
+    await tester.tap(find.text('Locked'));
+    expect(opened, 0);
+  });
 }

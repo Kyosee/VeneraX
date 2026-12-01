@@ -178,6 +178,7 @@ void main() {
       'language': 'en-US',
       'readerMode': mode.key,
       'adaptiveReading': false,
+      'tvLayoutMode': null,
       'tvFitWidth': true,
       'enablePageAnimation': false,
       'enableTurnPageByVolumeKey': false,
@@ -253,9 +254,50 @@ void main() {
     await until(tester, () => drained, 'reader database queue drained');
   }
 
+  /// Whether a single control holding [finder] has the focus, rather than a
+  /// container such as the reader itself.
+  bool focusHolds(Finder finder) {
+    final node = FocusManager.instance.primaryFocus;
+    final focused = node?.context;
+    if (node == null || focused == null || node is FocusScopeNode) {
+      return false;
+    }
+    if (node.descendants.any((d) => d.canRequestFocus)) return false;
+    return find
+        .descendant(
+          of: find.byElementPredicate((e) => identical(e, focused)),
+          matching: finder,
+        )
+        .evaluate()
+        .isNotEmpty;
+  }
+
+  /// Presses each of [keys] in turn until [reached], up to 12 times each.
+  Future<void> moveFocus(
+    WidgetTester tester,
+    List<LogicalKeyboardKey> keys,
+    bool Function() reached,
+    String why,
+  ) async {
+    for (final key in keys) {
+      for (var i = 0; i < 12 && !reached(); i++) {
+        await press(tester, key);
+      }
+    }
+    expect(
+      reached(),
+      isTrue,
+      reason: '$why; focus=${FocusManager.instance.primaryFocus}',
+    );
+  }
+
   testWidgets(
-    'D-pad reads a gallery and a strip, changes fit, confirms chapters and resumes history',
+    'D-pad reads a gallery and a strip, changes layout, confirms chapters and resumes history',
     (tester) => overrideIO(() async {
+      tester.view.physicalSize = const Size(1280, 720);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final nextPrompt = find.textContaining('Press again or OK to continue');
       final oldBytes = PaintingBinding.instance.imageCache.maximumSizeBytes;
       await shelf(tester, ReaderMode.galleryLeftToRight, 'remote');
       final images = find.byType(ComicImage);
@@ -280,25 +322,71 @@ void main() {
       expect(position().pixels, greaterThan(0));
       await press(tester, LogicalKeyboardKey.arrowUp);
       expect(position().pixels, 0);
+
+      // OK shows the controls on Reading settings; OK again opens the drawer
+      // on the current layout.
       await press(tester, LogicalKeyboardKey.select);
-      expect(find.text('Fit page'), findsOneWidget);
-      await press(tester, LogicalKeyboardKey.arrowDown);
-      await press(tester, LogicalKeyboardKey.arrowRight);
+      expect(focusHolds(find.text('Reading settings')), isTrue);
       await press(tester, LogicalKeyboardKey.select);
+      expect(focusHolds(find.text('Fit width')), isTrue);
+      // The wide test font can wrap the chips, leaving Fit page above.
+      await moveFocus(
+        tester,
+        [LogicalKeyboardKey.arrowLeft, LogicalKeyboardKey.arrowUp],
+        () => focusHolds(find.text('Fit page')),
+        'fit page chip',
+      );
+      await press(tester, LogicalKeyboardKey.select);
+      expect(appdata.settings['tvLayoutMode'], 'fitPage');
       expect(appdata.settings['tvFitWidth'], false);
-      await press(tester, LogicalKeyboardKey.arrowDown);
+      // Down lands on the preload chip nearest the mode chip above it.
+      await moveFocus(
+        tester,
+        [LogicalKeyboardKey.arrowDown],
+        () => ['0', '1', '2'].any((n) => focusHolds(find.text(n))),
+        'preload chips',
+      );
+      await moveFocus(
+        tester,
+        [LogicalKeyboardKey.arrowLeft],
+        () => focusHolds(find.text('0')),
+        'no preloading chip',
+      );
       await press(tester, LogicalKeyboardKey.select);
       expect(appdata.settings['tvPreloadCount'], 0);
-      await press(tester, LogicalKeyboardKey.arrowDown);
+      await moveFocus(
+        tester,
+        [LogicalKeyboardKey.arrowDown],
+        () =>
+            focusHolds(find.text('Decrease')) ||
+            focusHolds(find.text('Increase')),
+        'interval buttons',
+      );
       await press(tester, LogicalKeyboardKey.select);
       expect(appdata.settings['autoPageTurningInterval'], isNot(5));
+
+      // Back closes the drawer only; the scrubber then turns pages and OK on
+      // it hides the controls.
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
+      expect(find.text('Fit page'), findsNothing);
+      expect(focusHolds(find.text('Reading settings')), isTrue);
+      await press(tester, LogicalKeyboardKey.arrowUp);
+      await press(tester, LogicalKeyboardKey.arrowRight);
+      expect(find.textContaining('2 / 2'), findsOneWidget);
+      await press(tester, LogicalKeyboardKey.select);
+      expect(find.text('Reading settings'), findsNothing);
+      // Menu opens and closes the controls as well.
+      await press(tester, LogicalKeyboardKey.contextMenu);
+      expect(focusHolds(find.text('Reading settings')), isTrue);
+      await press(tester, LogicalKeyboardKey.contextMenu);
+      expect(find.text('Reading settings'), findsNothing);
+      final dynamic first = tester.state(find.byType(Reader));
+      expect((first.chapter, first.page), (1, 2));
       expect(
         Scrollable.maybeOf(tester.element(images.first), axis: Axis.vertical),
         isNull,
       );
-      await press(tester, LogicalKeyboardKey.arrowRight);
       expect(find.textContaining('2/2'), findsWidgets);
       await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowLeft);
       await tester.pump();
@@ -307,14 +395,32 @@ void main() {
       await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowRight);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowRight);
       await tester.pump();
-      expect(find.byType(AlertDialog), findsNothing);
+      expect(nextPrompt, findsNothing);
+
+      // At the chapter end the prompt times out or Back dismisses it; a
+      // second press moves on.
       await press(tester, LogicalKeyboardKey.arrowRight);
-      expect(find.text('Next Chapter'), findsOneWidget);
-      await press(tester, LogicalKeyboardKey.select);
-      expect(find.text('Next Chapter'), findsNothing);
+      expect(nextPrompt, findsOneWidget);
+      await tester.pump(const Duration(seconds: 4));
+      expect(nextPrompt, findsNothing);
+      await press(tester, LogicalKeyboardKey.arrowRight);
+      expect(nextPrompt, findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      expect(nextPrompt, findsNothing);
+      expect((first.chapter, first.page), (1, 2));
+      // Menu shows the controls instead of taking the prompt.
+      await press(tester, LogicalKeyboardKey.arrowRight);
+      expect(nextPrompt, findsOneWidget);
+      await press(tester, LogicalKeyboardKey.contextMenu);
+      expect(nextPrompt, findsNothing);
+      expect(focusHolds(find.text('Reading settings')), isTrue);
+      await press(tester, LogicalKeyboardKey.contextMenu);
+      expect(find.text('Reading settings'), findsNothing);
+      expect((first.chapter, first.page), (1, 2));
       await press(tester, LogicalKeyboardKey.arrowRight);
       await press(tester, LogicalKeyboardKey.arrowRight);
-      await press(tester, LogicalKeyboardKey.select);
+      expect(nextPrompt, findsNothing);
       final dynamic second = tester.state(find.byType(Reader));
       expect((second.chapter, second.page), (2, 1));
       await press(tester, LogicalKeyboardKey.arrowRight);
@@ -349,49 +455,61 @@ void main() {
       );
       await press(tester, LogicalKeyboardKey.arrowDown);
       expect(stripPosition.pixels, greaterThan(0));
-      for (
-        var i = 0;
-        i < 40 && find.text('Next Chapter').evaluate().isEmpty;
-        i++
-      ) {
+      for (var i = 0; i < 40 && nextPrompt.evaluate().isEmpty; i++) {
         await press(tester, LogicalKeyboardKey.arrowDown);
       }
-      expect(find.text('Next Chapter'), findsOneWidget);
+      expect(nextPrompt, findsOneWidget);
       final dynamic strip = tester.state(find.byType(Reader));
       expect((strip.chapter, strip.page), (1, 2));
       await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
-      expect(find.byType(AlertDialog), findsNothing);
+      await tester.pump();
+      expect(nextPrompt, findsNothing);
 
+      // Auto scrolling started from the drawer stops at the chapter end.
       await press(tester, LogicalKeyboardKey.select);
-      for (var i = 0; i < 3; i++) {
-        await press(tester, LogicalKeyboardKey.arrowDown);
+      await press(tester, LogicalKeyboardKey.select);
+      expect(focusHolds(find.text('Fit width')), isTrue);
+      await moveFocus(
+        tester,
+        [LogicalKeyboardKey.arrowDown],
+        () => focusHolds(find.text('Page')) || focusHolds(find.text('Scroll')),
+        'auto page turning mode chips',
+      );
+      if (!focusHolds(find.text('Scroll'))) {
+        await press(tester, LogicalKeyboardKey.arrowRight);
       }
+      expect(focusHolds(find.text('Scroll')), isTrue);
       await press(tester, LogicalKeyboardKey.select);
       expect(appdata.settings['autoPageTurningMode'], 'scroll');
       final oldSpeed = appdata.settings['autoScrollSpeed'];
-      await press(tester, LogicalKeyboardKey.arrowDown);
+      await moveFocus(
+        tester,
+        [LogicalKeyboardKey.arrowDown],
+        () =>
+            focusHolds(find.text('Decrease')) ||
+            focusHolds(find.text('Increase')),
+        'scroll speed buttons',
+      );
       await press(tester, LogicalKeyboardKey.select);
       expect(appdata.settings['autoScrollSpeed'], isNot(oldSpeed));
-      await press(tester, LogicalKeyboardKey.arrowDown);
-      final start = tester.element(find.text('Auto Page Turning'));
-      if (!Focus.of(start).hasFocus) {
-        await press(tester, LogicalKeyboardKey.arrowRight);
-      }
-      expect(Focus.of(start).hasFocus, isTrue);
+      await moveFocus(
+        tester,
+        [LogicalKeyboardKey.arrowDown],
+        () => focusHolds(find.text('Auto Page Turning')),
+        'start button',
+      );
       await press(tester, LogicalKeyboardKey.select);
-      for (
-        var i = 0;
-        i < 16 && find.byType(AlertDialog).evaluate().isEmpty;
-        i++
-      ) {
+      expect(find.text('Reading settings'), findsNothing);
+      for (var i = 0; i < 16 && nextPrompt.evaluate().isEmpty; i++) {
         await tester.pump(const Duration(seconds: 1));
       }
-      expect(find.text('Next Chapter'), findsOneWidget);
+      expect(nextPrompt, findsOneWidget);
       expect(strip.chapter, 1);
       expect(strip.autoPageTurning, false);
-      await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
+      // OK on the prompt moves on.
+      await press(tester, LogicalKeyboardKey.select);
+      expect(nextPrompt, findsNothing);
+      expect(strip.chapter, 2);
       await leave(tester);
     }),
   );

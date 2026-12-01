@@ -272,8 +272,31 @@ ReaderImageProvider _createImageProviderFromKey(
       translationConfig.mode,
     );
   }
-  final create = isTvApp ? _TvReaderImageProvider.new : ReaderImageProvider.new;
-  return create(
+  if (isTvApp) {
+    final budget = reader.imagesPerPage > 1 ? 2 << 20 : 4 << 20;
+    return _TvReaderImageProvider(
+      imageKey,
+      reader.type.comicSource?.key,
+      reader.cid,
+      eid,
+      page,
+      pixelBudget: budget,
+      enableResize: reader.mode.isContinuous,
+      translationKey: translationKey,
+      legacyTranslationKey: legacyTranslationKey,
+      translationConfig: translationConfig,
+      translated: translated,
+      translationRevision: ImageTranslationService.instance.revisionOf(
+        translationKey,
+      ),
+      comicTitle: reader.widget.name,
+      comicCover: reader.widget.history.cover,
+      chapterTitle:
+          reader.widget.chapters?.titles.elementAtOrNull(chapterNumber - 1) ??
+          reader.widget.name,
+    );
+  }
+  return ReaderImageProvider(
     imageKey,
     reader.type.comicSource?.key,
     reader.cid,

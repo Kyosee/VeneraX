@@ -153,7 +153,13 @@ class _ReaderScaffoldState extends State<_ReaderScaffold> {
 
   void openOrClose() {
     if (isTvApp) {
-      if (!_isOpen) _showTvControls();
+      setState(() {
+        _isOpen = !_isOpen;
+      });
+      context.reader._onMenuToggled(_isOpen);
+      if (!_isOpen) {
+        context.reader.focusNode.requestFocus();
+      }
       return;
     }
     // Keep the platform chrome stable for the whole reading session. Changing
@@ -165,10 +171,38 @@ class _ReaderScaffoldState extends State<_ReaderScaffold> {
     context.reader._onMenuToggled(_isOpen);
   }
 
-  Future<void> _showTvControls() async {
+  Future<void> _openTvChaptersDrawer() async {
     final reader = context.reader;
-    _isOpen = true;
-    reader._onMenuToggled(true);
+    final chapters = reader.widget.chapters;
+    if (chapters == null || chapters.length == 0) return;
+    reader._tvDialogOpen = true;
+    try {
+      final selected = await showTvReaderChaptersDrawer(
+        context: context,
+        chapters: chapters,
+        // Same list as the phone chapter view: custom order, duplicates
+        // collapsed, the current chapter always kept.
+        order: [
+          for (final c in reader.chapterOrder)
+            if (!reader.isChapterHidden(c) || c == reader.chapter) c,
+        ],
+        currentChapter: reader.chapter,
+        groupOf: chapters.isGrouped ? reader.groupIndexOfChapter : null,
+      );
+      if (mounted && selected != null && selected != reader.chapter) {
+        reader._clearTvPendingChapter();
+        reader.toChapter(selected);
+        if (_isOpen) openOrClose();
+      }
+    } finally {
+      reader._tvDialogOpen = false;
+      if (mounted && !_isOpen) reader.focusNode.requestFocus();
+    }
+  }
+
+  Future<void> _openTvSettingsDrawer() async {
+    final reader = context.reader;
+    reader._tvDialogOpen = true;
     var changed = false;
     void save(String key, Object value) {
       appdata.settings.setEffectiveReaderSetting(
@@ -181,158 +215,66 @@ class _ReaderScaffoldState extends State<_ReaderScaffold> {
     }
 
     try {
-      await showDialog<void>(
+      await showTvReaderSettingsDrawer(
         context: context,
-        builder: (dialog) => StatefulBuilder(
-          builder: (context, refresh) {
-            final scroll =
-                reader.mode.isContinuous &&
-                reader.effectiveSetting('autoPageTurningMode') ==
-                    autoTurnModeScroll;
-            final interval = autoTurnIntervalOf(
-              reader.effectiveSetting('autoPageTurningInterval'),
-            );
-            final speed = autoScrollSpeedOf(
-              reader.effectiveSetting('autoScrollSpeed'),
-            );
-            final value = scroll ? speed : interval;
-            void adjust(int delta) {
-              save(
-                scroll ? 'autoScrollSpeed' : 'autoPageTurningInterval',
-                value + delta,
-              );
-              refresh(() {});
-            }
-
-            return AlertDialog(
-              title: Text(
-                reader.widget.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              scrollable: true,
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  DropdownButton<String>(
-                    autofocus: true,
-                    isExpanded: true,
-                    value: reader.mode.key,
-                    items: [
-                      for (final mode in ReaderMode.values)
-                        DropdownMenuItem(
-                          value: mode.key,
-                          child: Text(mode.label.tl),
-                        ),
-                    ],
-                    onChanged: (value) {
-                      if (value == null || value == reader.mode.key) return;
-                      save('adaptiveReading', false);
-                      save('readerMode', value);
-                      reader._refreshReadingMode();
-                      refresh(() {});
-                    },
-                  ),
-                  SegmentedButton<bool>(
-                    segments: [
-                      ButtonSegment(value: true, label: Text('Fit width'.tl)),
-                      ButtonSegment(value: false, label: Text('Fit page'.tl)),
-                    ],
-                    selected: {reader.tvFitWidth},
-                    onSelectionChanged: (values) {
-                      save('tvFitWidth', values.single);
-                      reader._refreshReadingMode();
-                      refresh(() {});
-                    },
-                  ),
-                  SwitchListTile(
-                    title: Text('Number of images preloaded'.tl),
-                    subtitle: Text('${reader.tvPreloadCount}'),
-                    value: reader.tvPreloadCount != 0,
-                    onChanged: (on) {
-                      save('tvPreloadCount', on ? 1 : 0);
-                      reader.update();
-                      refresh(() {});
-                    },
-                  ),
-                  if (reader.mode.isContinuous)
-                    SwitchListTile(
-                      title: Text('Auto page turning mode'.tl),
-                      subtitle: Text((scroll ? 'Scroll' : 'Page').tl),
-                      value: scroll,
-                      onChanged: (on) {
-                        save(
-                          'autoPageTurningMode',
-                          on ? autoTurnModeScroll : autoTurnModePage,
-                        );
-                        refresh(() {});
-                      },
-                    ),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          (scroll
-                                  ? 'Auto scroll speed'
-                                  : 'Auto page turning interval')
-                              .tl,
-                        ),
-                      ),
-                      IconButton(
-                        tooltip: 'Decrease'.tl,
-                        onPressed:
-                            value <=
-                                (scroll
-                                    ? autoScrollSpeedMin
-                                    : autoTurnIntervalMin)
-                            ? null
-                            : () => adjust(-1),
-                        icon: const Icon(Icons.remove),
-                      ),
-                      Text(scroll ? '$value' : '${value}s'),
-                      IconButton(
-                        tooltip: 'Increase'.tl,
-                        onPressed:
-                            value >=
-                                (scroll
-                                    ? autoScrollSpeedMax
-                                    : autoTurnIntervalMax)
-                            ? null
-                            : () => adjust(1),
-                        icon: const Icon(Icons.add),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(dialog),
-                  child: Text('Close'.tl),
-                ),
-                FilledButton.icon(
-                  icon: Icon(
-                    reader.autoPageTurning ? Icons.pause : Icons.play_arrow,
-                  ),
-                  onPressed: () {
-                    reader.toggleAutoPageTurning();
-                    Navigator.pop(dialog);
-                  },
-                  label: Text(
-                    (reader.autoPageTurning ? 'Stop' : 'Auto Page Turning').tl,
-                  ),
-                ),
-              ],
-            );
-          },
+        comicTitle: reader.widget.name,
+        getMode: () => reader.mode,
+        getLayout: () => reader.tvLayoutMode,
+        getPreload: () => reader.tvPreloadCount,
+        getAutoMode: () =>
+            reader.effectiveSetting('autoPageTurningMode') as String? ??
+            autoTurnModePage,
+        getAutoInterval: () => autoTurnIntervalOf(
+          reader.effectiveSetting('autoPageTurningInterval'),
         ),
+        getAutoScrollSpeed: () => autoScrollSpeedOf(
+          reader.effectiveSetting('autoScrollSpeed'),
+        ),
+        getNightMode: () => appdata.settings['readerNightMode'] == true,
+        getAutoTurning: () => reader.autoPageTurning,
+        onSetMode: (mode) {
+          if (mode == reader.mode) return;
+          save('adaptiveReading', false);
+          save('readerMode', mode.key);
+          reader._refreshReadingMode();
+        },
+        onSetLayout: (layout) {
+          save('tvLayoutMode', layout.key);
+          save('tvFitWidth', layout == TvReaderLayoutMode.fitWidth);
+          reader._refreshReadingMode();
+        },
+        onSetPreload: (count) {
+          save('tvPreloadCount', count);
+          reader.update();
+        },
+        onSetAutoMode: (mode) {
+          save('autoPageTurningMode', mode);
+          reader.update();
+        },
+        onSetAutoInterval: (interval) {
+          save('autoPageTurningInterval', interval);
+          reader.update();
+        },
+        onSetAutoScrollSpeed: (speed) {
+          save('autoScrollSpeed', speed);
+          reader.update();
+        },
+        onSetNightMode: (on) {
+          appdata.settings['readerNightMode'] = on;
+          changed = true;
+          update();
+        },
+        onToggleAutoTurn: () {
+          reader.toggleAutoPageTurning();
+          if (_isOpen) openOrClose();
+        },
       );
     } finally {
+      reader._tvDialogOpen = false;
       if (changed) unawaited(appdata.saveData());
       if (mounted) {
-        _isOpen = false;
-        reader._onMenuToggled(false);
-        reader.focusNode.requestFocus();
+        update();
+        if (!_isOpen) reader.focusNode.requestFocus();
       }
     }
   }
@@ -387,10 +329,109 @@ class _ReaderScaffoldState extends State<_ReaderScaffold> {
   @override
   Widget build(BuildContext context) {
     if (isTvApp) {
-      return Stack(children: [
-        Positioned.fill(child: widget.child),
-        if (appdata.settings['showPageNumberInReader'] == true) buildPageInfoText(),
-      ]);
+      final reader = context.reader;
+      final chapters = reader.widget.chapters;
+      final chapterTitle = chapters?.titles.elementAtOrNull(reader.chapter - 1);
+      final pendingNext = reader._tvPendingNextChapter;
+      final pendingTitle = pendingNext != null
+          ? chapters?.titles.elementAtOrNull(pendingNext - 1)
+          : null;
+      return Stack(
+        children: [
+          Positioned.fill(child: widget.child),
+          if (appdata.settings['readerNightMode'] == true)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: ColoredBox(
+                  color: _nightModeColor().toOpacity(
+                    ((appdata.settings['readerNightModeIntensity'] as num?)
+                                ?.toDouble() ??
+                            0.45)
+                        .clamp(0.1, 0.85),
+                  ),
+                ),
+              ),
+            ),
+          if (appdata.settings['showPageNumberInReader'] == true && !_isOpen)
+            buildPageInfoText(),
+          if (pendingNext != null && !_isOpen)
+            Positioned(
+              left: 32,
+              right: 32,
+              bottom: 28,
+              child: IgnorePointer(
+                child: Center(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 12,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.85),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
+                        color: context.colorScheme.primary.withValues(
+                          alpha: 0.8,
+                        ),
+                        width: 1.5,
+                      ),
+                    ),
+                    child: Text(
+                      '${"Next Chapter".tl}: ${pendingTitle ?? "$pendingNext"}  ·  ${"Press again or OK to continue".tl}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          if (_isOpen)
+            Positioned.fill(
+              child: TvReaderOsd(
+                comicTitle: reader.widget.name,
+                chapterTitle: chapterTitle,
+                currentPage: reader.page,
+                maxPage: reader.maxPage,
+                isRtl: isReversed,
+                hasChapters: chapters != null && chapters.length > 1,
+                hasPrevChapter:
+                    reader.visibleChapterFrom(reader.chapter, -1) != null,
+                hasNextChapter:
+                    reader.visibleChapterFrom(reader.chapter, 1) != null,
+                autoPageTurning: reader.autoPageTurning,
+                onClose: openOrClose,
+                onJumpToPage: (target) {
+                  reader.toPage(target);
+                  update();
+                },
+                onPrevChapter: () {
+                  reader._clearTvPendingChapter();
+                  reader.toPrevChapter();
+                  openOrClose();
+                },
+                onNextChapter: () {
+                  final next = reader.visibleChapterFrom(reader.chapter, 1);
+                  if (next != null) {
+                    reader._clearTvPendingChapter();
+                    reader.toChapter(next);
+                  }
+                  openOrClose();
+                },
+                onOpenChapters: _openTvChaptersDrawer,
+                onOpenSettings: _openTvSettingsDrawer,
+                onToggleAutoTurn: () {
+                  reader.toggleAutoPageTurning();
+                  openOrClose();
+                },
+              ),
+            ),
+        ],
+      );
     }
     final isOnChapterCommentsPage = context.reader.isOnChapterCommentsPage;
     return Stack(

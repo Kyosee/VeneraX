@@ -12,7 +12,7 @@ import 'package:venera/pages/auth_page.dart';
 import 'package:venera/pages/disclaimer.dart';
 import 'package:venera/pages/main_page.dart';
 import 'package:venera/foundation/tv_platform.dart';
-import 'package:venera/pages/tv_home_page.dart';
+import 'package:venera/tv/pages/tv_shell_page.dart';
 import 'package:venera/pages/tv_agreement.dart';
 import 'package:venera/pages/onboarding_page.dart';
 import 'package:venera/pages/onboarding_style.dart';
@@ -179,7 +179,7 @@ class _StartupPageState extends State<StartupPage> {
         if (mounted) startInteractiveServices();
       });
     }
-    return isTvApp ? const TvHomePage() : const MainPage();
+    return isTvApp ? const TvShellPage() : const MainPage();
   }
 
   Widget _message(String message, String action, VoidCallback callback) =>
