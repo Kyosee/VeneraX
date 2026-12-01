@@ -130,7 +130,9 @@ Future<void> showTvActionSheet({
       },
     ),
   );
-  chosen?.onSelected();
+  // The card may have left the list while the sheet was open.
+  if (chosen == null || !context.mounted) return;
+  chosen.onSelected();
 }
 
 /// Centered high-contrast TV confirmation dialog with unmistakable button focus.
