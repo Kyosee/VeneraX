@@ -401,4 +401,50 @@ void main() {
     },
     variant: TargetPlatformVariant.only(TargetPlatform.windows),
   );
+
+  testWidgets(
+    'image pack sync stays disabled until local comic sync is on',
+    (tester) async {
+      appdata.settings['syncLocalComics'] = false;
+      appdata.settings['syncLocalComicImages'] = true;
+      addTearDown(() {
+        appdata.settings['syncLocalComics'] = true;
+        appdata.settings['syncLocalComicImages'] = false;
+      });
+      await open(tester, 3, const Size(390, 844));
+      final entry = find.text('Sync preferences'.tl);
+      await tester.ensureVisible(entry);
+      await tester.pumpAndSettle();
+      await tester.tap(entry);
+      await tester.pumpAndSettle();
+
+      Finder tile(String title) => find
+          .ancestor(of: find.text(title.tl), matching: find.byType(ListTile))
+          .first;
+      Finder toggle(String title) =>
+          find.descendant(of: tile(title), matching: find.byType(Switch));
+      const images = 'Sync Local Comic Images';
+      final hint = find.textContaining('Turn on Sync Local Comics first.'.tl);
+
+      expect(tester.widget<ListTile>(tile(images)).enabled, isFalse);
+      expect(tester.widget<Switch>(toggle(images)).value, isTrue);
+      expect(tester.widget<Switch>(toggle(images)).onChanged, isNull);
+      expect(hint, findsOneWidget);
+      await capture(tester, 'android-sync-preferences-images-disabled');
+      await tester.tap(toggle(images));
+      await tester.pumpAndSettle();
+      expect(find.text('Turn on this experimental feature?'.tl), findsNothing);
+
+      // Not tapped: saveData's real file write outlives the test and keeps
+      // the temp directory locked.
+      appdata.settings['syncLocalComics'] = true;
+      await tester.pumpAndSettle();
+      expect(tester.widget<ListTile>(tile(images)).enabled, isTrue);
+      expect(tester.widget<Switch>(toggle(images)).onChanged, isNotNull);
+      expect(hint, findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
 }

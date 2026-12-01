@@ -1582,21 +1582,29 @@ class _WebdavSyncOptionsState extends State<_WebdavSyncOptions> {
           ),
         if (widget.showAdvanced)
           ListTile(
+            // DataSync skips image packs unless the local-comic manifest syncs.
+            enabled: syncLocalComics,
             title: Row(
               children: [
                 Flexible(child: Text("Sync Local Comic Images".tl)),
                 const SizedBox(width: 8),
-                const _ExperimentalBadge(),
+                Opacity(
+                  opacity: syncLocalComics ? 1 : 0.38,
+                  child: const _ExperimentalBadge(),
+                ),
               ],
             ),
             subtitle: Text(
-              "Image files are uploaded too, which means more data and slower sync. When off, only records sync and image packs must be downloaded or imported on each device."
-                  .tl,
+              [
+                "Image files are uploaded too, which means more data and slower sync. When off, only records sync and image packs must be downloaded or imported on each device."
+                    .tl,
+                if (!syncLocalComics) "Turn on Sync Local Comics first.".tl,
+              ].join('\n'),
               style: const TextStyle(fontSize: 12),
             ),
             trailing: Switch(
               value: syncLocalComicImages,
-              onChanged: onSyncLocalComicImagesChanged,
+              onChanged: syncLocalComics ? onSyncLocalComicImagesChanged : null,
             ),
           ),
         if (widget.showAdvanced)
