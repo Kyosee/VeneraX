@@ -31,12 +31,87 @@ class _DataSyncSettingsState extends State<DataSyncSettings> {
     return key.tl;
   }
 
+  void _showImportProgress(ImportTask task) {
+    final manager = ImportTaskManager.instance;
+    late final LoadingDialogController controller;
+    void update() {
+      if (controller.closed || !task.isRunning) {
+        manager.removeListener(update);
+        if (controller.closed) return;
+        controller.close();
+        if (task.status == ImportTaskStatus.completed) {
+          App.rootContext.showMessage(
+            message: task.translationsOnly
+                ? 'Imported translations for @n pages'.tlParams({
+                    'n': task.translatedPages,
+                  })
+                : 'Import completed'.tl,
+          );
+        } else if (task.status == ImportTaskStatus.failed) {
+          showInfoDialog(
+            context: App.rootContext,
+            title: 'Import failed'.tl,
+            content: (task.error ?? 'Import failed').tl,
+            tone: DialogTone.error,
+            confirmText: 'Got it',
+            detail: DialogDetails(entries: {'Backup file'.tl: task.fileName}),
+          );
+        }
+        return;
+      }
+      controller.setProgress(task.indicatorValue);
+      controller.setMessage(_importTaskMessage(task));
+      controller.setAllowCancel(manager.isCancelable(task));
+    }
+
+    controller = showLoadingDialog(
+      context,
+      title: 'Importing backup'.tl,
+      description:
+          'You can keep using VeneraX while the import runs in the background.'
+              .tl,
+      withProgress: true,
+      showPercentage: false,
+      barrierDismissible: false,
+      secondaryButtonText: 'Run in background',
+      onSecondary: () => manager.removeListener(update),
+      cancelButtonText: 'Cancel import',
+      onCancel: () {
+        manager.removeListener(update);
+        if (manager.isCancelable(task)) manager.cancel(task.id);
+      },
+    );
+    manager.addListener(update);
+    update();
+  }
+
+  void _showExportError(Object error, String filename) {
+    if (!mounted) return;
+    final reason = error is BackupDatabaseException
+        ? error.localizedMessage
+        : diskFullMessageKey(error) != null
+        ? 'Free up some storage space, then try exporting the backup again.'.tl
+        : 'Could not save the backup file.'.tl;
+    showInfoDialog(
+      context: context,
+      title: 'Backup export failed'.tl,
+      content: reason,
+      tone: DialogTone.error,
+      confirmText: 'Got it',
+      detail: DialogDetails(
+        icon: Icons.description_outlined,
+        entries: {'Backup file'.tl: filename},
+      ),
+    );
+  }
+
   void _showSyncLogsDialog(BuildContext context) {
     final logs = DataSync().syncLogs;
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text("Sync Logs".tl),
+      builder: (ctx) => ContentDialog(
+        title: "Sync Logs".tl,
+        icon: Icons.list_alt_rounded,
         content: SizedBox(
           width: double.maxFinite,
           height: 400,
@@ -77,7 +152,7 @@ class _DataSyncSettingsState extends State<DataSyncSettings> {
                 ),
         ),
         actions: [
-          TextButton(
+          FilledButton(
             onPressed: () => Navigator.pop(ctx),
             child: Text("Close".tl),
           ),
@@ -89,7 +164,7 @@ class _DataSyncSettingsState extends State<DataSyncSettings> {
   @override
   Widget build(BuildContext context) {
     return _SettingsPageView(
-      title: widget.storageOnly ? 'Downloads & storage' : 'Sync & backup',
+      title: widget.storageOnly ? 'Downloads & storage' : 'Sync & data',
       description: widget.storageOnly
           ? 'Downloads, cache and saved files'
           : 'WebDAV, backups and data management',
@@ -153,9 +228,18 @@ class _DataSyncSettingsState extends State<DataSyncSettings> {
                 subtitle: Text(LocalManager().path, softWrap: false),
                 trailing: IconButton(
                   icon: const Icon(Icons.copy),
-                  onPressed: () {
-                    Clipboard.setData(ClipboardData(text: LocalManager().path));
-                    context.showMessage(message: "Path copied to clipboard".tl);
+                  tooltip: 'Copy'.tl,
+                  onPressed: () async {
+                    await Clipboard.setData(
+                      ClipboardData(text: LocalManager().path),
+                    );
+                    if (context.mounted) {
+                      showToast(
+                        context: context,
+                        message: 'Path copied to clipboard'.tl,
+                        icon: const Icon(Icons.check_circle_outline_rounded),
+                      );
+                    }
                   },
                 ),
               ),
@@ -187,11 +271,16 @@ class _DataSyncSettingsState extends State<DataSyncSettings> {
                     if (res == LocalManager.dirNotEmptySignal) {
                       showConfirmDialog(
                         context: App.rootContext,
-                        title: "Directory is not empty".tl,
+                        title: 'Merge local comics?'.tl,
                         content:
-                            "The selected directory is not empty. Continue to merge local comics into it?"
+                            'The selected directory already contains files. Your local comics will be merged into it.'
                                 .tl,
-                        confirmText: "Continue".tl,
+                        icon: Icons.drive_file_move_outline,
+                        detail: DialogDetails(
+                          icon: Icons.folder_outlined,
+                          entries: {'Target directory'.tl: result},
+                        ),
+                        confirmText: 'Continue merging',
                         onConfirm: () => apply(allowNonEmpty: true),
                       );
                     } else if (res != null) {
@@ -261,115 +350,6 @@ class _DataSyncSettingsState extends State<DataSyncSettings> {
         ],
         if (!widget.storageOnly) ...[
           _SettingsSection(
-            title: 'Data import & export',
-            subtitle: 'App data and translation results',
-            icon: Icons.import_export,
-            children: [
-              _CallbackSetting(
-                title: "Export App Data".tl,
-                callback: () async {
-                  var controller = showLoadingDialog(context);
-                  var file = await exportAppData(sync: false);
-                  await saveFile(filename: "data.venera", file: file);
-                  controller.close();
-                },
-                actionTitle: 'Export'.tl,
-              ),
-              _CallbackSetting(
-                title: "Export Translation Results".tl,
-                subtitle:
-                    "Saves only translated pages. Importing it with Import App Data on another device adds them and leaves that device's other data unchanged."
-                        .tl,
-                callback: () async {
-                  var controller = showLoadingDialog(context);
-                  File? file;
-                  Object? error;
-                  try {
-                    file = await exportTranslations();
-                  } catch (e, s) {
-                    error = e;
-                    Log.error("Export Translations", "$e", s);
-                  }
-                  controller.close();
-                  if (error != null) {
-                    App.rootContext.showMessage(message: "Export failed".tl);
-                    return;
-                  }
-                  if (file == null) {
-                    App.rootContext.showMessage(
-                      message: "No translation results to export".tl,
-                    );
-                    return;
-                  }
-                  try {
-                    await saveFile(filename: "translations.venera", file: file);
-                  } finally {
-                    file.deleteIgnoreError();
-                  }
-                },
-                actionTitle: 'Export'.tl,
-              ),
-              _CallbackSetting(
-                title: "Import App Data".tl,
-                callback: () async {
-                  var file = await selectFile(ext: ['venera', 'picadata']);
-                  if (file == null) return;
-                  var manager = ImportTaskManager.instance;
-                  var task = manager.startImport(
-                    filePath: file.path,
-                    fileName: file.name,
-                    isPica: file.name.endsWith('picadata'),
-                  );
-                  if (task == null) {
-                    context.showMessage(
-                      message: "An import task is already running".tl,
-                    );
-                    return;
-                  }
-                  var controller = showLoadingDialog(
-                    context,
-                    withProgress: true,
-                    barrierDismissible: false,
-                    message: _importTaskMessage(task),
-                    secondaryButtonText: "Background",
-                    onSecondary: () {},
-                    cancelButtonText: "Cancel",
-                    onCancel: () => manager.cancel(task.id),
-                  );
-                  void listener() {
-                    if (controller.closed) {
-                      manager.removeListener(listener);
-                      return;
-                    }
-                    controller.setProgress(task.indicatorValue);
-                    controller.setMessage(_importTaskMessage(task));
-                    if (!task.isRunning) {
-                      manager.removeListener(listener);
-                      controller.close();
-                      if (task.status == ImportTaskStatus.completed) {
-                        App.rootContext.showMessage(
-                          message: task.translationsOnly
-                              ? "Imported translations for @n pages".tlParams({
-                                  'n': task.translatedPages,
-                                })
-                              : "Import completed".tl,
-                        );
-                      } else if (task.status == ImportTaskStatus.failed) {
-                        App.rootContext.showMessage(
-                          message: (task.error ?? "Import failed").tl,
-                        );
-                      }
-                    }
-                  }
-
-                  manager.addListener(listener);
-                  listener();
-                },
-                actionTitle: 'Import'.tl,
-              ),
-            ],
-          ),
-          _SettingsSection(
             title: 'WebDAV Sync',
             common: true,
             icon: Icons.cloud_sync_outlined,
@@ -383,19 +363,12 @@ class _DataSyncSettingsState extends State<DataSyncSettings> {
                 actionTitle: 'Set'.tl,
               ),
               const _WebdavSyncOptions(showAdvanced: false),
-            ],
-          ),
-          const _SettingsSection(
-            title: 'Sync preferences',
-            subtitle: 'Sync mode, backup retention and sync scope',
-            icon: Icons.sync,
-            children: [_WebdavSyncOptions(showCommon: false)],
-          ),
-          _SettingsSection(
-            title: 'Data management',
-            common: true,
-            icon: Icons.cloud_outlined,
-            children: [
+              _SettingsLink(
+                title: 'Sync preferences',
+                subtitle: 'Local comics, image packs, skipped items and proxy',
+                icon: Icons.sync,
+                onTap: () => _openSection('Sync preferences'),
+              ),
               _CallbackSetting(
                 title: "Sync Logs".tl,
                 callback: () async {
@@ -409,6 +382,112 @@ class _DataSyncSettingsState extends State<DataSyncSettings> {
                   App.rootContext.to(() => const WebdavLibrariesPage());
                 },
                 actionTitle: 'Set'.tl,
+              ),
+            ],
+          ),
+          const _SettingsSection(
+            title: 'Sync preferences',
+            subtitle: 'Local comics, image packs, skipped items and proxy',
+            icon: Icons.sync,
+            listed: false,
+            children: [_WebdavSyncOptions(showCommon: false)],
+          ),
+          _SettingsSection(
+            title: 'Data import & export',
+            common: true,
+            icon: Icons.import_export,
+            children: [
+              _CallbackSetting(
+                title: "Export App Data".tl,
+                callback: () async {
+                  final controller = showLoadingDialog(context);
+                  const filename = 'data.venera';
+                  Object? error;
+                  try {
+                    final file = await exportAppData(sync: false);
+                    await saveFile(filename: filename, file: file);
+                  } catch (e, s) {
+                    Log.error('Export Data', e, s);
+                    error = e;
+                  } finally {
+                    controller.close();
+                  }
+                  if (error != null) _showExportError(error, filename);
+                },
+                actionTitle: 'Export'.tl,
+              ),
+              _CallbackSetting(
+                title: "Export Translation Results".tl,
+                subtitle:
+                    "Saves only translated pages. Importing it with Import App Data on another device adds them and leaves that device's other data unchanged."
+                        .tl,
+                callback: () async {
+                  var controller = showLoadingDialog(context);
+                  const filename = 'translations.venera';
+                  File? file;
+                  Object? error;
+                  try {
+                    file = await exportTranslations();
+                  } catch (e, s) {
+                    error = e;
+                    Log.error("Export Translations", "$e", s);
+                  }
+                  controller.close();
+                  if (error != null) {
+                    _showExportError(error, filename);
+                    return;
+                  }
+                  if (file == null) {
+                    App.rootContext.showMessage(
+                      message: "No translation results to export".tl,
+                    );
+                    return;
+                  }
+                  try {
+                    await saveFile(filename: filename, file: file);
+                  } catch (error, stack) {
+                    Log.error('Export Translations', error, stack);
+                    _showExportError(error, filename);
+                  } finally {
+                    file.deleteIgnoreError();
+                  }
+                },
+                actionTitle: 'Export'.tl,
+              ),
+              ListenableBuilder(
+                listenable: ImportTaskManager.instance,
+                builder: (context, _) {
+                  final manager = ImportTaskManager.instance;
+                  final active = manager.currentTasks
+                      .where((task) => task.isRunning)
+                      .firstOrNull;
+                  return _CallbackSetting(
+                    title: 'Import App Data'.tl,
+                    actionTitle: active == null
+                        ? 'Import'.tl
+                        : 'View import progress'.tl,
+                    callback: () async {
+                      if (active != null) {
+                        if (active.isRunning) _showImportProgress(active);
+                        return;
+                      }
+                      var file = await selectFile(ext: ['venera', 'picadata']);
+                      if (file == null || !mounted) return;
+                      var task = manager.startImport(
+                        filePath: file.path,
+                        fileName: file.name,
+                        isPica: file.name.endsWith('picadata'),
+                      );
+                      if (task == null) {
+                        context.showMessage(
+                          message: "An import task is already running".tl,
+                        );
+                        return;
+                      }
+                      _showImportProgress(task);
+                    },
+                  );
+                },
               ),
             ],
           ),

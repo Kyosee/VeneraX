@@ -23,6 +23,33 @@ class _Sync extends ChangeNotifier implements DataSync {
   final settlements = <bool>[];
   int automaticUploads = 0;
   int syncs = 0;
+  final forcedUploads = <bool>[];
+  Res<bool> testResult = const Res(true);
+
+  @override
+  bool isUploading = false;
+  @override
+  bool isDownloading = false;
+  @override
+  String? lastError;
+  @override
+  List<Map<String, dynamic>> syncLogs = [];
+
+  @override
+  Future<Res<bool>> testConnection({
+    required String url,
+    required String user,
+    required String pass,
+  }) async => testResult;
+
+  @override
+  Future<Res<bool>> uploadData({
+    bool force = false,
+    bool allowCatchUpDownload = true,
+  }) async {
+    forcedUploads.add(force);
+    return const Res(true);
+  }
 
   @override
   Future<void> setSyncMode(WebdavSyncMode mode, {bool settle = true}) async {
@@ -138,6 +165,18 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  // The status spinner repeats while a sync runs, so pumpAndSettle would hang.
+  Future<void> settle(WidgetTester tester) async {
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+  }
+
+  Finder saveButton() => find.widgetWithText(FilledButton, 'Save');
+
+  Finder tile(String title) =>
+      find.ancestor(of: find.text(title), matching: find.byType(InkWell)).first;
+
   Future<void> finish(WidgetTester tester) async {
     await tester.pump(const Duration(seconds: 3));
     await tester.pumpAndSettle();
@@ -200,15 +239,15 @@ void main() {
     }
   });
 
-  testWidgets('saves once and closes before initial sync finishes', (
+  testWidgets('saves once and stays open while the initial sync runs', (
     tester,
   ) async {
     await IOOverrides.runZoned(() async {
       await open(tester);
-      final save = tester.widget<Button>(find.widgetWithText(Button, 'Save'));
-      save.onPressed();
-      save.onPressed();
-      await tester.pumpAndSettle();
+      final save = tester.widget<FilledButton>(saveButton());
+      save.onPressed!();
+      save.onPressed!();
+      await settle(tester);
 
       expect(writes.snapshots, hasLength(1));
       expect(writes.snapshots.single['settings']['webdav'], [
@@ -216,47 +255,51 @@ void main() {
         'fixture',
         'fixture-password',
       ]);
-      expect(find.text('Webdav'), findsNothing);
+      expect(find.byType(PopUpWidgetScaffold), findsOneWidget);
+      expect(find.text('Saved'), findsOneWidget);
+      expect(find.text('Syncing…'), findsOneWidget);
       expect(sync.result.isCompleted, isFalse);
       expect(sync.syncs, 1);
       expect(sync.automaticUploads, 0);
       expect(sync.settlements, [false]);
 
       sync.result.complete(const Res.error('fixture sync failed'));
+      await settle(tester);
+      expect(find.text('Syncing…'), findsNothing);
       await finish(tester);
     }, createFile: (path) => _ConfigFile(path, writes));
   });
 
-  testWidgets('waits for persistence before closing or starting sync', (
-    tester,
-  ) async {
+  testWidgets('waits for persistence before starting sync', (tester) async {
     await IOOverrides.runZoned(() async {
       await open(tester);
       writes.gate = Completer<void>();
       await tester.tap(find.text('Save'));
       await tester.pump();
-      expect(find.text('Webdav'), findsOneWidget);
+      expect(find.text('Save'), findsNothing);
       expect(sync.syncs, 0);
       expect(sync.settlements, isEmpty);
 
       writes.gate!.complete();
-      await tester.pumpAndSettle();
-      expect(find.text('Webdav'), findsNothing);
+      await settle(tester);
+      expect(find.byType(PopUpWidgetScaffold), findsOneWidget);
       expect(sync.syncs, 1);
+      // Saved values are no longer dirty.
+      expect(tester.widget<FilledButton>(saveButton()).onPressed, isNull);
       sync.result.complete(const Res(true));
       await finish(tester);
     }, createFile: (path) => _ConfigFile(path, writes));
   });
 
-  testWidgets('write failure keeps the form open and allows retry', (
+  testWidgets('write failure keeps the edits and allows retry', (
     tester,
   ) async {
     await IOOverrides.runZoned(() async {
       await open(tester);
       writes.fail = true;
       await tester.tap(find.text('Save'));
-      await tester.pumpAndSettle();
-      expect(find.text('Webdav'), findsOneWidget);
+      await settle(tester);
+      expect(find.byType(PopUpWidgetScaffold), findsOneWidget);
       expect(sync.syncs, 0);
       expect(sync.settlements, isEmpty);
       expect(appdata.settings['webdav'], isEmpty);
@@ -264,27 +307,74 @@ void main() {
 
       writes.fail = false;
       await tester.tap(find.text('Save'));
-      await tester.pumpAndSettle();
-      expect(find.text('Webdav'), findsNothing);
+      await settle(tester);
       expect(sync.syncs, 1);
       sync.result.complete(const Res(true));
       await finish(tester);
     }, createFile: (path) => _ConfigFile(path, writes));
   });
 
-  testWidgets('manual mode saves without an initial sync', (tester) async {
+  testWidgets('manual mode saves without an initial sync and unlocks upload', (
+    tester,
+  ) async {
     sync.syncMode = WebdavSyncMode.manual;
     await IOOverrides.runZoned(() async {
       await open(tester);
+      expect(tester.widget<InkWell>(tile('Upload')).onTap, isNull);
+      expect(
+        find.text('Save your changes before uploading or downloading'),
+        findsOneWidget,
+      );
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
-      expect(find.text('Webdav'), findsNothing);
+      expect(find.byType(PopUpWidgetScaffold), findsOneWidget);
       expect(writes.snapshots, hasLength(1));
       expect(sync.syncs, 0);
       expect(sync.automaticUploads, 0);
       expect(sync.settlements, [false]);
+      expect(find.text('Not synced yet'), findsOneWidget);
+
+      await tester.tap(tile('Upload'));
+      await tester.pumpAndSettle();
+      expect(find.text('Upload to the cloud?'), findsOneWidget);
+      await tester.tap(find.widgetWithText(FilledButton, 'Upload'));
+      await tester.pumpAndSettle();
+      expect(sync.forcedUploads, [true]);
+      expect(find.text('Upload successful'), findsOneWidget);
       await finish(tester);
     }, createFile: (path) => _ConfigFile(path, writes));
+  });
+
+  testWidgets('a partly filled form saves nothing', (tester) async {
+    await IOOverrides.runZoned(() async {
+      await open(tester);
+      await tester.enterText(find.byType(TextField).at(1), '');
+      await tester.pump();
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(writes.snapshots, isEmpty);
+      expect(sync.settlements, isEmpty);
+      // Toast plus the disabled share row.
+      expect(
+        find.text('Fill in the address, username and password first'),
+        findsNWidgets(2),
+      );
+      await finish(tester);
+    }, createFile: (path) => _ConfigFile(path, writes));
+  });
+
+  testWidgets('editing a field clears the connection test result', (
+    tester,
+  ) async {
+    sync.testResult = const Res.error('401 Unauthorized');
+    await open(tester);
+    await tester.tap(find.text('Test Connection'));
+    await tester.pumpAndSettle();
+    expect(find.text('Connection failed: 401 Unauthorized'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).at(0), 'https://x.test/');
+    await tester.pump();
+    expect(find.textContaining('Connection failed'), findsNothing);
+    await finish(tester);
   });
 
   testWidgets('finishing a save after dismissing the form is safe', (

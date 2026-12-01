@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sqlite3/sqlite3.dart';
 import 'package:venera/foundation/app.dart';
 import 'package:venera/foundation/appdata.dart';
 import 'package:venera/foundation/background_follow_queue.dart';
@@ -169,6 +171,82 @@ void main() {
     await done.future;
   }
 
+  test(
+    'reopening after two source failures waits for the next automatic check',
+    () async {
+      const folders = ['First failed folder', 'Second failed folder'];
+      for (final folder in folders) {
+        favorites.createFolder(folder);
+        favorites.prepareTableForFollowUpdates(folder);
+      }
+      add('missing-one', folder: folders.first);
+      add('missing-two', folder: folders.last);
+      add('missing-two', folder: folders.first);
+      // Reopen folder tables from before failed attempts were recorded.
+      favorites.close();
+      final databasePath = '${directory.path}/local_favorite.db';
+      final legacy = sqlite3.open(databasePath);
+      for (final folder in folders) {
+        legacy.execute('alter table "$folder" drop column last_failed_check_time');
+      }
+      legacy.dispose();
+      await favorites.init();
+      var missing = true;
+      final requests = <String>[];
+      ComicSourceManager().add(
+        _source((id) async {
+          requests.add(id);
+          return missing
+              ? const Res.error('Comic has been removed')
+              : Res(_details(id));
+        }),
+      );
+      final manager = FollowUpdateTaskManager.instance;
+      final task = manager.startCheck(folders, manual: false)!;
+      await manager.waitForIdle();
+      expect(task.total, 2);
+      expect(task.failed, 2);
+      expect(requests.where((id) => id == 'missing-one'), hasLength(3));
+      expect(requests.where((id) => id == 'missing-two'), hasLength(3));
+      for (final folder in folders) {
+        final item = read('missing-two', folder: folder);
+        expect(item.lastCheckDateTime, isNull);
+        expect(item.lastAttemptDateTime, isNotNull);
+        expect(item.name, 'Original missing-two');
+      }
+      missing = false;
+      favorites.close();
+      await favorites.init();
+      final automatic = manager.startCheck(
+        folders.reversed.toList(),
+        manual: false,
+      );
+      await manager.waitForIdle();
+      expect(automatic, isNull);
+      expect(requests, hasLength(6));
+      // Only one failure has aged past the next scheduled check.
+      final db = sqlite3.open(databasePath);
+      db.execute(
+        'update "${folders.first}" set last_failed_check_time = 1 where id = ?',
+        ['missing-one'],
+      );
+      db.dispose();
+      expect(manager.startCheck(folders, manual: false)?.total, 1);
+      await manager.waitForIdle();
+      expect(requests.last, 'missing-one');
+      final fresh = add('newly-followed', folder: folders.last);
+      expect(manager.startCheck(folders, manual: false)?.total, 1);
+      await manager.waitForIdle();
+      expect(requests.last, fresh.id);
+      expect(manager.startCheck(folders, manual: true)?.total, 3);
+      await manager.waitForIdle();
+      expect(
+        read('missing-two', folder: folders.last).name,
+        'Updated missing-two',
+      );
+    },
+  );
+
   test('background checks commit without a UI frame', () async {
     ComicSourceManager().add(_source((id) async => Res(_details(id))));
     final comic = add('headless');
@@ -208,11 +286,12 @@ void main() {
       expect(read(comic.id).name, 'Original ${comic.id}');
       expect(read(comic.id).lastCheckDateTime, isNull);
       expect(cancellationChecks, 3);
+      expect(read(comic.id).lastAttemptDateTime, isNull);
     },
   );
 
   test(
-    'cancelled requests block new checks until their real execution ends',
+    'user cancellation skips automatic retries while allowing a manual check',
     () async {
       final requested = Completer<void>();
       final response = Completer<Res<ComicDetails>>();
@@ -227,13 +306,16 @@ void main() {
       );
       final comic = add('draining');
       final manager = FollowUpdateTaskManager.instance;
-      final task = manager.startCheck([_folder], manual: true)!;
+      final task = manager.startCheck([_folder], manual: false)!;
       await requested.future.timeout(const Duration(seconds: 2));
       final finished = Completer<void>();
       manager.onTaskFinished = (done) {
         if (done.id == task.id) finished.complete();
       };
-      manager.cancel(task.id);
+      manager.cancel(task.id, userInitiated: true);
+      addTearDown(() {
+        appdata.implicitData.remove(FollowUpdateScope.lastUserCancellationKey);
+      });
       expect(task.isRunning, isFalse);
       expect(manager.isExecuting(task.id), isTrue);
       expect(manager.hasPendingWork, isTrue);
@@ -250,11 +332,38 @@ void main() {
       expect(manager.hasPendingWork, isFalse);
       expect(read(comic.id).name, 'Original ${comic.id}');
       expect(read(comic.id).lastCheckDateTime, isNull);
+      appdata.implicitData = jsonDecode(
+        File('${directory.path}/implicitData.json').readAsStringSync(),
+      );
+      expect(appdata.implicitData['follow_update_active_tasks'], isEmpty);
+      final automatic = manager.startCheck([_folder], manual: false);
+      await manager.waitForIdle().timeout(const Duration(seconds: 3));
+      expect(automatic, isNull);
       final restarted = manager.startCheck([_folder], manual: true);
       expect(restarted, isNotNull);
       await manager.waitForIdle().timeout(const Duration(seconds: 3));
       expect(restarted!.status, FollowUpdateTaskStatus.completed);
       expect(read(comic.id).lastCheckDateTime, isNotNull);
+    },
+  );
+
+  test(
+    'cancelling a manual check keeps the automatic schedule eligible',
+    () async {
+      const folder = 'Manual cancel';
+      favorites.createFolder(folder);
+      favorites.prepareTableForFollowUpdates(folder);
+      final response = Completer<Res<ComicDetails>>();
+      ComicSourceManager().add(_source((id) => response.future));
+      final comic = add('manual-cancel', folder: folder);
+      final manager = FollowUpdateTaskManager.instance;
+      final manual = manager.startCheck([folder], manual: true)!;
+      manager.cancel(manual.id, userInitiated: true);
+      response.complete(Res(_details(comic.id)));
+      await manager.waitForIdle().timeout(const Duration(seconds: 3));
+      expect(FollowUpdateScope.isAutomaticCheckDeferred(), isFalse);
+      expect(manager.startCheck([folder], manual: false), isNotNull);
+      await manager.waitForIdle().timeout(const Duration(seconds: 3));
     },
   );
 
@@ -344,6 +453,7 @@ void main() {
       await checking.timeout(const Duration(seconds: 3));
       expect(checkReturned, isTrue);
       expect(manager.hasPendingWork, isFalse);
+      expect(FollowUpdateScope.isAutomaticCheckDeferred(), isFalse);
       expect(read(comic.id).lastCheckDateTime, isNull);
       expect(keepAliveCalls, isEmpty);
       expect(FollowUpdateResult.latest!.checkedAt, lastResult.checkedAt);

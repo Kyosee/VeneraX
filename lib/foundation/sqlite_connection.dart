@@ -52,6 +52,43 @@ Database openRawDatabase(String path, {OpenMode mode = OpenMode.readWrite}) {
   return sqlite3.open(path, mode: mode);
 }
 
+enum SnapshotCheckFailure implements Exception { emptyFile, inconsistent }
+
+/// Checks table pages and indexes without modifying an incoming snapshot.
+void validateDatabaseSnapshot(String path) {
+  // SQLite treats a truncated zero-byte file as a new, valid empty database.
+  if (File(path).lengthSync() == 0) {
+    throw SnapshotCheckFailure.emptyFile;
+  }
+  final db = openRawDatabase(path, mode: OpenMode.readOnly);
+  try {
+    final result = db.select('PRAGMA integrity_check(1);');
+    if (result.length != 1 || result.single[0] != 'ok') {
+      throw SnapshotCheckFailure.inconsistent;
+    }
+  } finally {
+    db.dispose();
+  }
+}
+
+/// Copies committed pages, including WAL data, preserving rowids and indexes.
+/// The caller holds the gateway read lock and uses a fresh private target.
+Future<void> writeDatabaseSnapshot(String sourcePath, String targetPath) async {
+  final source = openRawDatabase(sourcePath, mode: OpenMode.readOnly);
+  try {
+    final target = openRawDatabase(targetPath, mode: OpenMode.readWriteCreate);
+    try {
+      await source.backup(target, nPage: -1).drain<void>();
+      target.execute('PRAGMA journal_mode = DELETE;');
+    } finally {
+      target.dispose();
+    }
+  } finally {
+    source.dispose();
+  }
+  validateDatabaseSnapshot(targetPath);
+}
+
 /// Single owner of database access ordering — and of connection lifetime —
 /// for this process.
 ///

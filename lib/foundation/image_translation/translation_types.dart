@@ -83,6 +83,7 @@ class TranslatedRegion {
     IntRect? eraseRect,
     List<IntRect>? eraseRects,
     required this.text,
+    this.sourceText,
     required this.backgroundColor,
     required this.textColor,
     this.lineHeight = 0,
@@ -100,6 +101,7 @@ class TranslatedRegion {
   /// the backward-compatible union for older cached results.
   final List<IntRect> eraseRects;
   final String text;
+  final String? sourceText;
   final int backgroundColor;
   final int textColor;
 
@@ -117,6 +119,7 @@ class TranslatedRegion {
     'r': rect.right,
     'b': rect.bottom,
     'text': text,
+    if (sourceText != null) 'source': sourceText,
     'bg': backgroundColor,
     'fg': textColor,
     if (!_sameRect(eraseRect, rect)) ...{
@@ -162,6 +165,7 @@ class TranslatedRegion {
       eraseRect: eraseRect,
       eraseRects: eraseRects.isEmpty ? null : eraseRects,
       text: json['text'],
+      sourceText: json['source'] as String?,
       backgroundColor: json['bg'],
       textColor: json['fg'],
       lineHeight: json['lh'] ?? 0,
@@ -188,9 +192,7 @@ class PipelineCanceled implements Exception {
 /// switching it re-renders from the already-stored text result without
 /// re-running OCR or the LLM, and switching back serves the earlier render.
 enum InpaintMode {
-  /// Legacy: cover each region with an opaque rounded patch in the sampled
-  /// background colour. Fast and universal, but a big bubble becomes a big
-  /// solid block and a textured/translucent bubble gets a pasted-on look.
+  /// Fill source strokes with a sampled background colour when possible.
   patch('p'),
 
   /// Pure-Dart erase: estimate the text strokes inside each region and fill

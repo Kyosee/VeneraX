@@ -161,6 +161,43 @@ class _ButtonState extends State<Button> {
 
   @override
   Widget build(BuildContext context) {
+    if (context.getInheritedWidgetOfExactType<_DialogActions>() != null &&
+        widget.onPressedAt == null &&
+        widget.type != ButtonType.normal) {
+      final loading = widget.isLoading;
+      final press = loading ? null : widget.onPressed;
+      final label = loading
+          ? const SizedBox.square(
+              dimension: 16,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : widget.child;
+      final colors = _FeedbackColors(context.isDarkMode);
+      final danger = widget.color == context.colorScheme.error;
+      final button = widget.type == ButtonType.filled
+          ? FilledButton(
+              onPressed: press,
+              style: FilledButton.styleFrom(
+                backgroundColor: danger ? colors.danger : widget.color,
+                foregroundColor: danger ? colors.onDanger : null,
+                padding: widget.padding,
+              ),
+              child: label,
+            )
+          : OutlinedButton(
+              onPressed: press,
+              style: OutlinedButton.styleFrom(
+                foregroundColor: widget.color,
+                padding: widget.padding,
+              ),
+              child: label,
+            );
+      return SizedBox(
+        width: widget.width,
+        height: widget.height,
+        child: button,
+      );
+    }
     var padding = widget.padding ?? const EdgeInsets.symmetric(horizontal: 16);
     var width = widget.width;
     if (width != null) {

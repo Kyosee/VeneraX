@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:venera/components/components.dart'
+    show ContentDialog, DialogTone;
 import 'package:venera/foundation/app.dart';
 import 'package:venera/foundation/appdata.dart';
 import 'package:venera/foundation/background_keepalive.dart';
@@ -78,11 +80,12 @@ class _OnboardingPageState extends State<OnboardingPage> {
     try {
       await widget.ensureServices();
       await action();
-    } catch (_) {
+    } catch (e) {
       if (mounted) {
         setState(
-          () => _error =
-              'Unable to finish this step. Please retry or skip it for now.',
+          () => _error = e is BackupDatabaseException
+              ? e.localizedMessage
+              : 'Unable to finish this step. Please retry or skip it for now.',
         );
       }
     } finally {
@@ -102,13 +105,16 @@ class _OnboardingPageState extends State<OnboardingPage> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => OnboardingTheme(
-        builder: (context) => AlertDialog(
-          title: Text('Restore this backup?'.tl),
+        builder: (context) => ContentDialog(
+          title: 'Restore this backup?'.tl,
+          compact: true,
+          tone: DialogTone.confirm,
+          icon: Icons.restore,
           content: Text(
             '${selection.name}\n\n${'Restores favorites, history, sources, and settings. Downloaded comic images are not included in an app data backup.'.tl}',
           ),
           actions: [
-            TextButton(
+            OutlinedButton(
               onPressed: () => Navigator.pop(context, false),
               child: Text('Cancel'.tl),
             ),
@@ -922,7 +928,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
         const SizedBox(height: 24),
         _note(
           context,
-          'Import app data or configure WebDAV later in Settings › Sync & backup.',
+          'Import app data or configure WebDAV later in Settings › Sync & data.',
         ),
         const SizedBox(height: 12),
         Text(

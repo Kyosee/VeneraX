@@ -241,7 +241,7 @@ class _SliverGridComics extends StatelessWidget {
         }
         return tile;
       }, childCount: comics.length),
-      gridDelegate: SliverGridDelegateWithComics(),
+      gridDelegate: SliverGridDelegateWithComics(context),
     );
   }
 }

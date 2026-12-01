@@ -8,7 +8,12 @@ cd "$GITHUB_WORKSPACE"
 app_version=$(sed -n 's/^version:[[:space:]]*//p' pubspec.yaml)
 [[ "$app_version" =~ ^([0-9]+\.[0-9]+\.[0-9]+-[0-9A-Za-z.-]+)\+[0-9]+$ ]] || fail "Expected a prerelease version in pubspec.yaml."
 version=${BASH_REMATCH[1]}
-tag="mobile-$version"
+scope=${PREVIEW_SCOPE:-mobile}
+if [[ "$scope" == "android-windows-preview" ]]; then
+  tag="v$version"
+else
+  tag="mobile-$version"
+fi
 notes="release-notes/$tag"
 [[ -s "$notes.en.md" && -s "$notes.zh-CN.md" ]] || fail "Missing release notes for $tag."
 
@@ -17,18 +22,30 @@ assets=("$root/android/VeneraX-$version.apk")
 for abi in arm64-v8a armeabi-v7a x86_64; do
   assets+=("$root/android/VeneraX-$version-$abi.apk")
 done
-assets+=("$root/harmonyos/VeneraX-$app_version-harmonyos-unsigned.hap")
+case "$scope" in
+  mobile)
+    assets+=("$root/harmonyos/VeneraX-$app_version-harmonyos-unsigned.hap")
+    ;;
+  mobile-windows)
+    assets+=("$root/harmonyos/VeneraX-$app_version-harmonyos-unsigned.hap")
+    assets+=("$root/windows/VeneraX-$version-windows-installer.exe" "$root/windows/VeneraX-$version-windows.zip")
+    ;;
+  android-windows-preview)
+    assets+=("$root/windows/VeneraX-$version-windows-installer.exe" "$root/windows/VeneraX-$version-windows.zip")
+    ;;
+  *) fail "Unknown preview scope: $scope" ;;
+esac
 for asset in "${assets[@]}"; do
   [[ -f "$asset" && -s "$asset" ]] || fail "Missing or empty package: ${asset##*/}"
 done
-count=$(find "$root/android" "$root/harmonyos" -type f \( -iname '*.apk' -o -iname '*.hap' \) -printf x | wc -c)
+count=$(find "$root" -type f \( -iname '*.apk' -o -iname '*.hap' -o -iname '*.exe' -o -iname '*.zip' \) -printf x | wc -c)
 (( count == ${#assets[@]} )) || fail "Unexpected additional packages in the downloaded artifacts."
 
 repo_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
 title=$(node .github/scripts/prerelease-title.mjs "$version" "${assets[@]}")
 body_file="$root/release-body.md"
 {
-  node .github/scripts/release-downloads.mjs "$repo_url" "$tag" "$app_version" mobile
+  node .github/scripts/release-downloads.mjs "$repo_url" "$tag" "$app_version" "$scope"
   printf '\n> **Language / 语言**: [English](%s/blob/%s/%s.en.md) · [简体中文](%s/blob/%s/%s.zh-CN.md)\n\n' \
     "$repo_url" "$tag" "$notes" "$repo_url" "$tag" "$notes"
   cat "$notes.en.md"

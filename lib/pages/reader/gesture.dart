@@ -17,6 +17,10 @@ class _ReaderGestureDetectorState
 
   static const _kLongPressMinTime = Duration(milliseconds: 250);
 
+  Timer? _longPressTimer;
+
+  bool _imageActionsOpen = false;
+
   static const _kDoubleTapMaxDistanceSquared = 20.0 * 20.0;
 
   static const _kTapToTurnPagePercent = 0.3;
@@ -55,11 +59,13 @@ class _ReaderGestureDetectorState
 
   @override
   void dispose() {
+    _longPressTimer?.cancel();
     _tapGestureRecognizer.dispose();
     _dragListeners.clear();
     _previousEvent = null;
     _lastTapPointer = null;
     _lastTapMoveDistance = null;
+    _lastTapImageTarget = null;
     super.dispose();
   }
 
@@ -73,45 +79,72 @@ class _ReaderGestureDetectorState
           return;
         }
         _increaseFingers();
+        _longPressTimer?.cancel();
         if (ignoreNextTag) {
           ignoreNextTag = false;
           return;
         }
+        _tapGestureRecognizer.addPointer(event);
+        if (fingers != 1 || event.buttons != kPrimaryButton) {
+          _lastTapPointer = null;
+          _lastTapMoveDistance = null;
+          _lastTapImageTarget = null;
+          _previousEvent = null;
+          _dragInProgress = false;
+          return;
+        }
+        _suppressNextTapUp = false;
         _lastTapPointer = event.pointer;
         _lastTapMoveDistance = Offset.zero;
-        _tapGestureRecognizer.addPointer(event);
+        final target = reader._imageViewController?.getImageTargetByOffset(
+          event.position,
+        );
+        _lastTapImageTarget = target;
         if (_dragInProgress) {
           for (var dragListener in _dragListeners) {
-            dragListener.onStart?.call(event.position);
+            dragListener.onStart?.call(event.position, target);
           }
           _dragInProgress = false;
         }
-        Future.delayed(_kLongPressMinTime, () {
-          if (!mounted || _lastTapPointer != event.pointer || fingers != 1) {
-            return;
-          }
-          // 拖动可能已在 onPointerMove 里提前判定, 此处不再重复启动, 否则会二次 onStart。
-          if (_dragInProgress) {
-            return;
-          }
-          final moveDistance = _lastTapMoveDistance;
-          if (moveDistance != null) {
-            if (moveDistance.distanceSquared < 20.0 * 20.0) {
-              onLongPressedDown(event.position);
-              _longPressInProgress = true;
-            } else {
-              _dragInProgress = true;
-              for (var dragListener in _dragListeners) {
-                dragListener.onStart?.call(event.position);
-                dragListener.onMove?.call(moveDistance);
+        final action = reader.effectiveSetting('longPressAction');
+        if (action == 'none' ||
+            (action == 'menu' && event.kind == PointerDeviceKind.mouse)) {
+          return;
+        }
+        _longPressTimer = Timer(
+          action == 'menu' ? kLongPressTimeout : _kLongPressMinTime,
+          () {
+            if (!mounted || _lastTapPointer != event.pointer || fingers != 1) {
+              return;
+            }
+            // 拖动可能已在 onPointerMove 里提前判定, 此处不再重复启动, 否则会二次 onStart。
+            if (_dragInProgress) {
+              return;
+            }
+            final moveDistance = _lastTapMoveDistance;
+            if (moveDistance != null) {
+              if (moveDistance.distanceSquared < 20.0 * 20.0) {
+                _longPressInProgress = true;
+                _previousEvent = null;
+                onLongPressedDown(event.position, target: target);
+              } else {
+                _dragInProgress = true;
+                for (var dragListener in _dragListeners) {
+                  dragListener.onStart?.call(event.position, target);
+                  dragListener.onMove?.call(moveDistance);
+                }
               }
             }
-          }
-        });
+          },
+        );
       },
       onPointerMove: (event) {
         if (event.pointer == _lastTapPointer && _lastTapMoveDistance != null) {
           _lastTapMoveDistance = event.delta + _lastTapMoveDistance!;
+          if (_lastTapMoveDistance!.distanceSquared >
+              _kDragStartThresholdSquared) {
+            _longPressTimer?.cancel();
+          }
           // 移动越过阈值即立即判定为拖动, 无需等长按计时器 250ms, 使快速滑动
           // 手势 (如滑动收藏) 也能被识别, 不再要求缓慢长划 (#96)。
           if (!_dragInProgress &&
@@ -124,6 +157,7 @@ class _ReaderGestureDetectorState
               // Edge exclusion must use the pointer-down position.
               dragListener.onStart?.call(
                 event.position - _lastTapMoveDistance!,
+                _lastTapImageTarget,
               );
               dragListener.onMove?.call(_lastTapMoveDistance!);
             }
@@ -138,10 +172,12 @@ class _ReaderGestureDetectorState
         }
       },
       onPointerUp: (event) {
+        _longPressTimer?.cancel();
         _decreaseFingers();
         _finishActivePointer(event.position);
       },
       onPointerCancel: (event) {
+        _longPressTimer?.cancel();
         _decreaseFingers();
         _finishActivePointer(event.position, canceled: true);
       },
@@ -174,12 +210,13 @@ class _ReaderGestureDetectorState
     }
     if (_dragInProgress) {
       for (var dragListener in _dragListeners) {
-        dragListener.onEnd?.call();
+        if (!canceled) dragListener.onEnd?.call();
       }
       _dragInProgress = false;
     }
     _lastTapPointer = null;
     _lastTapMoveDistance = null;
+    _lastTapImageTarget = null;
     if (canceled) {
       _previousEvent = null;
       _suppressNextTapUp = false;
@@ -210,6 +247,8 @@ class _ReaderGestureDetectorState
   int? _lastTapPointer;
 
   Offset? _lastTapMoveDistance;
+
+  _ReaderImageTarget? _lastTapImageTarget;
 
   bool _longPressInProgress = false;
 
@@ -414,59 +453,131 @@ class _ReaderGestureDetectorState
   }
 
   void onSecondaryTapUp(Offset location) {
-    showMenuX(context, location, [
-      MenuEntry(
-        icon: Icons.settings,
-        text: "Settings".tl,
-        onClick: () {
-          context.readerScaffold.openSetting();
-        },
-      ),
-      MenuEntry(
-        icon: Icons.menu,
-        text: "Chapters".tl,
-        onClick: () {
-          context.readerScaffold.openChapterDrawer();
-        },
-      ),
-      MenuEntry(
-        icon: Icons.fullscreen,
-        text: AppShortcuts.hint(
-          "Fullscreen".tl,
-          ShortcutAction.toggleFullscreen,
-        ),
-        onClick: () {
-          context.reader.fullscreen();
-        },
-      ),
-      MenuEntry(
-        icon: Icons.exit_to_app,
-        text: "Exit".tl,
-        onClick: () {
-          context.pop();
-        },
-      ),
-      if (App.isDesktop && !reader.isLoading)
-        MenuEntry(
-          icon: Icons.copy,
-          text: "Copy Image".tl,
-          onClick: () => copyImage(location),
-        ),
-      if (!reader.isLoading)
-        MenuEntry(
-          icon: Icons.download_outlined,
-          text: "Save Image".tl,
-          onClick: () => saveImage(location),
-        ),
-    ]);
+    _showImageActions(
+      location,
+      reader._imageViewController?.getImageTargetByOffset(location),
+      includeReaderActions: true,
+    );
+  }
+
+  Future<void> _showImageActions(
+    Offset location,
+    _ReaderImageTarget? target, {
+    bool includeReaderActions = false,
+  }) async {
+    if (_imageActionsOpen || !mounted) return;
+    if (target == null && !includeReaderActions) return;
+    final scaffold = context.readerScaffold;
+    final liked =
+        target != null &&
+        ImageFavoriteManager().has(
+          reader.cid,
+          reader.type.sourceKey,
+          target.provider.eid,
+          target.provider.page,
+          target.chapter,
+        );
+    _imageActionsOpen = true;
+    try {
+      await showMenuX(
+        context,
+        location,
+        [
+          if (target != null) ...[
+            if (!target.provider.imageKey.startsWith('file://'))
+              MenuEntry(
+                icon: liked ? Icons.favorite : Icons.favorite_border,
+                text: liked ? 'Uncollect image'.tl : 'Collect the image'.tl,
+                onClick: () {
+                  if (mounted) scaffold.addImageFavorite(target: target);
+                },
+              ),
+            MenuEntry(
+              icon: Icons.save_alt,
+              text: 'Save Image'.tl,
+              onClick: () => saveImage(target),
+            ),
+            if (App.isDesktop)
+              MenuEntry(
+                icon: Icons.copy,
+                text: 'Copy Image'.tl,
+                onClick: () => copyImage(target),
+              ),
+            MenuEntry(
+              icon: Icons.bookmark_add_outlined,
+              text: 'Favorite comic'.tl,
+              onClick: () {
+                if (mounted) addFavorite([reader.widget.history]);
+              },
+            ),
+            if (scaffold.canDownloadFromReader(target: target))
+              MenuEntry(
+                icon: Icons.download_outlined,
+                text: 'Download chapter'.tl,
+                onClick: () {
+                  if (mounted) {
+                    scaffold.downloadFromReader(chapterId: target.provider.eid);
+                  }
+                },
+              ),
+          ],
+          if (includeReaderActions) ...[
+            MenuEntry(
+              icon: Icons.settings,
+              text: "Settings".tl,
+              onClick: () {
+                context.readerScaffold.openSetting();
+              },
+            ),
+            MenuEntry(
+              icon: Icons.menu,
+              text: "Chapters".tl,
+              onClick: () {
+                context.readerScaffold.openChapterDrawer();
+              },
+            ),
+            MenuEntry(
+              icon: Icons.fullscreen,
+              text: AppShortcuts.hint(
+                "Fullscreen".tl,
+                ShortcutAction.toggleFullscreen,
+              ),
+              onClick: () {
+                context.reader.fullscreen();
+              },
+            ),
+            MenuEntry(
+              icon: Icons.exit_to_app,
+              text: "Exit".tl,
+              onClick: () {
+                context.pop();
+              },
+            ),
+          ],
+        ],
+        title: 'Image actions'.tl,
+        subtitle: target == null
+            ? null
+            : 'Chapter @chapter · Page @page'.tlParams({
+                'chapter': target.chapter,
+                'page': target.provider.page,
+              }),
+      );
+    } finally {
+      _imageActionsOpen = false;
+    }
   }
 
   void onLongPressedUp(Offset location) {
     context.reader._imageViewController?.handleLongPressUp(location);
   }
 
-  void onLongPressedDown(Offset location) {
-    context.reader._imageViewController?.handleLongPressDown(location);
+  void onLongPressedDown(Offset location, {_ReaderImageTarget? target}) {
+    if (reader.effectiveSetting('longPressAction') == 'menu') {
+      _showImageActions(location, target);
+    } else if (reader.effectiveSetting('longPressAction') == 'zoom') {
+      context.reader._imageViewController?.handleLongPressDown(location);
+    }
   }
 
   void addDragListener(_DragListener listener) {
@@ -480,30 +591,32 @@ class _ReaderGestureDetectorState
   @override
   Object? get key => "reader_gesture";
 
-  void copyImage(Offset location) async {
-    var controller = reader._imageViewController;
-    var image = await controller!.getImageByOffset(location);
-    if (image != null) {
-      writeImageToClipboard(image);
-    } else {
-      context.showMessage(message: "No Image");
+  void copyImage(_ReaderImageTarget target) async {
+    try {
+      final image = await target.provider.loadOriginal();
+      if (!mounted) return;
+      await writeImageToClipboard(image);
+    } catch (e, stackTrace) {
+      Log.error('Reader image', e, stackTrace);
+      if (mounted) context.showMessage(message: 'No Image'.tl);
     }
   }
 
-  void saveImage(Offset location) async {
-    var controller = reader._imageViewController;
-    var image = await controller!.getImageByOffset(location);
-    if (image != null) {
-      var filetype = detectFileType(image);
-      saveFile(filename: "image${filetype.ext}", data: image);
-    } else {
-      context.showMessage(message: "No Image");
+  void saveImage(_ReaderImageTarget target) async {
+    try {
+      final image = await target.provider.loadOriginal();
+      if (!mounted) return;
+      final filetype = detectFileType(image);
+      await saveFile(filename: 'image${filetype.ext}', data: image);
+    } catch (e, stackTrace) {
+      Log.error('Reader image', e, stackTrace);
+      if (mounted) context.showMessage(message: 'No Image'.tl);
     }
   }
 }
 
 class _DragListener {
-  void Function(Offset point)? onStart;
+  void Function(Offset point, _ReaderImageTarget? target)? onStart;
   void Function(Offset offset)? onMove;
   void Function()? onEnd;
 

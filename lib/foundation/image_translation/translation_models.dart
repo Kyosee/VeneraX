@@ -1,11 +1,13 @@
 import 'dart:async';
 
+import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:venera/foundation/app.dart';
 import 'package:venera/foundation/appdata.dart';
 import 'package:venera/foundation/background_keepalive.dart';
 import 'package:venera/foundation/image_translation/model_file_download.dart';
+import 'package:venera/foundation/image_translation/translation_config.dart';
 import 'package:venera/foundation/image_translation/translation_sources.dart';
 import 'package:venera/foundation/image_translation/translation_worker.dart';
 import 'package:venera/foundation/log.dart';
@@ -13,11 +15,14 @@ import 'package:venera/network/app_dio_io.dart';
 import 'package:venera/utils/io.dart';
 import 'package:venera/utils/translations.dart';
 
+Future<String> _modelDigest(String path) async =>
+    (await sha256.bind(File(path).openRead()).first).toString();
+
 /// A single downloadable file of a model component. [urls] is a fallback
 /// chain: mirrors are tried in order, so a blocked host does not make the
 /// component impossible to install.
 class ModelFile {
-  const ModelFile(this.name, this.urls);
+  const ModelFile(this.name, this.urls, {this.size, this.sha256Digest});
 
   /// File name inside the component directory.
   final String name;
@@ -25,6 +30,14 @@ class ModelFile {
   /// Candidate URLs. `{hf}` is replaced with the configured HuggingFace
   /// endpoint (official or mirror) at download time.
   final List<String> urls;
+
+  final int? size;
+  final String? sha256Digest;
+
+  bool isComplete(FileStat stat) =>
+      stat.type == FileSystemEntityType.file &&
+      stat.size > 0 &&
+      (size == null || stat.size == size);
 }
 
 /// A downloadable model component (detector / OCR / translator).
@@ -42,18 +55,28 @@ class ModelComponent {
   /// Rough total download size, for display before downloading.
   final int approxSizeBytes;
 
-  /// User-supplied models count as installed only after a check run wrote
-  /// [markerName], so a file that downloaded but cannot be used never does.
+  /// Mark the component installed after its validation succeeds.
   final bool marker;
+
+  String get displayName => switch (id) {
+    'text_detector_v5' => "Text detector".tl,
+    'ocr_ja' => "Japanese OCR (manga)".tl,
+    'ocr_zh_v5' => "Chinese OCR (Simplified + Traditional)".tl,
+    'ocr_en' => "English OCR".tl,
+    'ocr_ko' => "Korean OCR".tl,
+    'rt_detr' => "RT-DETR INT8 · Dialogue detection".tl,
+    'comic_text_detector' => "CTD · Text strokes".tl,
+    _ => id,
+  };
 
   static const markerName = 'verified';
 
   String get directory => FilePath.join(App.dataPath, 'translation_models', id);
 
   bool get isInstalled {
+    if (files.isEmpty) return Directory(directory).existsSync();
     for (var file in files) {
-      var f = File(FilePath.join(directory, file.name));
-      if (!f.existsSync() || f.lengthSync() == 0) {
+      if (!file.isComplete(File(filePath(file.name)).statSync())) {
         return false;
       }
     }
@@ -65,23 +88,27 @@ class ModelComponent {
 
 /// Registry of every component the local translation pipeline can use.
 ///
-/// All models are public, permissively licensed releases fetched directly
-/// from their official repositories; nothing is bundled into the app so the
-/// install stays lightweight until the user opts in.
+/// The app downloads model files when the reader chooses to install them.
 abstract class TranslationModels {
-  /// Text region detector (PP-OCRv4 mobile, DBNet). Language independent.
+  /// Official PaddleOCR text detector, shared by all languages.
   static const detector = ModelComponent(
-    id: 'text_detector',
-    approxSizeBytes: 4900000,
+    id: 'text_detector_v5',
+    approxSizeBytes: 4826518,
+    marker: true,
     files: [
-      ModelFile('det.onnx', [
-        '{hf}/SWHL/RapidOCR/resolve/main/PP-OCRv4/ch_PP-OCRv4_det_infer.onnx',
-      ]),
+      ModelFile(
+        'det.onnx',
+        [
+          '{hf}/PaddlePaddle/PP-OCRv5_mobile_det_onnx/resolve/df0bd9dee2bc627e80a2a1798ccab35a332e22d6/inference.onnx',
+        ],
+        size: 4826518,
+        sha256Digest:
+            'a431985659dc921974177a95adcfbb90fd9e51989a5e04d70d0b75f597b6e61d',
+      ),
     ],
   );
 
-  /// Japanese OCR (manga-ocr, vision encoder-decoder). The only reliable
-  /// option for vertical manga text; large but worth it.
+  /// Manga OCR encoder, decoder and vocabulary for horizontal and vertical Japanese.
   static const ocrJa = ModelComponent(
     id: 'ocr_ja',
     approxSizeBytes: 461000000,
@@ -94,21 +121,6 @@ abstract class TranslationModels {
       ]),
       ModelFile('vocab.txt', [
         '{hf}/mayocream/manga-ocr-onnx/resolve/main/vocab.txt',
-      ]),
-    ],
-  );
-
-  /// Chinese + Latin OCR (PP-OCRv4 mobile rec).
-  static const ocrZh = ModelComponent(
-    id: 'ocr_zh',
-    approxSizeBytes: 11000000,
-    files: [
-      ModelFile('rec.onnx', [
-        '{hf}/SWHL/RapidOCR/resolve/main/PP-OCRv4/ch_PP-OCRv4_rec_infer.onnx',
-      ]),
-      ModelFile('dict.txt', [
-        'https://cdn.jsdelivr.net/gh/PaddlePaddle/PaddleOCR@v2.7.0/ppocr/utils/ppocr_keys_v1.txt',
-        'https://raw.githubusercontent.com/PaddlePaddle/PaddleOCR/v2.7.0/ppocr/utils/ppocr_keys_v1.txt',
       ]),
     ],
   );
@@ -155,13 +167,40 @@ abstract class TranslationModels {
         '{hf}/webnn/PP-OCRv5-ONNX/resolve/main/ch_PP-OCRv5_rec.onnx',
       ]),
       ModelFile('dict.txt', [
+        'https://raw.githubusercontent.com/PaddlePaddle/PaddleOCR/a8474288ad53c0f439c272b786c5fa6240f0cf27/ppocr/utils/dict/ppocrv5_dict.txt',
         'https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/master/paddle/PP-OCRv5/rec/ch_PP-OCRv5_rec_mobile/ppocrv5_dict.txt',
         '{hf}/webnn/PP-OCRv5-ONNX/resolve/main/ch_PP-OCRv5_dict.txt',
       ]),
     ],
   );
 
-  static const all = [detector, ocrJa, ocrZhV5, ocrZh, ocrEn, ocrKo];
+  static const rtDetrRevision = '16e8a622f91fabc6b5b65c96d32d1183f8843546';
+  static const rtDetrRepository = 'ogkalu/comic-text-and-bubble-detector';
+  static const rtDetr = ModelComponent(
+    id: 'rt_detr',
+    approxSizeBytes: 11120765,
+    marker: true,
+    files: [
+      ModelFile(
+        'detector-v4-s_int8.onnx',
+        [
+          '{hf}/$rtDetrRepository/resolve/$rtDetrRevision/detector-v4-s_int8.onnx',
+        ],
+        size: 11120765,
+        sha256Digest:
+            '5fe9e4f576e49d4e7e8b0e029d6d3cdc252abd4694113e1cae120e62c931ea79',
+      ),
+    ],
+  );
+  // Development builds stored CTD here. Keep partial downloads removable too.
+  static const legacyTextStrokes = ModelComponent(
+    id: 'comic_text_detector',
+    approxSizeBytes: 0,
+    files: [],
+  );
+  static const recognizers = [ocrJa, ocrZhV5, ocrEn, ocrKo];
+  static const enhancements = [rtDetr];
+  static const all = [detector, ...recognizers, ...enhancements];
 
   static ModelComponent? find(String id) {
     for (var c in all) {
@@ -174,9 +213,20 @@ abstract class TranslationModels {
   /// (manga-ocr) is handled separately by the worker.
   static const _builtInRec = <String, (ModelComponent, String, int)>{
     'zh5': (ocrZhV5, 'zh', 48),
-    'zh': (ocrZh, 'zh', 48),
     'en': (ocrEn, 'en', 48),
     'ko': (ocrKo, 'ko', 32),
+  };
+
+  static Set<String> get automaticRecognizerIds => {
+    if (ocrJa.isInstalled) ocrJa.id,
+    for (final engine in resolveOcrEngines(
+      'auto',
+      installed: {
+        for (final entry in _builtInRec.entries)
+          if (entry.value.$1.isInstalled) entry.key,
+      },
+    ))
+      _builtInRec[engine]!.$1.id,
   };
 
   /// The detector in use: the user's own once it passed its check, otherwise
@@ -207,8 +257,12 @@ abstract class TranslationModels {
       add(custom.engine, custom.component, custom.code, custom.inputHeight);
     }
     var hasJa = ocrJa.isInstalled;
+    final useBubbles = TranslationConfig.bubbleEnhancementEnabled;
     return WorkerModelPaths(
       detector: activeDetector.filePath('det.onnx'),
+      rtDetrModel: useBubbles && rtDetr.isInstalled
+          ? rtDetr.filePath(rtDetr.files.single.name)
+          : null,
       jaEncoder: hasJa ? ocrJa.filePath('encoder.onnx') : null,
       jaDecoder: hasJa ? ocrJa.filePath('decoder.onnx') : null,
       jaVocab: hasJa ? ocrJa.filePath('vocab.txt') : null,
@@ -232,8 +286,7 @@ abstract class TranslationModels {
       activeDetector,
       if (custom != null) custom.component,
       if (sourceLang == 'ja') ocrJa,
-      if (sourceLang == 'zh-TW') ocrZhV5,
-      if (sourceLang == 'zh') ocrZh.isInstalled ? ocrZh : ocrZhV5,
+      if (sourceLang == 'zh' || sourceLang == 'zh-TW') ocrZhV5,
       if (sourceLang == 'en') ocrEn,
       if (sourceLang == 'ko') ocrKo,
     ];
@@ -254,9 +307,7 @@ abstract class TranslationModels {
       'auto' =>
         ocrJa.isInstalled || _builtInRec.values.any((e) => e.$1.isInstalled),
       'ja' => ocrJa.isInstalled,
-      // v4 misreads Traditional text, so an explicit choice needs v5.
-      'zh-TW' => ocrZhV5.isInstalled,
-      'zh' => ocrZhV5.isInstalled || ocrZh.isInstalled,
+      'zh' || 'zh-TW' => ocrZhV5.isInstalled,
       'en' => ocrEn.isInstalled,
       'ko' => ocrKo.isInstalled,
       _ => TranslationSources.find(sourceLang)?.component.isInstalled ?? false,
@@ -269,27 +320,21 @@ abstract class TranslationModels {
 }
 
 /// Ordered recognition engines for [sourceLang], limited to [installed].
-/// v5 reads both Chinese scripts at least as well as v4, so it replaces v4
-/// whenever present. 'auto' lists line engines only; the worker places 'ja'
-/// by text direction.
+/// Chinese defaults to v5. The worker places 'ja' by text direction in auto mode.
 List<String> resolveOcrEngines(
   String sourceLang, {
   required Set<String> installed,
   String? customEngine,
 }) {
   var order = switch (sourceLang) {
-    'auto' => const ['zh5', 'zh', 'en', 'ko'],
+    'auto' => const ['zh5', 'en', 'ko'],
     'ja' => const ['ja'],
-    // A comic auto-locked to Traditional still reads with v4 if that is all
-    // that is installed.
-    'zh' || 'zh-TW' => const ['zh5', 'zh'],
+    'zh' || 'zh-TW' => const ['zh5'],
     'en' => const ['en'],
     'ko' => const ['ko'],
     _ => [if (customEngine != null) customEngine],
   };
-  var result = order.where(installed.contains).toList();
-  if (result.contains('zh5')) result.remove('zh');
-  return result;
+  return order.where(installed.contains).toList();
 }
 
 /// User-facing reason a downloaded model was rejected.
@@ -326,10 +371,14 @@ class TranslationModelStore with ChangeNotifier {
   final _cancelTokens = <String, CancelToken>{};
   final _downloads = <String, Completer<void>>{};
   final _deleting = <String>{};
+  int _diskRevision = 0;
+  int get diskRevision => _diskRevision;
 
   ModelDownloadState stateOf(ModelComponent component) {
     return _states.putIfAbsent(component.id, () => ModelDownloadState());
   }
+
+  bool isDownloading(String id) => _states[id]?.downloading ?? false;
 
   static String get hfEndpoint {
     var value = appdata.settings['imageTranslationHfEndpoint'];
@@ -393,6 +442,7 @@ class TranslationModelStore with ChangeNotifier {
     ModelComponent component, {
     Future<void> Function()? verify,
   }) async {
+    if (component.files.isEmpty) return;
     var state = stateOf(component);
     if (state.downloading ||
         _deleting.contains(component.id) ||
@@ -415,22 +465,29 @@ class TranslationModelStore with ChangeNotifier {
     var dio = _createDio();
     try {
       Directory(component.directory).createSync(recursive: true);
+      if (component.marker) {
+        await File(
+          component.filePath(ModelComponent.markerName),
+        ).deleteIfExists();
+      }
       // Progress is reported across the whole component, weighted by each
       // file's share of the approximate total.
       var finishedBytes = 0;
       for (var file in component.files) {
         var target = File(component.filePath(file.name));
-        if (target.existsSync() && target.lengthSync() > 0) {
-          finishedBytes += target.lengthSync();
+        final stat = target.statSync();
+        if (file.isComplete(stat)) {
+          finishedBytes += stat.size;
           continue;
         }
+        if (stat.type == FileSystemEntityType.file) await target.delete();
         Object? lastError;
         var ok = false;
         for (var url in file.urls) {
           url = url.replaceFirst('{hf}', hfEndpoint);
           try {
             await BackgroundKeepAlive.instance.runTransfer(
-              '${"Translation model".tl}: ${component.id}',
+              '${"Translation model".tl}: ${component.displayName}',
               (onProgress) => downloadModelFile(
                 dio: dio,
                 url: url,
@@ -449,6 +506,10 @@ class TranslationModelStore with ChangeNotifier {
                 },
               ),
             );
+            if (!file.isComplete(target.statSync())) {
+              await target.delete();
+              throw FormatException('Incomplete model download'.tl);
+            }
             ok = true;
             break;
           } catch (e) {
@@ -467,9 +528,21 @@ class TranslationModelStore with ChangeNotifier {
         }
         finishedBytes += target.lengthSync();
       }
-      if (verify != null) {
+      if (component.marker || verify != null) {
         try {
-          await verify();
+          for (final file in component.files) {
+            final expected = file.sha256Digest;
+            if (expected == null) continue;
+            // Validate the downloaded bytes once, off the reader's UI isolate.
+            final path = component.filePath(file.name);
+            final actual = await compute(_modelDigest, path);
+            if (actual != expected) {
+              throw FormatException(
+                'Model file differs from the official release'.tl,
+              );
+            }
+          }
+          await verify?.call();
         } catch (_) {
           // Gone so a retry downloads fresh files instead of re-checking bad
           // ones.
@@ -479,6 +552,7 @@ class TranslationModelStore with ChangeNotifier {
           rethrow;
         }
       }
+      if (cancelToken.isCancelled) return;
       if (component.marker) {
         File(
           component.filePath(ModelComponent.markerName),
@@ -502,6 +576,7 @@ class TranslationModelStore with ChangeNotifier {
       state.downloading = false;
       _downloads.remove(component.id);
       completed.complete();
+      _diskRevision++;
       _refreshKeepAlive();
       TranslationModels.invalidateReadyCache();
       notifyListeners();
@@ -538,7 +613,12 @@ class TranslationModelStore with ChangeNotifier {
       if (dir.existsSync()) {
         await dir.deleteIgnoreError(recursive: true);
       }
+      if (TranslationSources.detector?.component.id == component.id &&
+          !dir.existsSync()) {
+        TranslationSources.setDetector(null);
+      }
       _states.remove(component.id);
+      _diskRevision++;
       TranslationModels.invalidateReadyCache();
       notifyListeners();
     } finally {
@@ -546,16 +626,28 @@ class TranslationModelStore with ChangeNotifier {
     }
   }
 
-  /// Total disk usage of installed model files.
-  int get installedSizeBytes {
+  /// Includes files from retired catalogs without opening model contents.
+  Map<String, int> get localModelSizes {
     var root = Directory(FilePath.join(App.dataPath, 'translation_models'));
-    if (!root.existsSync()) return 0;
-    var total = 0;
-    for (var entity in root.listSync(recursive: true)) {
-      if (entity is File) {
-        total += entity.lengthSync();
+    final sizes = <String, int>{};
+    if (!root.existsSync()) return sizes;
+    for (final directory
+        in root.listSync(followLinks: false).whereType<Directory>()) {
+      var bytes = 0;
+      try {
+        for (final file
+            in directory
+                .listSync(recursive: true, followLinks: false)
+                .whereType<File>()) {
+          final stat = file.statSync();
+          if (stat.type == FileSystemEntityType.file) bytes += stat.size;
+        }
+      } on FileSystemException {
+        // A cancelled download or deletion may remove this directory mid-scan.
+        continue;
       }
+      if (bytes > 0) sizes[directory.name] = bytes;
     }
-    return total;
+    return sizes;
   }
 }

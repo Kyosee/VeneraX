@@ -42,6 +42,8 @@ Open Settings: wide windows show categories on the left and their contents on th
 | Privacy & device | App lock, background behavior, and window, tray and keyboard shortcut options on supported platforms |
 | About & help | App updates and the guide; logs and debugging tools are under "Diagnostics" |
 
+While reading on desktop, press `F8` to turn AI translation on or off for the current comic and compare it with the original. Change or clear the binding in "Privacy & device → Keyboard shortcuts → Toggle AI translation". If you previously assigned `F8` to another action, that binding is preserved; choose another key for translation. When setup is incomplete, enabling translation follows your existing translation-guide preference.
+
 Search by name or keyword at the top of Settings, then select a result to open its category or subpage and locate the option. On desktop, `Ctrl+K` (`Cmd+K` on macOS) focuses search. When an option depends on another switch or reading mode, search explains the dependency and locates the prerequisite without changing your settings. Options unsupported on your platform are hidden.
 
 While reading, open the reader menu → Settings to adjust reading options in the sidebar. Opening an entry under "More settings" or "AI Translation" changes the page inside the sidebar. Back returns one level, or closes the sidebar from its first page. Sidebar search only includes reading and translation settings.
@@ -58,21 +60,24 @@ Detection and recognition run on the device; the recognized text is sent to an A
 <!--anchor:translation-setup-->
 ### Setup
 
-1. Settings → AI Translation. Language and performance mode are under "Translation preferences", providers and testing under "Translation services", and models and custom languages under "Models & languages".
-2. "LLM providers" → add one. Pick "Google Translate" to use its free endpoint: no account, no key, nothing to fill in — just save and it works. The trade-off is that each line is translated on its own, so wording and character names may vary between pages, and quality is below an AI model. It is not an official API, so it can be rate-limited or stop working at any time — use an AI model if you need reliability.
+In **Settings → AI Translation**, choose **Tutorial** to compare the original and translated sample, then set up your translation service and recognition models. If setup is incomplete when you enable translation for a comic, the tutorial opens at the first missing step. Choose **Skip** to turn off automatic prompts on this device. Under **Help & cleanup**, you can reopen **How AI translation works** or turn **Show translation guide automatically** back on.
+
+1. Open **Settings → AI Translation**. Choose the language and performance mode under **Translation preferences**. Configure and test your provider under **Translation services**.
+2. "LLM providers" → add one. Select "Google Translate" and save. Each line is translated on its own, so wording and character names may vary between pages, and quality is below an AI model. It is not an official API, so it can be rate-limited or stop working at any time — use an AI model if you need reliability.
 3. For better results pick "AI model": enter the API URL and API key (some local services can leave it blank), then tap "Get models" to choose a model. Any OpenAI-compatible service works. If model fetching fails, enter the model name manually. You can add several providers and switch at any time.
 4. "Test translation" → a returned translation confirms the configuration works.
-5. "Translation models" → download. The text detector (~5 MB) is required; add one recognition model for the comic's language:
+5. Open **Model management → Model library**. Under **Text detection**, download the shared default detector, PP-OCRv5 mobile (~4.8 MB). Under **Text recognition**, download the recognizer and dictionary for the comic’s original language. **Optional enhancements** offers speech bubble detection if needed.
 
 | Language | Size |
 | --- | --- |
 | Japanese (incl. vertical text) | ~460 MB |
 | Chinese (Simplified + Traditional) | ~17 MB |
-| Chinese / Latin (Simplified only) | ~11 MB |
 | English | ~9 MB |
 | Korean | ~8 MB |
 
-With "Source language" set to "Auto detect", the detector plus any one recognition model is sufficient; the app determines each comic's language itself.
+With **Source language** set to **Auto detect**, the app chooses from your installed built-in recognizers. You can install several if you read comics in multiple languages.
+
+After downloading, open **My models** to choose a detector from the dropdown and see your installed recognizers under **Text recognition**. **Dialogue only** can use built-in rules or the optional 11.1 MB RT-DETR download to help distinguish text inside and outside bubbles. Switch it on or off under **My models → Optional enhancements**. Switching it off keeps the file. **All text** skips this enhancement. Default text removal and translated text layout run on your device with no additional model. **Model management** includes the offline [Model sources and licenses](model-notices.en.md).
 
 <!--anchor:translation-target-->
 ### Target languages
@@ -97,34 +102,34 @@ Built-in source languages and the recognition model each uses:
 
 | Source language | Recognition model |
 | --- | --- |
-| Japanese | Japanese model (~460 MB), horizontal and vertical text |
-| Simplified Chinese | Chinese (Simplified + Traditional) model; the Chinese / Latin model if that is not downloaded |
-| Traditional Chinese | Chinese (Simplified + Traditional) model (~17 MB), required |
-| English | English model |
-| Korean | Korean model |
+| Japanese | Manga OCR (~460 MB) includes an encoder, decoder and vocabulary for horizontal and vertical text |
+| Simplified Chinese | PP-OCRv5 mobile with its matching Simplified and Traditional Chinese dictionary |
+| Traditional Chinese | Requires PP-OCRv5 mobile with its Simplified and Traditional dictionary (~17 MB) |
+| English | PP-OCRv3 English recognizer and English dictionary |
+| Korean | Korean mobile v2.0 recognizer and Korean dictionary |
 
-- The Chinese / Latin model (~11 MB) only covers common Simplified characters and lacks about 3,800 Traditional ones, so Traditional comics come out with wrong characters. The Chinese (Simplified + Traditional) model covers about 18,000 characters, reads both scripts and also vertical Chinese; once downloaded, Simplified Chinese uses it too.
+- Simplified and Traditional Chinese share the PP-OCRv5 mobile weights and a dictionary of about 18,000 characters. This recognizer reads horizontal and vertical Chinese.
 - "Auto detect" tells Simplified and Traditional apart, so a Traditional comic is translated into Simplified Chinese as usual.
 - For a Traditional comic, choose "Traditional Chinese" as the source language. Under "Auto detect", vertical Chinese may be read by the Japanese model as Japanese; choosing the language avoids that.
 - If previously opened Traditional pages were recorded as having no text to translate, first choose the correct source language and prepare its model, then long-press "Pre-translate" on the details page → "Re-translate" to recognize them again.
 
 **Model size and accuracy**
 
-A larger model knows more characters and fonts, so it reads more accurately; the cost is a bigger download, a slower first load, more memory and more heat on phones. A character missing from the dictionary is always read as a look-alike, so dictionary coverage matters more than size. Character error rates measured on a desktop with rendered Traditional dialogue (real comic lettering and screentone are harder):
+Check whether the matching dictionary covers the characters in your comic, then compare recognition quality and speed on your device. PaddleOCR cannot output a character outside its dictionary and may skip or misread it. The table shows one desktop comparison using rendered dialogue. The v6 recognizers were included only for this desktop comparison. Lettering and screentone can affect results on real pages.
 
 | Model | Result |
 | --- | --- |
-| Chinese / Latin (~11 MB) | ~17% wrong Traditional characters; vertical text unreadable |
-| Chinese (Simplified + Traditional) (~17 MB) | No errors on Traditional, Simplified or vertical text |
+| PP-OCRv4 Chinese / Latin (~11 MB, retired, shown for comparison) | ~17% wrong Traditional characters and could not read this sample’s vertical text |
+| PP-OCRv5 mobile Chinese (~17 MB) | No errors on the Simplified, Traditional or vertical samples in this test |
 | PP-OCRv6 small (~21 MB) | Same as above, slightly slower |
 | PP-OCRv6 tiny (~4.5 MB) | About 3x faster, ~18% wrong Traditional characters |
 
 **Adding another source language**
 
-1. Settings → AI Translation → "Custom languages" → "+" next to "Source languages".
-2. Enter a language name and code (such as `fr`, `ru`, `th`).
-3. Enter the recognition model link (.onnx) and character dictionary link (.txt), or use "Fill in a tested model" for Latin script, Cyrillic or Thai.
-4. Saving reads the file sizes; the download starts after you confirm. Models over 100 MB get an extra warning.
+1. Open **Settings → AI Translation → Model management**. The Latin, Cyrillic and Thai recognition presets and the option to add a custom source language are all available here.
+2. In **Model library**, open the **Text recognition** tab and choose the script, such as Latin for French or Cyrillic for Russian. Open the model details and tap **Add source language** to enter a name and code, such as `fr`, `ru` or `th`. The **+** menu also lets you add a language.
+3. Each preset uses PP-OCRv5 mobile weights and a matching dictionary published by RapidAI/RapidOCR on ModelScope. To use another source, enter the recognition model URL (.onnx) and its matching character dictionary URL (.txt).
+4. Presets show an estimated download size. For new links, the app asks the file host for the size. Confirm to download, or use the files already on your device.
 
 - Only PP-OCR text recognition models (CTC) in ONNX format work, together with the character dictionary they were trained with. Paddle, MNN or PyTorch files and encoder-decoder models such as manga-ocr do not.
 - "Input height": 48 for PP-OCRv3 and later, 32 for older models.
@@ -134,7 +139,9 @@ A larger model knows more characters and fonts, so it reads more accurately; the
 
 **Custom text detection model**
 
-"Text detection model" on the same page can be replaced with your own, shared by all languages. Only PP-OCR text detection models (DBNet) in ONNX format work; tested choices are PP-OCRv5 mobile (~4.8 MB) and PP-OCRv6 small (~9.9 MB). A larger detector finds small or stylized lettering more reliably but is slower on every page. The built-in detector is used until the download finishes.
+In **Model library → Text detection**, you can download PaddlePaddle’s PP-OCRv5 mobile (~4.8 MB) or RapidAI’s PP-OCRv6 small (~9.9 MB). After downloading one, choose it under **My models**. All languages share this detector. It returns the location of the text. A separate recognition model reads the text itself.
+
+If you previously downloaded the retired PP-OCRv4 text detector or Chinese / Latin recognizer, open **My models → Older model files** to check the space they use or delete them. Both have been removed from the model library.
 
 <!--anchor:translation-script-->
 ### Custom translation scripts
@@ -227,13 +234,14 @@ Long-press the "Pre-translate" button on the detail page to open:
 
 Other options:
 
+- To redo one page: long-press the original/translated image toggle in the reader's top bar, or open the top-bar "…" menu, then choose "Re-translate this page". Both original and translated views support this action. If several images share the screen, select the image before confirming the request. Only the selected page is replaced.
 - To redo only some chapters: select them in the chapter picker and use "Re-translate selected".
-- If the translation is poorly masked: Settings → AI Translation → Advanced translation settings → "Text removal". "Smart erase" (default) reconstructs the bubble's background and screentone; "Color patch" covers the area with a solid block — faster, with harder edges.
+- If the original lettering leaves smudges, open Settings → AI Translation → Advanced translation settings → Text removal. Smart erase uses nearby pixels to restore the background and screentone. Color patch fills the original strokes with a nearby background color.
 
 <!--anchor:translation-performance-->
 ### Performance and usage
 
-Translated text is stored, so a page normally runs OCR and an LLM request only once; re-reading does not spend more credits. Switching between "Smart erase" and "Color patch" only redraws the page from stored text, without repeating OCR or translation. Settings → AI Translation → Help & cleanup → "Clear translation results" frees the space and keeps the language and glossary learned per comic. Results written by older versions using the old cache format are discarded automatically and must be translated again.
+Each page normally needs one round of OCR and translation. Changing the text removal mode or upgrading the renderer redraws the page from stored translations. If the old 32-group limit skipped text, choose “Re-translate this page” to recognize it and send a new translation request. Settings → AI Translation → Help & cleanup → “Clear translation results” frees storage and keeps each comic's learned language and glossary.
 
 If throughput is poor or the provider returns rate-limit errors, adjust "Performance mode" in Settings → AI Translation. The other options below are under "More settings" → "Advanced translation settings" on that page:
 
@@ -259,7 +267,7 @@ Two things must stay in the prompt or the feature stops working. First, ask the 
 ### Things to know
 
 - Marked experimental: recognition and translation can both fail, most visibly on long text and unusual layouts.
-- The Japanese model is large because vertical manga text currently has only one reliable recognition option.
+- VeneraX uses Manga OCR for horizontal and vertical Japanese manga text. The initial download includes an encoder, a decoder and a vocabulary, totaling about 460 MB.
 - Inference is CPU-only, so pre-translating on mobile causes noticeable heat and battery drain. Run it while charging.
 
 <!--anchor:cache-directory-->

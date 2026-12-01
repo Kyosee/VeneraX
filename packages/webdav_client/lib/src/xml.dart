@@ -68,12 +68,12 @@ class WebdavXml {
                 mimeTypeElements.isNotEmpty ? mimeTypeElements.single.text : '';
 
             // size
-            int size = 0;
+            int? size;
             if (!isDir) {
               final sizeElements = findElements(prop, 'getcontentlength');
               size = sizeElements.isNotEmpty
                   ? int.parse(sizeElements.single.text)
-                  : 0;
+                  : null;
             }
 
             // eTag
@@ -103,7 +103,8 @@ class WebdavXml {
               isDir: isDir,
               name: name,
               mimeType: mimeType,
-              size: size,
+              size: size ?? 0,
+              sizeWasOmitted: size == null,
               eTag: eTag,
               cTime: cTime,
               mTime: mTime,

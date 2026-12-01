@@ -70,16 +70,12 @@ class DataSync with ChangeNotifier, WidgetsBindingObserver {
     }
   }
 
-  /// Data-saver settle points (#114). `paused` fires on Android for both
-  /// app-switch and screen-off — the natural "session ended" moments — and
-  /// the upload rides the existing sync keep-alive foreground service, so
-  /// backgrounding doesn't freeze it mid-PUT. iOS gets NO paused settle: its
-  /// ~30s background budget can't reliably carry a request bounded by the
-  /// 120s timeout, so a half-finished PUT would only waste the user's data —
-  /// there the account settles on resume/startup instead.
+  /// Android and HarmonyOS settle pending changes when the app is backgrounded,
+  /// while their transfer services can still finish the upload. On iOS a PUT can
+  /// outlast the background budget, so pending changes settle on resume or startup.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused && App.isAndroid) {
+    if (state == AppLifecycleState.paused && (App.isAndroid || App.isOhos)) {
       settlePendingChanges();
     } else if (state == AppLifecycleState.resumed) {
       settlePendingChanges();
@@ -170,6 +166,15 @@ class DataSync with ChangeNotifier, WidgetsBindingObserver {
     if (logs.length > _maxSyncLogs) logs = logs.sublist(0, _maxSyncLogs);
     appdata.implicitData[_syncLogKey] = logs;
     appdata.writeImplicitData();
+  }
+
+  Res<bool> _backupFailure(DataSyncTaskType action, Object error, {String? taskId, String? fileName}) {
+    final detail = error is BackupDatabaseException ? error : null;
+    final message = detail?.localizedMessage ?? error.toString();
+    _lastError = message;
+    _addSyncLog(action.name, fileName, false, message);
+    if (taskId != null) DataSyncTaskManager.instance.failTask(taskId, message);
+    return Res(null, errorMessage: message, subData: detail);
   }
 
   List<Map<String, dynamic>> get syncLogs {
@@ -1016,10 +1021,7 @@ class DataSync with ChangeNotifier, WidgetsBindingObserver {
         // dataVersion is only adopted AFTER a successful publish, so a failure
         // here needs no version rollback — the local claim never moved.
         Log.error("Upload Data", e, s);
-        _lastError = e.toString();
-        _addSyncLog('upload', null, false, e.toString());
-        taskManager.failTask(task.id, e.toString());
-        return Res.error(e.toString());
+        return _backupFailure(DataSyncTaskType.upload, e, taskId: task.id);
       } finally {
         data?.deleteIgnoreError();
       }
@@ -1262,10 +1264,7 @@ class DataSync with ChangeNotifier, WidgetsBindingObserver {
         }
       } catch (e, s) {
         Log.error("Data Sync", e, s);
-        _lastError = e.toString();
-        _addSyncLog('download', null, false, e.toString());
-        taskManager.failTask(task.id, e.toString());
-        return Res.error(e.toString());
+        return _backupFailure(DataSyncTaskType.download, e, taskId: task.id);
       }
     } finally {
       _isDownloading = false;
@@ -1453,9 +1452,7 @@ class DataSync with ChangeNotifier, WidgetsBindingObserver {
         return const Res(true);
       } catch (e, s) {
         Log.error("Data Sync", e, s);
-        _lastError = e.toString();
-        _addSyncLog('download', fileName, false, e.toString());
-        return Res.error(e.toString());
+        return _backupFailure(DataSyncTaskType.download, e, fileName: fileName);
       }
     } finally {
       _isDownloading = false;

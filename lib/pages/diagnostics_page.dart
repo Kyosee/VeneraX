@@ -26,11 +26,8 @@ void showAbnormalExitNotice() {
       context: context,
       message: 'The last run did not end normally'.tl,
       seconds: 10,
-      trailing: TextButton(
-        onPressed: () =>
-            App.rootContext.to(() => DiagnosticsPage(reportId: id)),
-        child: Text('View'.tl),
-      ),
+      actionLabel: 'View'.tl,
+      onAction: () => App.rootContext.to(() => DiagnosticsPage(reportId: id)),
     );
   });
 }

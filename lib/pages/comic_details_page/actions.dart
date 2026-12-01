@@ -9,6 +9,7 @@ abstract mixin class _ComicPageActions {
   void reloadDetails();
 
   Future<void> _showRelatedSourcesManager();
+  void _showBlockingMatches();
 
   ComicDetails get comic;
 
@@ -175,7 +176,7 @@ abstract mixin class _ComicPageActions {
         content:
             "AI translation needs the offline recognition models on this device. Download them now?"
                 .tl,
-        confirmText: "Go to download".tl,
+        confirmText: "Model management".tl,
         onConfirm: () =>
             context.to(() => TranslationModelsPage(sourceLang: lang)),
       );
@@ -185,9 +186,7 @@ abstract mixin class _ComicPageActions {
       showConfirmDialog(
         context: context,
         title: "LLM provider not configured".tl,
-        content:
-            "AI translation needs a translation service. Add one now? A no-key option is available."
-                .tl,
+        content: "AI translation needs a translation service. Add one now?".tl,
         confirmText: "Go to settings".tl,
         onConfirm: () => context.to(() => const LlmProvidersPage()),
       );
@@ -198,7 +197,7 @@ abstract mixin class _ComicPageActions {
 
   /// Queues selected chapters for background pre-translation so their pages are
   /// rendered and cached before the user opens the reader (no in-reader wait).
-  void preTranslate() {
+  void preTranslate({bool retranslate = false}) {
     if (!ImageTranslationService.isEnabledForComic(comic.id, comic.sourceKey)) {
       App.rootContext.showMessage(
         message: "Enable AI translation in the reader for this comic first".tl,
@@ -249,8 +248,9 @@ abstract mixin class _ComicPageActions {
       }
     }
 
-    void startJob(List<int> selected) {
-      if (selected.isEmpty) return;
+    final config = TranslationConfig.of(comic.id, comic.sourceKey);
+    PreTranslationTask? startJob(List<int> selected, {bool replace = false}) {
+      if (selected.isEmpty) return null;
       var picked = [
         for (var i in selected)
           PreTranslationChapter(eid: entries[i].$1, title: entries[i].$2),
@@ -259,6 +259,8 @@ abstract mixin class _ComicPageActions {
         cid: comic.id,
         sourceKey: comic.sourceKey,
         comicType: comic.comicType,
+        config: config,
+        reuseOtherScope: !retranslate && !replace,
         title: comic.title,
         cover: comic.cover,
         chapters: picked,
@@ -268,6 +270,7 @@ abstract mixin class _ComicPageActions {
             ? "A pre-translation task is already running".tl
             : "Pre-translation started".tl,
       );
+      return task;
     }
 
     // A chapter-less comic has no picker to open, but pre-translation still
@@ -280,7 +283,9 @@ abstract mixin class _ComicPageActions {
         content:
             "Pages are translated in the background. If your configured AI endpoint is paid this may cost money; the offline engine is free."
                 .tl,
-        onConfirm: () => startJob([0]),
+        onConfirm: () {
+          startJob([0]);
+        },
       );
       return;
     }
@@ -289,6 +294,7 @@ abstract mixin class _ComicPageActions {
         cid: comic.id,
         sourceKey: comic.sourceKey,
         comicType: comic.comicType,
+        config: config,
         title: comic.title,
         cover: comic.cover,
         entries: entries,
@@ -308,7 +314,7 @@ abstract mixin class _ComicPageActions {
       context: App.rootContext,
       title: "Re-translate this comic?".tl,
       content:
-          "This clears all translations and the learned glossary for this comic, then translates again."
+          "This clears translations for the selected languages and text scope, resets the comic’s glossary, and lets you translate again."
               .tl,
       onConfirm: () async {
         await ImageTranslationService.instance.retranslate(
@@ -327,7 +333,7 @@ abstract mixin class _ComicPageActions {
           comic.id,
           comic.sourceKey,
         )) {
-          preTranslate();
+          preTranslate(retranslate: true);
         }
       },
     );
@@ -632,12 +638,14 @@ abstract mixin class _ComicPageActions {
             ? "Disable AI translation".tl
             : "Enable AI translation".tl,
         color: translationEnabled ? context.colorScheme.primary : null,
-        onClick: () {
-          ImageTranslationService.setEnabledForComic(
+        onClick: () async {
+          final changed = await TranslationGuidePage.requestComicChange(
+            context,
             comic.id,
             comic.sourceKey,
             !translationEnabled,
           );
+          if (!changed || !context.mounted) return;
           context.showMessage(
             message: translationEnabled
                 ? "AI translation disabled".tl
@@ -770,6 +778,11 @@ abstract mixin class _ComicPageActions {
           },
         ),
       MenuEntry(icon: Icons.block, text: "Block".tl, onClick: blockThisComic),
+      MenuEntry(
+        icon: Icons.rule,
+        text: 'Matched blocking rules'.tl,
+        onClick: _showBlockingMatches,
+      ),
     ]);
   }
 

@@ -192,6 +192,10 @@ class _AppSettingsState extends State<AppSettings> {
                       App.forceRebuild();
                     },
                   ),
+                  _SwitchSetting(
+                    title: "Holiday effects".tl,
+                    settingKey: "holidayEffects",
+                  ),
                 ],
               ),
               _SettingsSection(
@@ -399,6 +403,11 @@ class _BatteryOptimizationSettingState
   }
 }
 
+enum _WebdavTransfer { listing, upload, download }
+
+Color _webdavOkColor(BuildContext context) =>
+    Color(context.isDarkMode ? 0xff87d5b8 : 0xff1e765e);
+
 class _WebdavSetting extends StatefulWidget {
   const _WebdavSetting();
 
@@ -407,18 +416,27 @@ class _WebdavSetting extends StatefulWidget {
 }
 
 class _WebdavSettingState extends State<_WebdavSetting> {
-  String url = "";
-  String user = "";
-  String pass = "";
-  String disableSync = "";
+  final _dataSync = DataSync();
+  final _url = TextEditingController();
+  final _user = TextEditingController();
+  final _pass = TextEditingController();
+  final _focus = List.generate(3, (_) => FocusNode());
 
+  /// The url, user and password last persisted.
+  List<String> _saved = const ['', '', ''];
+  String disableSync = "";
   WebdavSyncMode syncMode = WebdavSyncMode.realtime;
 
-  bool syncLocalComicImages = false;
-
   bool isSaving = false;
+  bool _initialSync = false;
+  bool _obscure = true;
+  _WebdavTransfer? _transfer;
 
-  bool isTestingConnection = false;
+  bool _testing = false;
+  bool? _testOk;
+  String _testMessage = "";
+  int _testRun = 0;
+  int _syncRun = 0;
 
   @override
   void initState() {
@@ -429,106 +447,140 @@ class _WebdavSettingState extends State<_WebdavSetting> {
     if (appdata.settings['disableSyncFields'].trim().isNotEmpty) {
       disableSync = appdata.settings['disableSyncFields'];
     }
-    var configs = appdata.settings['webdav'] as List;
-    if (configs.whereType<String>().length == 3) {
-      url = configs[0];
-      user = configs[1];
-      pass = configs[2];
+    final configs = (appdata.settings['webdav'] as List).whereType<String>();
+    if (configs.length == 3) _saved = configs.toList();
+    _url.text = _saved[0];
+    _user.text = _saved[1];
+    _pass.text = _saved[2];
+    for (final node in _focus) {
+      node.addListener(_onFocus);
     }
-    // Reads through the legacy-webdavAutoSync migration in DataSync.syncMode.
-    // Still needed here: the QR share/scan and Save paths carry the mode even
-    // though the mode/retention/proxy selectors now live in _WebdavSyncOptions.
-    syncMode = DataSync().syncMode;
-    syncLocalComicImages = appdata.settings['syncLocalComicImages'] ?? false;
+    // QR share/scan and Save carry the mode; its selector lives on the page.
+    syncMode = _dataSync.syncMode;
+    _dataSync.addListener(_onSyncChanged);
   }
 
-  /// Shows the current config as a PIN-encrypted QR code for another device to
-  /// scan. Available on every platform (the "generate" side, incl. desktop).
-  void _showConfigQr() {
-    if (url.trim().isEmpty || user.trim().isEmpty || pass.isEmpty) {
-      context.showMessage(
-        message: "Fill in URL, username and password first".tl,
-      );
-      return;
+  @override
+  void dispose() {
+    _dataSync.removeListener(_onSyncChanged);
+    for (final node in _focus) {
+      node.dispose();
     }
+    _url.dispose();
+    _user.dispose();
+    _pass.dispose();
+    super.dispose();
+  }
+
+  void _onFocus() {
+    if (mounted) setState(() {});
+  }
+
+  void _onSyncChanged() {
+    if (mounted) setState(() {});
+  }
+
+  bool get _dirty =>
+      _url.text.trim() != _saved[0].trim() ||
+      _user.text.trim() != _saved[1].trim() ||
+      _pass.text != _saved[2];
+
+  bool get _filled =>
+      _url.text.trim().isNotEmpty &&
+      _user.text.trim().isNotEmpty &&
+      _pass.text.trim().isNotEmpty;
+
+  bool get _configured => _saved.every((value) => value.trim().isNotEmpty);
+
+  bool get _syncing =>
+      _initialSync || _dataSync.isUploading || _dataSync.isDownloading;
+
+  /// Any edit invalidates a finished or running connection test.
+  void _onEdited() {
+    setState(() {
+      _testRun++;
+      _testing = false;
+      _testOk = null;
+    });
+  }
+
+  void _toast(String message) {
+    (mounted ? context : App.rootContext).showMessage(message: message);
+  }
+
+  /// Shows the form's config as a PIN-encrypted QR code for another device.
+  void _showConfigQr() {
     showSyncConfigQrDialog(
       context,
       SyncConfigPayload(
-        url: url.trim(),
-        user: user.trim(),
-        pass: pass,
-        // The payload keeps its legacy boolean shape so older installs can
-        // scan it; the three-way tier collapses to "any automation vs none".
+        url: _url.text.trim(),
+        user: _user.text.trim(),
+        pass: _pass.text,
+        // Legacy boolean shape so older installs can still scan it.
         autoSync: syncMode != WebdavSyncMode.manual,
         disableSyncFields: disableSync,
       ),
     );
   }
 
-  /// Probes the WebDAV credentials the form currently holds (which may include
-  /// unsaved edits or a fresh QR scan) and reports whether the server is
-  /// reachable and the login is accepted, without saving or syncing anything.
-  void _testConnection() async {
-    if (url.trim().isEmpty || user.trim().isEmpty || pass.isEmpty) {
-      context.showMessage(
-        message: "Fill in URL, username and password first".tl,
-      );
-      return;
-    }
+  /// Probes the values in the form, saved or not, without syncing anything.
+  Future<void> _testConnection() async {
+    final run = ++_testRun;
     setState(() {
-      isTestingConnection = true;
+      _testing = true;
+      _testOk = null;
     });
-    var result = await DataSync().testConnection(
-      url: url,
-      user: user,
-      pass: pass,
+    final result = await _dataSync.testConnection(
+      url: _url.text,
+      user: _user.text,
+      pass: _pass.text,
     );
-    if (!mounted) return;
+    if (!mounted || run != _testRun) return;
     setState(() {
-      isTestingConnection = false;
+      _testing = false;
+      _testOk = !result.error;
+      _testMessage = result.error
+          ? "Connection failed: @error".tlParams({
+              "error": result.errorMessage ?? "",
+            })
+          : "Connection successful".tl;
     });
-    if (result.error) {
-      context.showMessage(
-        message: "Connection failed: @error".tlParams({
-          "error": result.errorMessage ?? "",
-        }),
-      );
-    } else {
-      context.showMessage(message: "Connection successful".tl);
-    }
   }
 
-  /// Scans another device's QR code, fills the form with the recovered config,
-  /// and applies it immediately (no separate Save tap needed). Mobile only —
-  /// the button is hidden on desktop.
-  void _scanConfigQr() async {
+  /// Fills the form from another device's QR code and saves it right away.
+  Future<void> _scanConfigQr() async {
     final payload = await scanAndDecodeSyncConfig(context);
     if (payload == null || !mounted) return;
     setState(() {
-      url = payload.url;
-      user = payload.user;
-      pass = payload.pass;
+      _url.text = payload.url;
+      _user.text = payload.user;
+      _pass.text = payload.pass;
       // Legacy boolean → tier: false was "nothing automatic".
       syncMode = payload.autoSync
           ? WebdavSyncMode.realtime
           : WebdavSyncMode.manual;
       disableSync = payload.disableSyncFields;
+      _testRun++;
+      _testing = false;
+      _testOk = null;
     });
-    // Persist and sync right away — the scan already carries a complete,
-    // validated config, so requiring a manual Save afterwards is redundant.
     await _saveConfig();
   }
 
   /// Persists the config, then starts one initial sync outside the form.
   Future<void> _saveConfig() async {
     if (isSaving) return;
+    final url = _url.text.trim(), user = _user.text.trim(), pass = _pass.text;
+    final cleared = url.isEmpty && user.isEmpty && pass.trim().isEmpty;
+    if (!cleared && !_filled) {
+      _toast("Fill in the address, username and password first".tl);
+      return;
+    }
     setState(() => isSaving = true);
     final previousConfig = appdata.settings['webdav'];
     final previousDisabledFields = appdata.settings['disableSyncFields'];
     final mode = syncMode;
-    final config = url.trim().isEmpty && user.trim().isEmpty && pass.trim().isEmpty
-        ? <String>[]
-        : [url.trim(), user.trim(), pass];
+    final config = cleared ? <String>[] : [url, user, pass];
     appdata.settings['webdav'] = config;
     appdata.settings['disableSyncFields'] = disableSync;
     try {
@@ -544,291 +596,780 @@ class _WebdavSettingState extends State<_WebdavSetting> {
       }
       return;
     }
-    final sync = DataSync();
-    sync.setSyncMode(mode, settle: false);
-    if (config.isNotEmpty && mode != WebdavSyncMode.manual) {
-      // Progress and failures remain available in the sync status/task UI.
-      unawaited(
-        sync.syncData().then<void>(
-          (_) {},
-          onError: (Object e, StackTrace s) {
-            Log.error('Data Sync', e, s);
-          },
-        ),
-      );
-    }
+    _dataSync.setSyncMode(mode, settle: false);
+    // Runs even if the form was dismissed while saving.
+    if (config.isNotEmpty && mode != WebdavSyncMode.manual) _runInitialSync();
     if (!mounted) return;
+    setState(() {
+      isSaving = false;
+      _saved = cleared ? const ['', '', ''] : [url, user, pass];
+    });
     context.showMessage(message: "Saved".tl);
-    App.rootPop();
   }
 
-  void _showRemoteBackupList(BuildContext context) async {
-    // The settings page lives inside the nested navigator created by
-    // showPopUpWidget, but showDialog pushes onto the ROOT navigator by
-    // default. Pop the same (root) navigator we pushed the spinner onto,
-    // otherwise the spinner is never dismissed and resurfaces as a stuck
-    // loading dialog after later dialogs are closed.
-    final rootNavigator = Navigator.of(context, rootNavigator: true);
-    showDialog(
-      context: context,
-      builder: (ctx) => const Center(child: CircularProgressIndicator()),
+  void _runInitialSync() {
+    final run = ++_syncRun;
+    if (mounted) setState(() => _initialSync = true);
+    unawaited(
+      _dataSync
+          .syncData()
+          .then<void>(
+            (_) {},
+            onError: (Object e, StackTrace s) => Log.error('Data Sync', e, s),
+          )
+          .whenComplete(() {
+            if (mounted && run == _syncRun) {
+              setState(() => _initialSync = false);
+            }
+          }),
     );
-    var result = await DataSync().listRemoteBackups();
-    if (context.mounted) rootNavigator.pop();
-    if (result.error) {
-      if (context.mounted) {
-        context.showMessage(message: result.errorMessage!);
-      }
-      return;
-    }
-    var backups = result.data;
-    if (backups.isEmpty) {
-      if (context.mounted) {
-        context.showMessage(message: "No backups found".tl);
-      }
-      return;
-    }
-    if (!context.mounted) return;
-    var selected = await showDialog<RemoteBackupInfo>(
-      context: context,
-      builder: (ctx) => _RemoteBackupListDialog(backups: backups),
-    );
-    if (selected == null || !context.mounted) return;
-    _confirmAndDownload(context, selected);
   }
 
-  void _confirmAndDownload(BuildContext context, RemoteBackupInfo backup) {
-    showDialog(
+  void _confirmUpload() {
+    showConfirmDialog(
       context: context,
-      builder: (ctx) => ContentDialog(
-        title: "Confirm Download".tl,
-        content: Text("This will overwrite all local data. Continue?".tl),
-        actions: [
-          Button.filled(
-            onPressed: () async {
-              Navigator.of(ctx).pop();
-              var result = await DataSync().downloadSpecificBackup(
-                backup.fileName,
-              );
-              if (context.mounted) {
-                if (result.error) {
-                  context.showMessage(message: result.errorMessage!);
-                } else {
-                  context.showMessage(message: "Download successful".tl);
-                }
-              }
-            },
-            child: Text("Confirm".tl),
-          ),
-          Button.outlined(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: Text("Cancel".tl),
-          ),
-        ],
-      ),
+      title: "Upload to the cloud?".tl,
+      content:
+          "This device's data will be uploaded as the latest backup. Other devices get it the next time they sync."
+              .tl,
+      confirmText: "Upload",
+      icon: Icons.cloud_upload_outlined,
+      onConfirm: () async {
+        if (mounted) setState(() => _transfer = _WebdavTransfer.upload);
+        // Explicit publish: this device wins even if it trails the server
+        // (#86 guard is for automatic uploads only).
+        final result = await _dataSync.uploadData(force: true);
+        if (mounted) setState(() => _transfer = null);
+        _toast(result.error ? result.errorMessage! : "Upload successful".tl);
+      },
+    );
+  }
+
+  Future<void> _pickBackupToDownload() async {
+    setState(() => _transfer = _WebdavTransfer.listing);
+    final result = await _dataSync.listRemoteBackups();
+    if (!mounted) return;
+    setState(() => _transfer = null);
+    if (result.error || result.data.isEmpty) {
+      _toast(result.error ? result.errorMessage! : "No backups found".tl);
+      return;
+    }
+    final backup = await showDialog<RemoteBackupInfo>(
+      context: context,
+      builder: (_) => _RemoteBackupListDialog(backups: result.data),
+    );
+    if (backup == null || !mounted) return;
+    showConfirmDialog(
+      context: context,
+      title: "Confirm Download".tl,
+      content: "This will overwrite all local data. Continue?".tl,
+      confirmText: "Download",
+      destructive: true,
+      icon: Icons.cloud_download_outlined,
+      onConfirm: () async {
+        if (mounted) setState(() => _transfer = _WebdavTransfer.download);
+        final result = await _dataSync.downloadSpecificBackup(backup.fileName);
+        if (mounted) setState(() => _transfer = null);
+        _toast(result.error ? result.errorMessage! : "Download successful".tl);
+      },
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final mobile = !isTvApp && (App.isAndroid || App.isIOS || App.isOhos);
+    final labelStyle = Theme.of(
+      context,
+    ).textTheme.bodyMedium!.copyWith(fontSize: 14);
+    final labelWidth = _labelWidth(context, labelStyle);
+    Widget field(int index, String label, TextEditingController controller) =>
+        _buildField(context, index, label, controller, labelStyle, labelWidth);
     return PopUpWidgetScaffold(
-      title: "Webdav",
+      title: "WebDAV Sync".tl,
       body: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
         child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const SizedBox(height: 12),
-            TextField(
-              decoration: InputDecoration(
-                labelText: "URL",
-                hintText: "A valid WebDav directory URL".tl,
-                border: OutlineInputBorder(),
-              ),
-              controller: TextEditingController(text: url),
-              onChanged: (value) => url = value,
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              decoration: InputDecoration(
-                labelText: "Username".tl,
-                border: const OutlineInputBorder(),
-              ),
-              controller: TextEditingController(text: user),
-              onChanged: (value) => user = value,
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              decoration: InputDecoration(
-                labelText: "Password".tl,
-                border: const OutlineInputBorder(),
-              ),
-              controller: TextEditingController(text: pass),
-              obscureText: true,
-              enableSuggestions: false,
-              autocorrect: false,
-              onChanged: (value) => pass = value,
-            ),
-            const SizedBox(height: 12),
-            Row(
+            _buildStatus(context, mobile),
+            _groupTitle(context, "Server"),
+            _WebdavGroup(
               children: [
-                Expanded(
-                  child: Button.outlined(
-                    onPressed: _showConfigQr,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.qr_code_2, size: 18),
-                        const SizedBox(width: 6),
-                        Flexible(
-                          child: Text(
-                            "Show Config QR".tl,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                field(0, "URL", _url),
+                field(1, "Username", _user),
+                field(2, "Password", _pass),
+              ],
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
+              child: Text(
+                "Backups are stored in this folder. Enter the same address on each device to sync them with each other."
+                    .tl,
+                style: TextStyle(
+                  fontSize: 12,
+                  height: 1.55,
+                  color: context.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+            _groupTitle(context, "Manual sync"),
+            _buildTransfers(context),
+            _groupTitle(context, "Other devices"),
+            _buildDevices(context, mobile),
+          ],
+        ),
+      ),
+      bottomBar: _buildFooter(context),
+    );
+  }
+
+  /// Wide enough for the longest label at the current text scale.
+  double _labelWidth(BuildContext context, TextStyle style) {
+    final effective = DefaultTextStyle.of(context).style.merge(style);
+    var width = 64.0;
+    for (final label in ["URL", "Username", "Password"]) {
+      final painter = TextPainter(
+        text: TextSpan(text: label.tl, style: effective),
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+        maxLines: 1,
+      )..layout();
+      if (painter.width > width) width = painter.width;
+      painter.dispose();
+    }
+    final limit = MediaQuery.sizeOf(context).width * 0.35;
+    return (width > limit ? limit : width).ceilToDouble();
+  }
+
+  Widget _groupTitle(BuildContext context, String title) => Padding(
+    padding: const EdgeInsets.fromLTRB(4, 20, 4, 8),
+    child: Text(
+      title.tl,
+      style: TextStyle(
+        fontSize: 13,
+        color: context.colorScheme.onSurfaceVariant,
+      ),
+    ),
+  );
+
+  Widget _buildField(
+    BuildContext context,
+    int index,
+    String label,
+    TextEditingController controller,
+    TextStyle labelStyle,
+    double labelWidth,
+  ) {
+    final colors = context.colorScheme;
+    final focused = _focus[index].hasFocus;
+    final isPassword = index == 2;
+    // Always colored: toggling a null color would rebuild the field and drop
+    // its focus and input connection.
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 150),
+      constraints: const BoxConstraints(minHeight: 52),
+      color: colors.primary.withValues(alpha: focused ? 0.07 : 0),
+      padding: const EdgeInsets.only(left: 16, right: 6),
+      child: Row(
+        children: [
+          SizedBox(
+            width: labelWidth,
+            child: Text(
+              label.tl,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: labelStyle.copyWith(
+                color: focused ? colors.primary : colors.onSurface,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: TextField(
+              controller: controller,
+              focusNode: _focus[index],
+              obscureText: isPassword && _obscure,
+              keyboardType: index == 0 ? TextInputType.url : null,
+              textInputAction: isPassword
+                  ? TextInputAction.done
+                  : TextInputAction.next,
+              autocorrect: false,
+              enableSuggestions: false,
+              onChanged: (_) => _onEdited(),
+              style: const TextStyle(fontSize: 14),
+              decoration: InputDecoration(
+                hintText: index == 0
+                    ? "https://dav.example.com/venera/"
+                    : "Required".tl,
+                hintStyle: TextStyle(
+                  color: colors.onSurfaceVariant.withValues(alpha: 0.55),
+                ),
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                filled: false,
+                isDense: true,
+                contentPadding: const EdgeInsets.symmetric(vertical: 16),
+              ),
+            ),
+          ),
+          if (isPassword)
+            IconButton(
+              tooltip: (_obscure ? "Show password" : "Hide password").tl,
+              iconSize: 20,
+              color: colors.onSurfaceVariant,
+              icon: Icon(
+                _obscure
+                    ? Icons.visibility_outlined
+                    : Icons.visibility_off_outlined,
+              ),
+              onPressed: () => setState(() => _obscure = !_obscure),
+            )
+          else
+            const SizedBox(width: 10),
+        ],
+      ),
+    );
+  }
+
+  String _logTime(Map<String, dynamic> log) {
+    final time = DateTime.fromMillisecondsSinceEpoch(log['time'] as int? ?? 0);
+    final now = DateTime.now();
+    String two(int value) => value.toString().padLeft(2, '0');
+    final clock = '${two(time.hour)}:${two(time.minute)}';
+    if (DateUtils.isSameDay(time, now)) return '${"Today".tl} $clock';
+    if (DateUtils.isSameDay(time, now.subtract(const Duration(days: 1)))) {
+      return '${"Yesterday".tl} $clock';
+    }
+    return '${time.year}-${two(time.month)}-${two(time.day)} $clock';
+  }
+
+  Widget _buildStatus(BuildContext context, bool mobile) {
+    final colors = context.colorScheme;
+    var icon = Icons.cloud_outlined;
+    var tone = colors.onSurfaceVariant;
+    var title = "Not synced yet".tl;
+    var detail = "Use Upload or Download below to sync manually.".tl;
+    var showScan = false;
+    if (_syncing) {
+      icon = Icons.sync;
+      tone = colors.primary;
+      title = "Syncing…".tl;
+      detail = _dataSync.isDownloading
+          ? "Downloading".tl
+          : _dataSync.isUploading
+          ? "Uploading".tl
+          : "A first sync runs after saving".tl;
+    } else if (!_configured) {
+      icon = Icons.cloud_off_outlined;
+      title = "WebDAV is not connected".tl;
+      detail =
+          "Fill in the server details and save. Favorites, history and settings then sync across your devices."
+              .tl;
+      showScan = mobile;
+    } else {
+      // Image passes have their own log entries; only data transfers count.
+      final log = _dataSync.syncLogs
+          .where((e) => e['action'] == 'upload' || e['action'] == 'download')
+          .firstOrNull;
+      final upload = log?['action'] == 'upload';
+      final failedLog = log != null && log['success'] == false;
+      final error = _dataSync.lastError ?? (failedLog ? log['error'] : null);
+      if (error != null || failedLog) {
+        icon = Icons.sync_problem;
+        tone = colors.error;
+        title = "Last sync failed".tl;
+        detail = [
+          if (failedLog)
+            '${_logTime(log)} · ${(upload ? "Upload failed" : "Download failed").tl}',
+          if (error is String && error.isNotEmpty) error,
+        ].join('\n');
+      } else if (log != null) {
+        icon = Icons.cloud_done_outlined;
+        tone = _webdavOkColor(context);
+        title = "Sync is working".tl;
+        detail =
+            '${_logTime(log)} · ${(upload ? "Upload successful" : "Download successful").tl}';
+      }
+    }
+    final surface = colors.surface;
+    final badge = Icon(icon, color: tone);
+    return Semantics(
+      container: true,
+      liveRegion: true,
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
+        decoration: BoxDecoration(
+          color: Color.alphaBlend(tone.withValues(alpha: 0.09), surface),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: tone.withValues(alpha: 0.22)),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: Color.alphaBlend(tone.withValues(alpha: 0.18), surface),
+              ),
+              child: _syncing ? _WebdavSpinner(child: badge) : badge,
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const SizedBox(height: 1),
+                  Text(
+                    title,
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: colors.onSurface,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    detail,
+                    maxLines: 4,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13,
+                      height: 1.5,
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                  if (showScan)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 12),
+                      child: FilledButton.icon(
+                        onPressed: isSaving ? null : _scanConfigQr,
+                        icon: const Icon(Icons.qr_code_scanner, size: 18),
+                        label: Text("Scan a QR code from another device".tl),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: colors.primaryContainer,
+                          foregroundColor: colors.onPrimaryContainer,
+                          minimumSize: const Size(0, 36),
+                          padding: const EdgeInsets.symmetric(horizontal: 14),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(16),
                           ),
+                          textStyle: Theme.of(context).textTheme.labelLarge
+                              ?.copyWith(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                              ),
                         ),
-                      ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTransfers(BuildContext context) {
+    final locked =
+        _dirty || !_configured || isSaving || _syncing || _transfer != null;
+    final colors = context.colorScheme;
+    final uploading = _transfer == _WebdavTransfer.upload;
+    final downloading =
+        _transfer == _WebdavTransfer.download ||
+        _transfer == _WebdavTransfer.listing;
+    final hint = _dirty
+        ? "Save your changes before uploading or downloading"
+        : !_configured
+        ? "Save the server details before uploading or downloading"
+        : null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: _WebdavTransferTile(
+                icon: Icons.cloud_upload_outlined,
+                title: "Upload".tl,
+                subtitle: uploading ? "Uploading".tl : "This device → Cloud".tl,
+                busy: uploading,
+                onTap: locked ? null : _confirmUpload,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _WebdavTransferTile(
+                icon: Icons.cloud_download_outlined,
+                title: "Download".tl,
+                subtitle: downloading
+                    ? (_transfer == _WebdavTransfer.listing
+                          ? "Loading".tl
+                          : "Downloading".tl)
+                    : "Cloud → This device".tl,
+                busy: downloading,
+                onTap: locked ? null : _pickBackupToDownload,
+              ),
+            ),
+          ],
+        ),
+        if (hint != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 9, 4, 0),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 1),
+                  child: Icon(
+                    Icons.info_outline,
+                    size: 16,
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    hint.tl,
+                    style: TextStyle(
+                      fontSize: 12,
+                      height: 1.5,
+                      color: colors.onSurfaceVariant,
                     ),
                   ),
                 ),
-                if (!isTvApp && (App.isAndroid || App.isIOS || App.isOhos)) ...[
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Button.outlined(
-                      onPressed: _scanConfigQr,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(Icons.qr_code_scanner, size: 18),
-                          const SizedBox(width: 6),
-                          Flexible(
-                            child: Text(
-                              "Scan to Import".tl,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
               ],
             ),
-            const SizedBox(height: 12),
-            SizedBox(
-              width: double.infinity,
-              child: Button.outlined(
-                isLoading: isTestingConnection,
-                onPressed: _testConnection,
+          ),
+      ],
+    );
+  }
+
+  Widget _buildDevices(BuildContext context, bool mobile) {
+    final colors = context.colorScheme;
+    Widget row(
+      IconData icon,
+      String title,
+      String subtitle,
+      VoidCallback? tap,
+    ) {
+      return Opacity(
+        opacity: tap == null ? 0.42 : 1,
+        child: ListTile(
+          enabled: tap != null,
+          onTap: tap,
+          minTileHeight: 60,
+          contentPadding: const EdgeInsets.fromLTRB(16, 4, 12, 4),
+          leading: Icon(icon, color: colors.onSurfaceVariant),
+          title: Text(
+            title.tl,
+            style: TextStyle(fontSize: 14, color: colors.onSurface),
+          ),
+          subtitle: Text(
+            subtitle.tl,
+            style: TextStyle(fontSize: 12, color: colors.onSurfaceVariant),
+          ),
+          trailing: Icon(
+            Icons.chevron_right,
+            size: 20,
+            color: colors.onSurfaceVariant,
+          ),
+        ),
+      );
+    }
+
+    return _WebdavGroup(
+      children: [
+        row(
+          Icons.qr_code_2,
+          "Share config as a QR code",
+          _filled
+              ? "Scan it on another device and enter the PIN to import"
+              : "Fill in the address, username and password first",
+          _filled ? _showConfigQr : null,
+        ),
+        if (mobile)
+          row(
+            Icons.qr_code_scanner,
+            "Scan to Import",
+            "Scan the config QR code shown on another device",
+            isSaving ? null : _scanConfigQr,
+          ),
+      ],
+    );
+  }
+
+  Widget _buildFooter(BuildContext context) {
+    final colors = context.colorScheme;
+    final resultColor = _testing
+        ? colors.onSurfaceVariant
+        : _testOk == true
+        ? _webdavOkColor(context)
+        : colors.error;
+    final canTest = _filled && !_testing;
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(16),
+    );
+    const padding = EdgeInsets.symmetric(horizontal: 16);
+    // Based on labelLarge: a bare style would drop the theme font family.
+    final textStyle = Theme.of(
+      context,
+    ).textTheme.labelLarge?.copyWith(fontSize: 14, fontWeight: FontWeight.w600);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: colors.surface,
+        border: Border(
+          top: BorderSide(
+            color: colors.outlineVariant.withValues(alpha: 0.65),
+            width: 0.7,
+          ),
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (_testing || _testOk != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(2, 0, 2, 10),
                 child: Row(
-                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Icon(Icons.wifi_tethering, size: 18),
+                    if (_testing)
+                      _webdavProgress(16, resultColor)
+                    else
+                      Icon(
+                        _testOk! ? Icons.check_circle : Icons.error,
+                        size: 18,
+                        color: resultColor,
+                      ),
                     const SizedBox(width: 6),
-                    Flexible(
+                    Expanded(
                       child: Text(
-                        "Test Connection".tl,
-                        maxLines: 1,
+                        _testing ? "Connecting…".tl : _testMessage,
+                        maxLines: 2,
                         overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 13, color: resultColor),
                       ),
                     ),
                   ],
                 ),
               ),
-            ),
-            const SizedBox(height: 8),
-            SwitchListTile(
-              title: Text(
-                "${"Sync Local Comic Images".tl}（${"Experimental".tl}）",
-              ),
-              subtitle: Text(
-                "开启后将通过WebDAV同步漫画图片文件。注意：这会导致同步数据量显著增大且同步速度变慢。关闭时仅同步漫画记录，图包需在各设备手动下载或导入。"
-                    .tl,
-                style: const TextStyle(fontSize: 12),
-              ),
-              value: syncLocalComicImages,
-              onChanged: (v) {
-                if (v) {
-                  showDialog(
-                    context: context,
-                    builder: (ctx) => ContentDialog(
-                      title: "Experimental Feature".tl,
-                      content: Text(
-                        "This feature is experimental. Syncing comic images may consume significant network bandwidth and storage space on your WebDAV server. Please ensure you have sufficient quota and a stable connection."
-                            .tl,
-                      ).paddingHorizontal(16).paddingVertical(8),
-                      actions: [
-                        Button.text(
-                          onPressed: () => Navigator.pop(ctx),
-                          child: Text("Cancel".tl),
-                        ),
-                        Button.filled(
-                          onPressed: () {
-                            Navigator.pop(ctx);
-                            setState(() => syncLocalComicImages = true);
-                            appdata.settings['syncLocalComicImages'] = true;
-                            appdata.saveData();
-                          },
-                          child: Text("Enable".tl),
-                        ),
-                      ],
-                    ),
-                  );
-                } else {
-                  setState(() => syncLocalComicImages = false);
-                  appdata.settings['syncLocalComicImages'] = false;
-                  appdata.saveData();
-                }
-              },
-            ),
-            const SizedBox(height: 16),
             Row(
-              mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Button.outlined(
-                  onPressed: () async {
-                    // Explicit "publish": the user tapped Upload, so this
-                    // device's data wins even if it trails the server (#86
-                    // guard is for automatic uploads only).
-                    var result = await DataSync().uploadData(force: true);
-                    if (result.error) {
-                      context.showMessage(message: result.errorMessage!);
-                    } else {
-                      context.showMessage(message: "Upload successful".tl);
-                    }
-                  },
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.cloud_upload_outlined, size: 18),
-                      const SizedBox(width: 6),
-                      Text("Upload".tl),
-                    ],
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: canTest ? _testConnection : null,
+                    icon: _testing
+                        ? _webdavProgress(16, colors.primary)
+                        : const Icon(Icons.wifi_tethering, size: 18),
+                    label: Text(
+                      "Test Connection".tl,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size.fromHeight(40),
+                      padding: padding,
+                      shape: shape,
+                      textStyle: textStyle,
+                      side: BorderSide(
+                        color: canTest || _testing
+                            ? colors.outlineVariant
+                            : colors.onSurface.withValues(alpha: 0.12),
+                      ),
+                    ),
                   ),
                 ),
-                const SizedBox(width: 16),
-                Button.outlined(
-                  onPressed: () => _showRemoteBackupList(context),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
+                const SizedBox(width: 10),
+                Expanded(
+                  child: FilledButton(
+                    onPressed: _dirty && !isSaving ? _saveConfig : null,
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size.fromHeight(40),
+                      padding: padding,
+                      shape: shape,
+                      textStyle: textStyle,
+                      disabledBackgroundColor: isSaving ? colors.primary : null,
+                    ),
+                    child: isSaving
+                        ? _webdavProgress(16, colors.onPrimary)
+                        : Text("Save".tl),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+Widget _webdavProgress(double size, Color color) => SizedBox.square(
+  dimension: size,
+  child: CircularProgressIndicator(strokeWidth: 2, color: color),
+);
+
+class _WebdavGroup extends StatelessWidget {
+  const _WebdavGroup({required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colorScheme;
+    return Material(
+      color: colors.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(
+          color: colors.outlineVariant.withValues(alpha: 0.65),
+          width: 0.7,
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        children: [
+          for (var i = 0; i < children.length; i++) ...[
+            if (i > 0)
+              Divider(
+                height: 1,
+                thickness: 0.6,
+                indent: 16,
+                endIndent: 16,
+                color: colors.outlineVariant,
+              ),
+            children[i],
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Rotates [child] while shown; holds still when animations are disabled.
+class _WebdavSpinner extends StatefulWidget {
+  const _WebdavSpinner({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_WebdavSpinner> createState() => _WebdavSpinnerState();
+}
+
+class _WebdavSpinnerState extends State<_WebdavSpinner>
+    with SingleTickerProviderStateMixin {
+  late final _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1100),
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _controller.stop();
+    } else if (!_controller.isAnimating) {
+      _controller.repeat();
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      RotationTransition(turns: _controller, child: widget.child);
+}
+
+class _WebdavTransferTile extends StatelessWidget {
+  const _WebdavTransferTile({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.busy,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final bool busy;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colorScheme;
+    return Opacity(
+      opacity: onTap == null && !busy ? 0.42 : 1,
+      child: Material(
+        color: colors.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: BorderSide(
+            color: colors.outlineVariant.withValues(alpha: 0.65),
+            width: 0.7,
+          ),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+            child: Row(
+              children: [
+                Container(
+                  width: 38,
+                  height: 38,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: colors.primaryContainer,
+                  ),
+                  child: busy
+                      ? _webdavProgress(18, colors.onPrimaryContainer)
+                      : Icon(icon, size: 20, color: colors.onPrimaryContainer),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Icon(Icons.cloud_download_outlined, size: 18),
-                      const SizedBox(width: 6),
-                      Text("Download".tl),
+                      Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: colors.onSurface,
+                        ),
+                      ),
+                      const SizedBox(height: 1),
+                      Text(
+                        subtitle,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: colors.onSurfaceVariant,
+                        ),
+                      ),
                     ],
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 16),
-            Center(
-              child: Button.filled(
-                isLoading: isSaving,
-                onPressed: _saveConfig,
-                child: Text("Save".tl),
-              ),
-            ),
-          ],
-        ).paddingHorizontal(16),
+          ),
+        ),
       ),
     );
   }
@@ -862,6 +1403,8 @@ class _WebdavSyncOptionsState extends State<_WebdavSyncOptions> {
 
   bool syncLocalComics = true;
 
+  bool syncLocalComicImages = false;
+
   @override
   void initState() {
     super.initState();
@@ -886,6 +1429,7 @@ class _WebdavSyncOptionsState extends State<_WebdavSyncOptions> {
     );
     useProxy = appdata.settings['webdavUseProxy'] != false;
     syncLocalComics = appdata.settings['syncLocalComics'] != false;
+    syncLocalComicImages = appdata.settings['syncLocalComicImages'] == true;
   }
 
   void _onChanged() {
@@ -954,6 +1498,29 @@ class _WebdavSyncOptionsState extends State<_WebdavSyncOptions> {
     });
   }
 
+  void onSyncLocalComicImagesChanged(bool value) {
+    if (!value) {
+      _setSyncLocalComicImages(false);
+      return;
+    }
+    showConfirmDialog(
+      context: context,
+      title: "Turn on this experimental feature?".tl,
+      content:
+          "Image packs are uploaded and downloaded with every sync. The first sync can take a long time and uses more data and cloud storage."
+              .tl,
+      confirmText: "Turn on",
+      icon: Icons.science_outlined,
+      onConfirm: () => _setSyncLocalComicImages(true),
+    );
+  }
+
+  void _setSyncLocalComicImages(bool value) {
+    appdata.settings['syncLocalComicImages'] = value;
+    appdata.saveData();
+    if (mounted) setState(() => syncLocalComicImages = value);
+  }
+
   @override
   Widget build(BuildContext context) {
     return Column(
@@ -1015,6 +1582,33 @@ class _WebdavSyncOptionsState extends State<_WebdavSyncOptions> {
           ),
         if (widget.showAdvanced)
           ListTile(
+            // DataSync skips image packs unless the local-comic manifest syncs.
+            enabled: syncLocalComics,
+            title: Row(
+              children: [
+                Flexible(child: Text("Sync Local Comic Images".tl)),
+                const SizedBox(width: 8),
+                Opacity(
+                  opacity: syncLocalComics ? 1 : 0.38,
+                  child: const _ExperimentalBadge(),
+                ),
+              ],
+            ),
+            subtitle: Text(
+              [
+                "Image files are uploaded too, which means more data and slower sync. When off, only records sync and image packs must be downloaded or imported on each device."
+                    .tl,
+                if (!syncLocalComics) "Turn on Sync Local Comics first.".tl,
+              ].join('\n'),
+              style: const TextStyle(fontSize: 12),
+            ),
+            trailing: Switch(
+              value: syncLocalComicImages,
+              onChanged: syncLocalComics ? onSyncLocalComicImagesChanged : null,
+            ),
+          ),
+        if (widget.showAdvanced)
+          ListTile(
             title: Text("Skip Sync Items".tl),
             subtitle: Text(
               _skipSyncSummary(),
@@ -1037,6 +1631,35 @@ class _WebdavSyncOptionsState extends State<_WebdavSyncOptions> {
             trailing: Switch(value: useProxy, onChanged: onUseProxyChanged),
           ),
       ],
+    );
+  }
+}
+
+class _ExperimentalBadge extends StatelessWidget {
+  const _ExperimentalBadge();
+
+  @override
+  Widget build(BuildContext context) {
+    final color = context.isDarkMode
+        ? const Color(0xfff0be6c)
+        : const Color(0xff8a5a00);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.16),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
+        child: Text(
+          "Experimental".tl,
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w600,
+            height: 1.5,
+            color: color,
+          ),
+        ),
+      ),
     );
   }
 }

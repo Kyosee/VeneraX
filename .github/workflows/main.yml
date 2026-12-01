@@ -23,6 +23,11 @@ on:
           - harmonyos
           - native-cache
           - mobile-preview
+          - android-windows-preview
+      preview_windows:
+        description: "Include Windows x64 in the Android and HarmonyOS preview"
+        type: boolean
+        default: false
       appimage_run_id:
         description: "Existing build run to test AppImages without rebuilding (platform: linux)"
         type: string
@@ -74,6 +79,8 @@ jobs:
       # Step 2: Build the Flutter macOS app
       - name: Build Flutter macOS App
         run: flutter build macos --release
+      - name: Verify packaged Rust OCR framework
+        run: python3 native/ocr/verify.py --apple-app build/macos/Build/Products/Release/venera.app
       - name: Report native target timings
         if: ${{ !cancelled() }}
         continue-on-error: true
@@ -123,7 +130,11 @@ jobs:
         with:
           platform: apple
       - run: flutter pub get
+      - name: Prepare Rust for iOS OCR
+        run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
       - run: flutter build ios --release --no-codesign
+      - name: Verify packaged Rust OCR framework
+        run: python3 native/ocr/verify.py --apple-app build/ios/iphoneos/Runner.app
       - run: |
           mkdir -p build/ios/iphoneos/Payload
           mv build/ios/iphoneos/Runner.app build/ios/iphoneos/Payload
@@ -140,7 +151,7 @@ jobs:
           path: result/
   Build_Android:
     runs-on: ubuntu-22.04
-    if: ${{ github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'android' || inputs.platform == 'mobile-preview' }}
+    if: ${{ github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'android' || inputs.platform == 'mobile-preview' || inputs.platform == 'android-windows-preview' }}
     steps:
       - uses: actions/checkout@v7
       - run: rm -rf /opt/hostedtoolcache
@@ -178,7 +189,7 @@ jobs:
               printf 'keyAlias=%s\n' "$KEY_ALIAS"
               printf 'keyPassword=%s\n' "$KEY_PASSWORD"
             } > android/key.properties
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: 'oracle'
           java-version: '17'
@@ -186,6 +197,11 @@ jobs:
       - name: Prepare published Android rhttp
         run: bash .github/scripts/android-rhttp.sh
       - run: flutter build apk --release
+      - name: Verify Rust OCR in every APK ABI
+        run: |
+          for apk in build/app/outputs/apk/release/*.apk; do
+            python3 native/ocr/verify.py --apk "$apk"
+          done
       - name: Verify packaged rhttp libraries
         if: env.VENERAX_ANDROID_RHTTP != ''
         run: |
@@ -284,7 +300,7 @@ jobs:
           retention-days: 7
   Build_Windows:
     runs-on: windows-latest
-    if: ${{ github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'windows' }}
+    if: ${{ github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'windows' || (inputs.platform == 'mobile-preview' && inputs.preview_windows) || inputs.platform == 'android-windows-preview' }}
     steps:
       - uses: actions/checkout@v7
       - name: install dependencies
@@ -293,6 +309,8 @@ jobs:
           pip install httpx
       - name: Install Inno Setup
         run: choco install innosetup --no-progress
+      - name: Prepare Rust for Windows x64 OCR
+        run: rustup target add x86_64-pc-windows-msvc
       - uses: ./.github/actions/onnx-prebuilt
         with:
           platform: windows-x64
@@ -308,6 +326,8 @@ jobs:
         run: |
           flutter pub get
           python windows/build.py
+      - name: Verify OCR in the portable, installed and updated app
+        run: python windows/verify_ocr_packages.py
       - name: Report native project timings
         if: ${{ !cancelled() }}
         continue-on-error: true
@@ -333,6 +353,11 @@ jobs:
         with:
           platform: linux-x64
       - run: python3 debian/build.py x64
+      - name: Verify packaged Rust OCR
+        run: >-
+          flutter test --no-pub --dart-define=VENERAX_TEST_OCR_NATIVE=true
+          --dart-define=VENERAX_TEST_OCR_LIBRARY=$PWD/build/linux/x64/release/bundle/lib/libvenera_ocr.so
+          test/ocr_detector_preprocess_test.dart
       - name: Build AppImage
         run: python3 linux/appimage/build.py x64
       - uses: actions/upload-artifact@v7
@@ -391,6 +416,11 @@ jobs:
         with:
           platform: linux-arm64
       - run: python3 debian/build.py arm64
+      - name: Verify packaged Rust OCR
+        run: >-
+          flutter test --no-pub --dart-define=VENERAX_TEST_OCR_NATIVE=true
+          --dart-define=VENERAX_TEST_OCR_LIBRARY=$PWD/build/linux/arm64/release/bundle/lib/libvenera_ocr.so
+          test/ocr_detector_preprocess_test.dart
       - name: Build AppImage
         run: python3 linux/appimage/build.py arm64
       - uses: actions/upload-artifact@v7
@@ -451,7 +481,7 @@ jobs:
           echo "rhttp=ohos-rhttp-linux-$OHOS_CLI_VERSION-$ABI-$rhttp-$rust-$wrapper" >> "$GITHUB_OUTPUT"
       - name: Restore ONNX Runtime
         id: onnx
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           key: ${{ steps.inputs.outputs.onnx }}
           path: |
@@ -459,7 +489,7 @@ jobs:
             ${{ runner.temp }}/venerax-ohos/ohos/entry/src/main/resources/rawfile/onnxruntime
       - name: Restore rhttp
         id: rhttp
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           key: ${{ steps.inputs.outputs.rhttp }}
           path: ${{ runner.temp }}/venerax-ohos/ohos/entry/libs/${{ env.ABI }}/librhttp.so
@@ -477,7 +507,7 @@ jobs:
           printf '%s  %s\n' "$ARCHIVE_SHA256" "$archive" | sha256sum --check --strict -
           tar -xzf "$archive" -C "$VENERAX_OHOS_CHECKOUT/ohos/entry" \
             "libs/$ABI/libonnxruntime.so" src/main/resources/rawfile/onnxruntime/{LICENSE,ThirdPartyNotices.txt}
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '21'
@@ -486,7 +516,7 @@ jobs:
           node-version: '22'
       - name: Cache official HarmonyOS tool archive
         id: ohos_tools
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: ${{ runner.temp }}/commandline-tools-linux.zip
           key: harmonyos-cli-linux-x64-${{ env.OHOS_CLI_VERSION }}
@@ -503,7 +533,7 @@ jobs:
           curl --fail --location --retry 3 --output "$RUNNER_TEMP/commandline-tools-linux.zip" "$download_url"
       - name: Save official HarmonyOS tool archive
         if: steps.ohos_tools.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: ${{ runner.temp }}/commandline-tools-linux.zip
           key: harmonyos-cli-linux-x64-${{ env.OHOS_CLI_VERSION }}
@@ -541,7 +571,7 @@ jobs:
           pwsh -NoProfile -File tool/build_ohos_rhttp.ps1 -NativeSdk "$DEVECO_STUDIO/sdk/default/openharmony/native" -Abi "$ABI"
       - name: Save rhttp
         if: steps.rhttp.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           key: ${{ steps.inputs.outputs.rhttp }}
           path: ${{ runner.temp }}/venerax-ohos/ohos/entry/libs/${{ env.ABI }}/librhttp.so
@@ -561,7 +591,7 @@ jobs:
           test -s src/main/resources/rawfile/onnxruntime/ThirdPartyNotices.txt
       - name: Save ONNX Runtime
         if: steps.onnx.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           key: ${{ steps.inputs.outputs.onnx }}
           path: |
@@ -574,6 +604,10 @@ jobs:
         if: env.PACKAGE_HAP == 'true'
         shell: pwsh
         run: |
+          rustup toolchain install 1.95 --profile minimal
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot prepare the HarmonyOS Rust toolchain.' }
+          rustup target add --toolchain 1.95 aarch64-unknown-linux-ohos
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot prepare the HarmonyOS Rust target.' }
           & .github/scripts/build-harmonyos.ps1 `
             -Checkout $env:VENERAX_OHOS_CHECKOUT `
             -SourceRepository $env:GITHUB_WORKSPACE `
@@ -615,8 +649,14 @@ jobs:
           warm-only: 'true'
 
   Publish_Mobile_Preview:
-    if: github.event_name == 'workflow_dispatch' && inputs.platform == 'mobile-preview'
-    needs: [Build_Android, Build_HarmonyOS]
+    if: >-
+      ${{ !cancelled() && github.event_name == 'workflow_dispatch'
+          && ((inputs.platform == 'mobile-preview'
+              && needs.Build_Android.result == 'success' && needs.Build_HarmonyOS.result == 'success'
+              && needs.Build_Windows.result == (inputs.preview_windows && 'success' || 'skipped'))
+            || (inputs.platform == 'android-windows-preview'
+              && needs.Build_Android.result == 'success' && needs.Build_Windows.result == 'success')) }}
+    needs: [Build_Android, Build_HarmonyOS, Build_Windows]
     runs-on: ubuntu-22.04
     permissions:
       contents: write
@@ -630,12 +670,19 @@ jobs:
           name: apks
           path: ${{ runner.temp }}/mobile-preview/android
       - uses: actions/download-artifact@v8
+        if: inputs.platform == 'mobile-preview'
         with:
           name: harmonyos_build_arm64
           path: ${{ runner.temp }}/mobile-preview/harmonyos
-      - name: Publish validated Android and HarmonyOS packages
+      - uses: actions/download-artifact@v8
+        if: inputs.preview_windows || inputs.platform == 'android-windows-preview'
+        with:
+          name: windows_build
+          path: ${{ runner.temp }}/mobile-preview/windows
+      - name: Publish validated preview packages
         env:
           GH_TOKEN: ${{ github.token }}
+          PREVIEW_SCOPE: ${{ inputs.platform == 'android-windows-preview' && 'android-windows-preview' || (inputs.preview_windows && 'mobile-windows' || 'mobile') }}
         run: bash .github/scripts/publish-mobile-preview.sh
 
   Test_AppImage:

@@ -252,6 +252,10 @@ class _HistoryPageState extends State<HistoryPage>
   bool get _clearSingleHistoryProgress =>
       appdata.settings['clearReadingProgressOnSingleHistoryDelete'] == true;
 
+  String get _keepReadingProgressMessage =>
+      'This removes records from the history list only. Reading progress and reading time statistics will be kept.'
+          .tl;
+
   Future<History?> _removeHistory(
     History comic, {
     bool clearProgress = false,
@@ -271,12 +275,15 @@ class _HistoryPageState extends State<HistoryPage>
     final clearProgress = histories.length == 1 && _clearSingleHistoryProgress;
     showConfirmDialog(
       context: context,
-      title: "Delete".tl,
+      title: histories.length == 1
+          ? 'Delete 1 history entry?'.tl
+          : 'Delete @c history entries?'.tlParams({'c': histories.length}),
       content: clearProgress
-          ? 'Delete this history entry and clear its reading progress? Reading time statistics will be kept.'
+          ? 'This removes the record from the history list and clears its reading progress according to your settings. Reading time statistics will be kept.'
                 .tl
-          : "Delete @c histories?".tlParams({"c": histories.length}),
-      btnColor: context.colorScheme.error,
+          : _keepReadingProgressMessage,
+      confirmText: histories.length == 1 ? 'Delete record' : 'Delete records',
+      destructive: true,
       onConfirm: () async {
         final historiesToRemove = List<History>.from(histories);
         final removedHistories = <History>[];
@@ -301,14 +308,12 @@ class _HistoryPageState extends State<HistoryPage>
                 : "Deleted @c histories".tlParams({
                     "c": removedHistories.length,
                   }),
-            trailing: TextButton(
-              onPressed: () {
-                for (final comic in removedHistories) {
-                  HistoryManager().addHistory(comic);
-                }
-              },
-              child: Text("Undo".tl),
-            ),
+            actionLabel: 'Undo'.tl,
+            onAction: () {
+              for (final comic in removedHistories) {
+                HistoryManager().addHistory(comic);
+              }
+            },
           );
         }
       },
@@ -331,12 +336,8 @@ class _HistoryPageState extends State<HistoryPage>
         message: clearProgress
             ? 'History and reading progress deleted'.tl
             : "Deleted @c histories".tlParams({"c": 1}),
-        trailing: TextButton(
-          onPressed: () {
-            HistoryManager().addHistory(historyToRestore);
-          },
-          child: Text("Undo".tl),
-        ),
+        actionLabel: 'Undo'.tl,
+        onAction: () => HistoryManager().addHistory(historyToRestore),
       );
     }
   }
@@ -365,22 +366,23 @@ class _HistoryPageState extends State<HistoryPage>
       builder: (context) {
         return ContentDialog(
           title: 'Clear History'.tl,
-          content: Text('Are you sure you want to clear your history?'.tl),
+          compact: true,
+          tone: DialogTone.danger,
+          content: Text(_keepReadingProgressMessage),
           actions: [
-            Button.outlined(
+            OutlinedButton(
               onPressed: () {
                 HistoryManager().clearUnfavoritedHistory();
                 context.pop();
               },
               child: Text('Clear Unfavorited'.tl),
             ),
-            Button.filled(
-              color: context.colorScheme.error,
+            FilledButton(
               onPressed: () {
                 HistoryManager().clearHistory();
                 context.pop();
               },
-              child: Text('Clear'.tl),
+              child: Text('Clear all history'.tl),
             ),
           ],
         );

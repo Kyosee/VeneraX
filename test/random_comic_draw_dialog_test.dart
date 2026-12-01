@@ -7,16 +7,30 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:venera/components/random_comic_draw.dart';
 import 'package:venera/foundation/app.dart';
 import 'package:venera/foundation/appdata.dart';
+import 'package:venera/foundation/comic_source/comic_source.dart';
 import 'package:venera/foundation/comic_type.dart';
 import 'package:venera/foundation/favorites.dart';
 import 'package:venera/foundation/history.dart';
+import 'package:venera/foundation/js_engine.dart';
+import 'package:venera/foundation/local.dart';
 import 'package:venera/foundation/random_comic_scope.dart';
 import 'package:venera/foundation/read_later.dart';
 import 'package:venera/foundation/sqlite_connection.dart';
+import 'package:venera/network/download.dart';
 import 'package:venera/pages/random_comic_draw_dialog.dart';
 import 'package:venera/utils/translations.dart';
 
 late String _coverPath;
+
+class _QueuedDownload extends Fake implements DownloadTask {
+  _QueuedDownload(this.id);
+
+  @override
+  final String id;
+
+  @override
+  ComicType get comicType => ComicType.local;
+}
 
 FavoriteItem _comic(String id, {int type = 123, String? title}) => FavoriteItem(
   id: id,
@@ -213,6 +227,11 @@ void main() {
       image.dispose();
       picture.dispose();
       _coverPath = 'file://${cover.path}';
+      final library = await Directory('${temp.path}/library').create();
+      await File('${temp.path}/local_path').writeAsString(library.path);
+      await JsEngine().init();
+      await ComicSourceManager().init();
+      await LocalManager().init();
       await history.init();
       await favorites.init();
       await readLater.init();
@@ -242,6 +261,8 @@ void main() {
       await appdata.saveData(false);
       await DatabaseGateway.instance.runExclusive(() async {});
       readLater.close();
+      LocalManager().close();
+      JsEngine().dispose();
       favorites.close();
       history.close();
       App.dataPath = originalDataPath;
@@ -267,6 +288,86 @@ void main() {
       await _waitUntil(tester, () => _enabled(tester, 'draw-button'));
       await tester.pumpAndSettle();
     }
+
+    _drawTest('local scope includes every library entry without favorites', (tester) async {
+      final manager = LocalManager();
+      final result = await _open(tester, waitReady: false);
+      await _waitUntil(tester, () => find.text('No favorite comics in this selection').evaluate().isNotEmpty);
+      await _tap(tester, 'draw-scope-toggle');
+      await _tap(tester, 'draw-folder');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Local comics').last);
+      await _waitUntil(tester, () => find.text('No local comics').evaluate().isNotEmpty);
+      expect(_enabled(tester, 'draw-button'), isFalse);
+      await tester.tap(find.byIcon(Icons.close_rounded));
+      await tester.pumpAndSettle();
+      expect(await result.future, isNull);
+      await tester.pumpAndSettle();
+
+      LocalComic entry(String id) => LocalComic(
+        id: id, title: id, subtitle: 'Author', tags: const [],
+        directory: '${manager.path}/$id', cover: 'cover.png',
+        comicType: ComicType.local, chapters: null, downloadedChapters: const [],
+        createdAt: DateTime.utc(2026),
+      );
+      final saved = entry('Readable');
+      final missing = entry('Missing files');
+      final downloading = entry('Downloading');
+      final queued = _QueuedDownload(downloading.id);
+      await tester.runAsync(() async {
+        for (final comic in [saved, downloading]) {
+          await Directory(comic.directory).create();
+          await File(_coverPath.substring('file://'.length))
+              .copy(comic.coverFile.path);
+        }
+        for (final comic in [saved, missing, downloading]) {
+          await manager.add(comic);
+        }
+      });
+      manager.downloadingTasks.add(queued);
+      addTearDown(() {
+        manager.downloadingTasks.remove(queued);
+        for (final comic in [saved, missing, downloading]) {
+          manager.remove(comic.id, comic.comicType);
+        }
+      });
+      final reopened = await _open(tester);
+      expect(find.text('Local comics · All'), findsOneWidget);
+      expect(manager.count, 3);
+      expect(
+        find.descendant(
+          of: _key('draw-scope-toggle'),
+          matching: find.text('${manager.count}'),
+        ),
+        findsOneWidget,
+      );
+      await _tap(tester, 'draw-mode-three');
+      await _draw(tester, revealAll: true);
+      Finder cardTitle(LocalComic comic) => find.descendant(
+        of: find.byType(RandomComicDrawStage),
+        matching: find.text(comic.title),
+      );
+      for (final comic in [saved, missing, downloading]) {
+        expect(cardTitle(comic), findsOneWidget);
+      }
+      for (var i = 0; i < 3; i++) {
+        if (find.descendant(
+          of: _key('draw-card-$i'),
+          matching: find.text(missing.title),
+        ).evaluate().isNotEmpty) {
+          await _tap(tester, 'draw-card-$i');
+          break;
+        }
+      }
+      await tester.pumpAndSettle();
+      await _tap(tester, 'draw-read');
+      final selected = await reopened.future;
+      expect(selected?.id, missing.id);
+      expect(selected?.sourceKey, missing.sourceKey);
+      expect(selected?.cover, 'file://${missing.coverFile.path}');
+      expect(favorites.getAllComics(), isEmpty);
+      expect(tester.takeException(), isNull);
+    });
 
     _drawTest('single draw returns the real favorite', (tester) async {
       final comic = _comic('only');
@@ -409,8 +510,8 @@ void main() {
         final result = await _open(tester);
         await _tap(tester, 'draw-scope-toggle');
         expect(
-          tester.state<FormFieldState<String?>>(_key('draw-folder')).value,
-          'B',
+          find.descendant(of: _key('draw-folder'), matching: find.text('B')),
+          findsOneWidget,
         );
         expect(
           tester
@@ -433,8 +534,8 @@ void main() {
         await _open(tester);
         await _tap(tester, 'draw-scope-toggle');
         expect(
-          tester.state<FormFieldState<String?>>(_key('draw-folder')).value,
-          isNull,
+          find.descendant(of: _key('draw-folder'), matching: find.text('All favorites')),
+          findsWidgets,
         );
         expect(
           tester
@@ -545,14 +646,22 @@ void main() {
           final dialog = tester.getRect(dialogSurface);
           final stageSize = tester.getSize(stage);
           final deckSize = tester.getSize(deckCard);
+          final cardBacks = find.descendant(
+            of: stage,
+            matching: find.byIcon(Icons.auto_stories_outlined),
+          );
+          expect(cardBacks, findsOneWidget);
           for (final mode in ['draw-mode-three', 'draw-mode-single']) {
             await _tap(tester, mode);
             await tester.pumpAndSettle();
             expect(tester.getRect(dialogSurface), dialog);
             expect(tester.getSize(stage), stageSize);
             expect(tester.getSize(deckCard), deckSize);
+            expect(cardBacks, findsNWidgets(mode == 'draw-mode-three' ? 3 : 1));
           }
           await _draw(tester);
+          expect(_key('draw-card-0'), findsOneWidget);
+          expect(_key('draw-card-1'), findsNothing);
           expect(tester.getRect(dialogSurface), dialog);
           expect(tester.getSize(stage), stageSize);
           await _tap(tester, 'draw-mode-three');

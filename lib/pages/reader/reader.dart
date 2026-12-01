@@ -51,6 +51,7 @@ import 'package:venera/foundation/tv_platform.dart';
 import 'package:venera/foundation/wide_page_split.dart';
 import 'package:venera/network/download.dart';
 import 'package:venera/network/images.dart';
+import 'package:venera/pages/favorites/favorites_page.dart' show addFavorite;
 import 'package:venera/pages/image_favorites_page/image_favorites_page.dart';
 import 'package:venera/pages/reader/auto_page_turning_button.dart';
 import 'package:venera/pages/reader/auto_scroll_activity.dart';
@@ -499,6 +500,30 @@ class _ReaderState extends State<Reader>
     if (mounted) setState(() {});
   }
 
+  bool _changingImageTranslation = false;
+
+  Future<void> toggleImageTranslation() async {
+    if (_changingImageTranslation) return;
+    _changingImageTranslation = true;
+    try {
+      final changed = await TranslationGuidePage.requestComicChange(
+        context,
+        cid,
+        type.sourceKey,
+        !ImageTranslationService.isEnabledForComic(cid, type.sourceKey),
+      );
+      if (!mounted) return;
+      if (changed) showOriginalPages = false;
+      // The guide may also change this comic's languages before it is closed.
+      PaintingBinding.instance.imageCache.clear();
+      PaintingBinding.instance.imageCache.clearLiveImages();
+      update();
+      if (_scaffoldState?.mounted == true) _scaffoldState!.update();
+    } finally {
+      _changingImageTranslation = false;
+    }
+  }
+
   /// A background page translation finished: rebuild so the affected page's
   /// provider identity changes and the translated image swaps in.
   void _onPageTranslated() {
@@ -819,6 +844,8 @@ class _ReaderState extends State<Reader>
         if (scaffold?.mounted == true) scaffold!.toggleNightMode();
       case ShortcutAction.collectImage:
         if (scaffold?.mounted == true) scaffold!.addImageFavorite();
+      case ShortcutAction.toggleImageTranslation:
+        unawaited(toggleImageTranslation());
       case ShortcutAction.toggleFullscreen:
       case ShortcutAction.toggleWindow:
         break;
@@ -1821,6 +1848,20 @@ enum ReaderMode {
   }
 }
 
+class _ReaderImageTarget {
+  const _ReaderImageTarget({
+    required this.provider,
+    required this.chapter,
+    required this.maxPage,
+    required this.coverKey,
+  });
+
+  final ReaderImageProvider provider;
+  final int chapter;
+  final int maxPage;
+  final String coverKey;
+}
+
 abstract interface class _ImageViewController {
   void toPage(int page);
 
@@ -1860,7 +1901,5 @@ abstract interface class _ImageViewController {
   /// stand down to avoid false triggers.
   bool get isImageZoomed;
 
-  Future<Uint8List?> getImageByOffset(Offset offset);
-
-  String? getImageKeyByOffset(Offset offset);
+  _ReaderImageTarget? getImageTargetByOffset(Offset offset);
 }

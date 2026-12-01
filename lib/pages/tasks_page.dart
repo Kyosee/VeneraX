@@ -159,15 +159,18 @@ class _TasksPageState extends State<TasksPage>
   void _clearAllHistory() {
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text("Clear History".tl),
+      builder: (context) => ContentDialog(
+        title: "Clear History".tl,
+        compact: true,
+        tone: DialogTone.danger,
+        icon: Icons.delete_outline,
         content: Text("Delete all task history?".tl),
         actions: [
-          TextButton(
+          OutlinedButton(
             onPressed: () => Navigator.pop(context),
             child: Text("Cancel".tl),
           ),
-          TextButton(
+          FilledButton(
             onPressed: () {
               dataSyncManager.clearHistory();
               followUpdateManager.clearHistory();
@@ -198,6 +201,7 @@ class _TasksPageState extends State<TasksPage>
       case 'follow_update':
         followUpdateManager.removeTask(id);
       case 'history_refresh':
+      case 'favorite_refresh':
         historyRefreshManager.removeTask(id);
       case 'related_source':
         relatedSourceManager.removeTask(id);
@@ -343,8 +347,10 @@ class _TasksPageState extends State<TasksPage>
               : historyRefreshManager.currentTasks)
         TaskListEntry(
           id: 'history_refresh:${task.id}',
-          title: '',
-          category: 'History Refresh',
+          title: task.favoriteFolder ?? '',
+          category: task.favoriteFolder == null
+              ? 'History Refresh'
+              : 'Update Comics Info',
           status: task.status.name,
           time: history ? task.finishedAt ?? task.createdAt : task.createdAt,
           builder: (_) => buildHistoryRefreshTaskCard(task, expanded: false),

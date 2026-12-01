@@ -75,8 +75,32 @@ class SliverGridDelegateWithFixedHeight extends SliverGridDelegate {
   }
 }
 
+double _briefComicTitleHeight(BuildContext context, {bool scaled = true}) {
+  final painter = TextPainter(
+    text: TextSpan(
+      text: '\n',
+      style: DefaultTextStyle.of(
+        context,
+      ).style.merge(const TextStyle(fontWeight: FontWeight.w500)),
+    ),
+    textDirection: Directionality.of(context),
+    textScaler: scaled
+        ? MediaQuery.textScalerOf(context)
+        : TextScaler.noScaling,
+    locale: Localizations.maybeLocaleOf(context),
+  )..layout();
+  final height = painter.height;
+  painter.dispose();
+  return height;
+}
+
 class SliverGridDelegateWithComics extends SliverGridDelegate {
-  SliverGridDelegateWithComics();
+  SliverGridDelegateWithComics(BuildContext context)
+    : titleHeight = _briefComicTitleHeight(context),
+      originalTitleHeight = _briefComicTitleHeight(context, scaled: false) / 2;
+
+  final double titleHeight;
+  final double originalTitleHeight;
 
   final bool useBriefMode = appdata.settings['comicDisplayMode'] == 'brief';
 
@@ -128,7 +152,10 @@ class SliverGridDelegateWithComics extends SliverGridDelegate {
       constraints.crossAxisExtent - crossAxisSpacing * (crossAxisCount - 1),
     );
     final double childCrossAxisExtent = usableCrossAxisExtent / crossAxisCount;
-    final double childMainAxisExtent = childCrossAxisExtent / childAspectRatio;
+    final double childMainAxisExtent =
+        childCrossAxisExtent / childAspectRatio +
+        titleHeight -
+        originalTitleHeight;
     return SliverGridRegularTileLayout(
       crossAxisCount: crossAxisCount,
       mainAxisStride: childMainAxisExtent,
@@ -143,7 +170,9 @@ class SliverGridDelegateWithComics extends SliverGridDelegate {
   bool shouldRelayout(covariant SliverGridDelegate oldDelegate) {
     if (oldDelegate is! SliverGridDelegateWithComics) return true;
     if (oldDelegate.scale != scale ||
-        oldDelegate.useBriefMode != useBriefMode) {
+        oldDelegate.useBriefMode != useBriefMode ||
+        oldDelegate.titleHeight != titleHeight ||
+        oldDelegate.originalTitleHeight != originalTitleHeight) {
       return true;
     }
     return false;

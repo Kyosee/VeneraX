@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:venera/foundation/appdata.dart';
+import 'package:venera/utils/data.dart';
 import 'package:venera/utils/data_sync.dart';
 import 'package:venera/utils/translations.dart';
 
@@ -90,9 +91,11 @@ class _OnboardingWebdavDialogState extends State<OnboardingWebdavDialog> {
         final result = await DataSync().downloadData(userRestore: true);
         if (result.error) {
           if (mounted) {
+            final detail = result.subData;
             setState(
-              () => _error =
-                  'Restore failed. Your connection is saved; retry now or restore later in Settings.',
+              () => _error = detail is BackupDatabaseException
+                  ? detail.localizedMessage
+                  : 'Restore failed. Your connection is saved; retry now or restore later in Settings.',
             );
           }
           return;

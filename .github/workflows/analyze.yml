@@ -10,8 +10,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Check Issue triage
-        run: node --test .github/scripts/issue-triage.test.mjs
+      - name: Check Issue automation
+        run: node --test .github/scripts/issue-triage.test.mjs .github/scripts/issue-timeout.test.mjs
       - name: Check AppImage packaging
         run: |
           python3 -m unittest discover -s debian -p 'test_*.py'
@@ -30,6 +30,10 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
+      - name: Check pinned ONNX archive downloads
+        run: python -m unittest discover -s tool -p test_onnx_prebuilt.py
+      - name: Check OCR cross-platform build tooling
+        run: python -m unittest discover -s native/ocr -p 'test_*.py'
       - name: Check incremental updates
         run: |
           python -m pip install --disable-pip-version-check bsdiff4==1.2.6
@@ -60,18 +64,28 @@ jobs:
           test/comic_state_repository_test.dart
           test/comic_cover_refresh_test.dart
           test/comic_detail_cover_provider_test.dart
+          test/comic_title_layout_test.dart
+          test/comic_description_row_test.dart
+          test/language_tag_display_test.dart
           test/avif_frame_decode_guard_test.dart
           test/avif_input_test.dart
           test/avif_reader_test.dart
           test/comic_collection_store_test.dart
           test/export_app_data_test.dart
+          test/backup_export_dialog_test.dart
+          test/backup_source_types_test.dart
           test/venera_comics_export_test.dart
           test/webdav_custom_covers_test.dart
           test/sync_skip_test.dart
           test/history_single_delete_test.dart
+          test/message_dialog_test.dart
+          test/favorites_dialog_test.dart
           test/favorites_scroll_position_test.dart
+          test/translation_guide_test.dart
           test/reader_rotation_transition_test.dart
           test/reader_settings_search_test.dart
+          test/reader_image_actions_test.dart
+          test/ocr_detector_preprocess_test.dart
           test/continuous_reader_navigation_test.dart
           test/continuous_reader_repivot_test.dart
           test/continuous_reader_rtl_test.dart

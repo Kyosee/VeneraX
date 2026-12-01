@@ -539,14 +539,18 @@ class _BodyState extends State<_Body> {
         await Process.run("code", [source.filePath], runInShell: true);
         await showDialog(
           context: App.rootContext,
-          builder: (context) => AlertDialog(
-            title: Text("Reload Configs".tl),
+          builder: (context) => ContentDialog(
+            title: "Reload Configs".tl,
+            compact: true,
+            tone: DialogTone.confirm,
+            icon: Icons.refresh,
+            content: const SizedBox.shrink(),
             actions: [
-              TextButton(
+              OutlinedButton(
                 onPressed: () => Navigator.pop(context),
                 child: Text("Cancel".tl),
               ),
-              TextButton(
+              FilledButton(
                 onPressed: () async {
                   Navigator.pop(context);
                   await ComicSourceManager().reload();

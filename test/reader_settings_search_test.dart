@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:venera/components/components.dart';
 import 'package:venera/foundation/app.dart';
 import 'package:venera/foundation/appdata.dart';
+import 'package:venera/foundation/image_translation/translation_config.dart';
 import 'package:venera/pages/settings/settings_page.dart';
 import 'package:venera/utils/translations.dart';
 
@@ -30,6 +31,7 @@ void main() {
     appdata.settings['readerNightMode'] = false;
     appdata.settings['readerNightModeFollowSystem'] = false;
     appdata.settings['showPageNumberInReader'] = true;
+    appdata.settings['longPressAction'] = 'menu';
   });
 
   Future<void> open(
@@ -69,7 +71,9 @@ void main() {
     ('zh-CN', '在渲染时锐化模糊图像或调整清晰度'),
     ('zh-TW', '在算圖時銳化模糊圖像或調整清晰度'),
   ]) {
-    testWidgets('image enhancement shows its description in $locale', (tester) async {
+    testWidgets('image enhancement shows its description in $locale', (
+      tester,
+    ) async {
       appdata.settings['language'] = locale;
       await open(tester);
       final section = find.text('Image processing / enhancement'.tl);
@@ -78,6 +82,78 @@ void main() {
       await tester.tap(section);
       await tester.pumpAndSettle();
       expect(find.text(description), findsOneWidget);
+    });
+  }
+
+  for (final scope in ['global', 'device', 'comic']) {
+    testWidgets('long press action edits the $scope scope', (tester) async {
+      if (scope != 'global') {
+        appdata.settings.setEnabledDeviceSpecificSettings(true);
+        appdata.settings.setDeviceReaderSetting('longPressAction', 'none');
+      }
+      if (scope == 'comic') {
+        appdata.settings.setEnabledComicSpecificSettings(
+          'comic',
+          'source',
+          true,
+        );
+      }
+      final changed = <String>[];
+      await open(tester, onChanged: changed.add);
+      await search(tester, 'Long press action');
+      await select(tester, 'Long press action');
+      expect(find.text('Long press zoom position'), findsNothing);
+      expect(
+        find.text(scope == 'global' ? 'Image actions' : 'Not enable'),
+        findsOneWidget,
+      );
+      await tester.runAsync(() async {
+        await tester.tap(find.widgetWithText(ListTile, 'Long press action'));
+      });
+      await tester.pumpAndSettle();
+      await tester.runAsync(() async {
+        await tester.tap(find.text('Zoom image').last);
+        await appdata.saveData(false);
+      });
+      await tester.pumpAndSettle();
+      expect(
+        appdata.settings.getReaderSetting('comic', 'source', 'longPressAction'),
+        'zoom',
+      );
+      expect(
+        appdata.settings['longPressAction'],
+        scope == 'global' ? 'zoom' : 'menu',
+      );
+      if (scope == 'comic') {
+        expect(
+          appdata.settings.getDeviceReaderSetting('longPressAction'),
+          'none',
+        );
+      }
+      expect(find.text('Long press zoom position'), findsOneWidget);
+      expect(changed, ['longPressAction']);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
+  for (final locale in ['en-US', 'zh-CN', 'zh-TW']) {
+    testWidgets('hidden long press zoom option links to action in $locale', (
+      tester,
+    ) async {
+      appdata.settings['language'] = locale;
+      await open(tester);
+      await search(tester, 'Long press zoom position'.tl);
+      await select(tester, 'Long press zoom position');
+      expect(find.text('Long press action'.tl).hitTestable(), findsOneWidget);
+      expect(find.text('Image actions'.tl), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('settings-search-highlight')),
+        findsOneWidget,
+      );
+      expect(appdata.settings['longPressAction'], 'menu');
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
     });
   }
 
@@ -194,6 +270,54 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
+
+  for (final viaLanguages in [false, true]) {
+    testWidgets(
+      'model management reports changes through the language shortcut: $viaLanguages',
+      (tester) async {
+        const key = TranslationConfig.bubbleEnhancementKey;
+        final previous = appdata.settings[key];
+        addTearDown(() => appdata.settings[key] = previous);
+        final changed = <String>[];
+        await open(tester, onChanged: changed.add);
+        await search(tester, 'AI Translation');
+        await select(tester, 'AI Translation');
+        await tester.tap(find.text('AI Translation'));
+        await tester.pumpAndSettle();
+        final section = find.text('Models & languages');
+        await tester.ensureVisible(section);
+        await tester.pumpAndSettle();
+        await tester.tap(section);
+        await tester.pumpAndSettle();
+        final models = find.widgetWithText(
+          ListTile,
+          viaLanguages ? 'Custom languages' : 'Model management',
+        );
+        await tester.ensureVisible(models);
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.descendant(of: models, matching: find.text('Manage')),
+        );
+        await tester.pumpAndSettle();
+        if (viaLanguages) {
+          await tester.tap(find.widgetWithText(ListTile, 'Model management'));
+          await tester.pumpAndSettle();
+        }
+        expect(find.byType(TranslationModelsPage), findsOneWidget);
+        appdata.settings[key] = !TranslationConfig.bubbleEnhancementEnabled;
+        expect(changed, isEmpty);
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        expect(find.byType(TranslationModelsPage), findsNothing);
+        if (viaLanguages) {
+          await tester.pageBack();
+          await tester.pumpAndSettle();
+        }
+        expect(changed, [key]);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
 
   testWidgets(
     'sidebar search fits above the keyboard and back closes only the sidebar',

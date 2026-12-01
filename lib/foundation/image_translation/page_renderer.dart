@@ -2,34 +2,64 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:flutter/painting.dart';
+import 'package:flutter/foundation.dart' show compute, visibleForTesting;
+import 'package:flutter/widgets.dart';
+import 'package:venera/foundation/image_translation/inpaint.dart';
 import 'package:venera/foundation/image_translation/translation_types.dart';
 
-/// Renders the translated page: draws [decoded] as the base, then lays each
-/// region's translated text over it. Returns PNG bytes.
-///
-/// In [InpaintMode.patch] the base is the untouched original and each region is
-/// covered with an opaque rounded plate in the sampled background colour (the
-/// legacy look). In [InpaintMode.smart] the caller has already
-/// erased the original lettering in [decoded.pixels], so the base is clean and
-/// each region only gets a backing plate where the placed text would otherwise
-/// be hard to read against the artwork.
+/// Erases source strokes on a worker isolate, then fits each translation in
+/// the independent layout rectangle. Difficult backgrounds keep a small backing
+/// behind the translated glyphs so every usable translation remains readable.
 Future<Uint8List> renderTranslatedPage(
   Uint8List originalBytes,
   RgbaImage decoded,
   List<TranslatedRegion> regions, {
   InpaintMode mode = InpaintMode.smart,
+  void Function(List<TranslatedRegion>)? onSkipped,
 }) async {
-  var base = await _baseImage(originalBytes, decoded, mode);
+  var visible = List<int>.empty();
+  var backed = <int>{};
+  if (regions.isNotEmpty) {
+    var (cleaned, indices, fallback) = await compute(_cleanPage, (
+      decoded,
+      regions,
+      mode,
+    ));
+    decoded = cleaned;
+    visible = indices;
+    backed = fallback.toSet();
+  }
+  if (onSkipped != null) {
+    var displayed = visible.toSet();
+    onSkipped([
+      for (var i = 0; i < regions.length; i++)
+        if (!displayed.contains(i)) regions[i],
+    ]);
+  }
+  var base = await _baseImage(decoded);
+  final layouts = translationLayoutRects(regions);
   try {
     var recorder = ui.PictureRecorder();
     var canvas = ui.Canvas(recorder);
     canvas.drawImage(base, ui.Offset.zero, ui.Paint());
-    for (var region in regions) {
-      if (mode == InpaintMode.patch) {
-        _drawPatchRegion(canvas, region);
+    for (var index in visible) {
+      var region = regions[index];
+      final layout = layouts[index];
+      if (backed.contains(index)) {
+        final dark = _regionIsDark(decoded, region.rect);
+        _drawText(
+          canvas,
+          region,
+          layout,
+          dark ? const ui.Color(0xFFF5F5F5) : const ui.Color(0xFF202020),
+          background: dark
+              ? const ui.Color(0xFF202020)
+              : const ui.Color(0xFFF5F5F5),
+        );
+      } else if (mode == InpaintMode.patch) {
+        _drawText(canvas, region, layout, ui.Color(region.textColor));
       } else {
-        _drawErasedRegion(canvas, decoded, region);
+        _drawErasedRegion(canvas, decoded, region, layout);
       }
     }
     var picture = recorder.endRecording();
@@ -37,9 +67,7 @@ Future<Uint8List> renderTranslatedPage(
     picture.dispose();
     try {
       var data = await rendered.toByteData(format: ui.ImageByteFormat.png);
-      if (data == null) {
-        throw Exception('Failed to encode translated page');
-      }
+      if (data == null) throw Exception('Failed to encode translated page');
       return data.buffer.asUint8List();
     } finally {
       rendered.dispose();
@@ -49,40 +77,86 @@ Future<Uint8List> renderTranslatedPage(
   }
 }
 
-/// The base image to draw under the text. patch mode re-decodes the pristine
-/// original at the working resolution; the erase modes draw [decoded] itself,
-/// whose pixels were already cleaned by the inpainter.
-Future<ui.Image> _baseImage(
-  Uint8List originalBytes,
-  RgbaImage decoded,
-  InpaintMode mode,
-) async {
-  if (mode != InpaintMode.patch) {
-    var buffer = await ui.ImmutableBuffer.fromUint8List(decoded.pixels);
-    var descriptor = ui.ImageDescriptor.raw(
-      buffer,
-      width: decoded.width,
-      height: decoded.height,
-      pixelFormat: ui.PixelFormat.rgba8888,
-    );
-    var codec = await descriptor.instantiateCodec();
-    var frame = await codec.getNextFrame();
+(RgbaImage, List<int>, List<int>) _cleanPage(
+  (RgbaImage, List<TranslatedRegion>, InpaintMode) work,
+) {
+  var (image, regions, mode) = work;
+  var visible = <int>[];
+  var backed = <int>[];
+  final source = RgbaImage(
+    image.width,
+    image.height,
+    Uint8List.fromList(image.pixels),
+  );
+  final textRegions = <(int, int, int, int), IntRect>{
+    for (final region in regions)
+      for (final r in region.eraseRects) (r.left, r.top, r.right, r.bottom): r,
+  }.values.toList();
+  final erased = <(int, int, int, int), bool>{};
+  for (var index = 0; index < regions.length; index++) {
+    var region = regions[index];
+    if (region.text.trim().isEmpty ||
+        region.rect.width <= 4 ||
+        region.rect.height <= 4) {
+      continue;
+    }
+    var complete = region.eraseRects.isNotEmpty;
+    for (var line in region.eraseRects) {
+      final key = (line.left, line.top, line.right, line.bottom);
+      if (erased.containsKey(key)) {
+        complete = complete && erased[key]!;
+        continue;
+      }
+      var flat = mode == InpaintMode.patch;
+      var mask = TextInpainter.computeMask(
+        source,
+        line,
+        flatFill: flat,
+        textRegions: textRegions,
+      );
+      if (mask == null && flat) {
+        flat = false;
+        mask = TextInpainter.computeMask(
+          source,
+          line,
+          textRegions: textRegions,
+        );
+      }
+      erased[key] = mask != null;
+      if (mask == null) {
+        complete = false;
+      } else if (flat) {
+        TextInpainter.fillWithBackground(image, mask);
+      } else {
+        TextInpainter.eraseWithMask(image, mask);
+      }
+    }
+    // A difficult line must not suppress the whole translation. Keep the art
+    // in that line and back only the translated glyphs where it is drawn.
+    if (!complete) {
+      backed.add(index);
+    }
+    visible.add(index);
+  }
+  return (image, visible, backed);
+}
+
+Future<ui.Image> _baseImage(RgbaImage decoded) async {
+  var buffer = await ui.ImmutableBuffer.fromUint8List(decoded.pixels);
+  var descriptor = ui.ImageDescriptor.raw(
+    buffer,
+    width: decoded.width,
+    height: decoded.height,
+    pixelFormat: ui.PixelFormat.rgba8888,
+  );
+  var codec = await descriptor.instantiateCodec();
+  try {
+    return (await codec.getNextFrame()).image;
+  } finally {
     codec.dispose();
     descriptor.dispose();
     buffer.dispose();
-    return frame.image;
   }
-  var buffer = await ui.ImmutableBuffer.fromUint8List(originalBytes);
-  var descriptor = await ui.ImageDescriptor.encoded(buffer);
-  var codec = await descriptor.instantiateCodec(
-    targetWidth: decoded.width,
-    targetHeight: decoded.height,
-  );
-  var frame = await codec.getNextFrame();
-  codec.dispose();
-  descriptor.dispose();
-  buffer.dispose();
-  return frame.image;
 }
 
 ui.Rect _rectOf(TranslatedRegion region) => ui.Rect.fromLTRB(
@@ -92,33 +166,66 @@ ui.Rect _rectOf(TranslatedRegion region) => ui.Rect.fromLTRB(
   region.rect.bottom.toDouble(),
 );
 
-/// Legacy patch mode: opaque rounded plate + feathered halo, then the text.
-void _drawPatchRegion(ui.Canvas canvas, TranslatedRegion region) {
-  var rect = _rectOf(region);
-  var background = ui.Color(region.backgroundColor);
-
-  // Coverage margin scales with the region so original text bleeding past the
-  // detected box is still hidden instead of leaving edges poking out.
-  var minSide = math.min(rect.width, rect.height);
-  var margin = math.max(3.0, minSide * 0.14);
-  var core = rect.inflate(margin);
-  var radius = ui.Radius.circular(math.min(margin, 4.0));
-
-  // Feathered halo blends the fill into textured/translucent bubbles; the
-  // opaque core on top still guarantees the original text is covered.
-  var sigma = math.max(1.5, margin * 0.6);
-  canvas.drawRRect(
-    ui.RRect.fromRectAndRadius(core.inflate(sigma * 0.5), radius),
-    ui.Paint()
-      ..color = background
-      ..maskFilter = ui.MaskFilter.blur(ui.BlurStyle.normal, sigma),
-  );
-  canvas.drawRRect(
-    ui.RRect.fromRectAndRadius(core, radius),
-    ui.Paint()..color = background,
-  );
-
-  _drawText(canvas, region, rect, ui.Color(region.textColor));
+/// Detector padding can make adjacent blocks overlap. Divide only that shared
+/// layout space; source erasure keeps the original per-line rectangles.
+@visibleForTesting
+List<ui.Rect> translationLayoutRects(List<TranslatedRegion> regions) {
+  final result = regions.map(_rectOf).toList();
+  for (var i = 0; i < result.length; i++) {
+    if (regions[i].text.trim().isEmpty ||
+        result[i].width <= 4 ||
+        result[i].height <= 4) {
+      continue;
+    }
+    for (var j = i + 1; j < result.length; j++) {
+      if (regions[j].text.trim().isEmpty ||
+          result[j].width <= 4 ||
+          result[j].height <= 4) {
+        continue;
+      }
+      var a = result[i], b = result[j];
+      final overlap = a.intersect(b);
+      if (overlap.width <= 0 || overlap.height <= 0) continue;
+      final across =
+          overlap.width / math.min(a.width, b.width) <=
+          overlap.height / math.min(a.height, b.height);
+      if (across) {
+        final first = a.center.dx <= b.center.dx;
+        final left = first ? a : b, right = first ? b : a;
+        final boundary = (overlap.left + overlap.right) / 2;
+        if (boundary - left.left < 10 || right.right - boundary < 10) continue;
+        final l = ui.Rect.fromLTRB(
+          left.left,
+          left.top,
+          boundary - 1,
+          left.bottom,
+        );
+        final r = ui.Rect.fromLTRB(
+          boundary + 1,
+          right.top,
+          right.right,
+          right.bottom,
+        );
+        result[i] = first ? l : r;
+        result[j] = first ? r : l;
+      } else {
+        final first = a.center.dy <= b.center.dy;
+        final top = first ? a : b, bottom = first ? b : a;
+        final boundary = (overlap.top + overlap.bottom) / 2;
+        if (boundary - top.top < 10 || bottom.bottom - boundary < 10) continue;
+        final t = ui.Rect.fromLTRB(top.left, top.top, top.right, boundary - 1);
+        final btm = ui.Rect.fromLTRB(
+          bottom.left,
+          boundary + 1,
+          bottom.right,
+          bottom.bottom,
+        );
+        result[i] = first ? t : btm;
+        result[j] = first ? btm : t;
+      }
+    }
+  }
+  return result;
 }
 
 /// Erase mode: the base is already clean, so the text only needs a contrast
@@ -128,8 +235,8 @@ void _drawErasedRegion(
   ui.Canvas canvas,
   RgbaImage decoded,
   TranslatedRegion region,
+  ui.Rect rect,
 ) {
-  var rect = _rectOf(region);
   var backgroundIsDark = _regionIsDark(decoded, region.rect);
   var textColor = backgroundIsDark
       ? const ui.Color(0xFFF5F5F5)
@@ -176,6 +283,7 @@ void _drawText(
   ui.Rect rect,
   ui.Color color, {
   ui.Color? outline,
+  ui.Color? background,
 }) {
   if (rect.width <= 4 || rect.height <= 4 || region.text.trim().isEmpty) {
     return;
@@ -183,20 +291,44 @@ void _drawText(
   canvas.save();
   canvas.clipRect(rect);
   try {
-    if (_prefersVertical(region.text, rect)) {
+    final columns = sourceTranslationColumns(region, rect);
+    if (columns.isNotEmpty) {
+      for (final column in columns) {
+        final step = column.rect.height / column.glyphs.length;
+        _paintVerticalColumn(
+          canvas,
+          column.glyphs,
+          color,
+          column.rect.center.dx,
+          column.rect.top,
+          step,
+          math.min(42, math.min(step, column.rect.width) * .92),
+          outline: outline,
+          background: background,
+        );
+      }
+      return;
+    }
+    if ((_sourceIsVertical(region.eraseRects) ||
+            (rect.height >= rect.width * 1.6 &&
+                !region.eraseRects.every(
+                  (line) => line.width > line.height,
+                ))) &&
+        _hasVerticalScript(region.text)) {
       _drawVerticalText(
         canvas,
         region.text,
         color,
         rect,
         outline: outline,
+        background: background,
         lineHeight: region.lineHeight,
       );
       return;
     }
     var maxWidth = rect.width - 4;
     var maxHeight = rect.height - 4;
-    var size = _fitFontSize(
+    var size = fittedTranslationFontSize(
       region.text,
       maxWidth,
       maxHeight,
@@ -219,7 +351,7 @@ void _drawText(
     var painter = _horizontalPainter(
       region.text,
       size,
-      _fillStyle(color, size),
+      _fillStyle(color, size).copyWith(backgroundColor: background),
       maxWidth,
     );
     var offset = ui.Offset(
@@ -233,17 +365,14 @@ void _drawText(
   }
 }
 
-/// Stroke width scales with the glyph so the outline reads at any size.
-double _strokeWidth(double fontSize) => math.max(1.5, fontSize * 0.14);
+/// Small glyphs need proportionally thin outlines to keep adjacent lines apart.
+double _strokeWidth(double fontSize) => fontSize * 0.14;
 
-/// Hard floor for the shrink-to-fit search. Nothing below this is legible, and
-/// without it a box the text can never fit into makes the search unbounded.
-const _minGlyphSize = 4.0;
+/// A final fallback for exceptionally long replies in tiny cached rectangles.
+const _minGlyphSize = 1.0;
 
-/// Narrowest width [_horizontalPainter] will lay out at. The fit test must use
-/// this, not the caller's box: `TextPainter.width` reports the layout
-/// constraint, so comparing against a narrower value is never satisfiable.
-const _minLayoutWidth = 8.0;
+/// Keep text layout constraints positive for narrow legacy rectangles.
+const _minLayoutWidth = 0.1;
 
 TextStyle _fillStyle(ui.Color color, double fontSize) => TextStyle(
   color: color,
@@ -278,23 +407,121 @@ TextPainter _horizontalPainter(
   return painter;
 }
 
-/// Whether [text] should be laid out vertically inside [rect]: the region is
-/// clearly taller than wide and the text is dominated by CJK characters.
-bool _prefersVertical(String text, ui.Rect rect) {
-  if (rect.height < rect.width * 1.6) return false;
-  var cjk = 0, total = 0;
-  for (var r in text.runes) {
-    if (r <= 0x20) continue;
-    total++;
-    if ((r >= 0x4E00 && r <= 0x9FFF) ||
-        (r >= 0x3400 && r <= 0x4DBF) ||
-        (r >= 0x3040 && r <= 0x30FF) ||
-        (r >= 0xAC00 && r <= 0xD7AF)) {
-      cjk++;
+/// Fits translated glyphs to the source columns in OCR reading order.
+@visibleForTesting
+List<({List<String> glyphs, ui.Rect rect})> sourceTranslationColumns(
+  TranslatedRegion region,
+  ui.Rect layout,
+) {
+  final lines = region.eraseRects;
+  if (!_sourceIsVertical(lines) ||
+      (lines.length == 1 && region.sourceText == null) ||
+      !_hasVerticalScript(region.text)) {
+    return [];
+  }
+  final boxes = [
+    for (final r in lines)
+      ui.Rect.fromLTRB(
+        r.left.toDouble(),
+        r.top.toDouble(),
+        r.right.toDouble(),
+        r.bottom.toDouble(),
+      ).intersect(layout),
+  ];
+  if (boxes.any((r) => r.width <= 4 || r.height < r.width)) return [];
+
+  final glyphs = _verticalGlyphs(region.text);
+  final parts = region.sourceText?.trim().split(RegExp(r'\s+'));
+  // Line OCR joins its results with spaces. Older results or block OCR may
+  // lack those boundaries; use column proportions when they are unavailable.
+  final hasLineText = parts != null && parts.length == lines.length;
+  final weights = hasLineText
+      ? [for (final part in parts) part.characters.length.toDouble()]
+      : [for (final r in lines) r.height / r.width];
+  var total = weights.reduce((a, b) => a + b);
+  if (total <= 0) return [];
+  if (hasLineText && glyphs.length != total) {
+    int trailingMarks(List<String> chars) =>
+        chars.reversed.takeWhile((c) => !_letterOrDigit.hasMatch(c)).length;
+    final difference = glyphs.length - total;
+    if (difference ==
+        trailingMarks(glyphs) - trailingMarks(_verticalGlyphs(parts.last))) {
+      // A provider may add or remove final punctuation without changing any
+      // preceding column break.
+      weights.last += difference;
+      total = glyphs.length.toDouble();
     }
   }
-  if (total < 2) return false;
-  return cjk / total >= 0.7;
+  final ends = <int>[];
+  var cumulative = 0.0;
+  var pitch = double.infinity;
+  for (var i = 0; i < boxes.length; i++) {
+    cumulative += weights[i];
+    final end = (glyphs.length * cumulative / total).round();
+    final count = end - (ends.isEmpty ? 0 : ends.last);
+    ends.add(end);
+    if (count > 0) {
+      final box = boxes[i];
+      // OCR includes a margin above and below the printed glyphs.
+      pitch = math.min(
+        pitch,
+        math.min(
+          box.width,
+          (box.height - box.width * .5) /
+              math.max(count, hasLineText ? weights[i] : count),
+        ),
+      );
+      for (var j = 0; j < i; j++) {
+        final other = boxes[j];
+        if (other.overlaps(box)) {
+          pitch = math.min(pitch, (box.center.dx - other.center.dx).abs());
+        }
+      }
+    }
+  }
+  // A much longer translation fits better by wrapping within the whole bubble.
+  final sourceSize = region.lineHeight > 0
+      ? region.lineHeight.toDouble()
+      : boxes.map((r) => r.width).reduce(math.min);
+  if (pitch < math.min(10.0, sourceSize * .5)) return [];
+  final columns = <({List<String> glyphs, ui.Rect rect})>[];
+  var start = 0;
+  for (var i = 0; i < boxes.length; i++) {
+    final end = ends[i];
+    if (end == start) continue;
+    final box = boxes[i];
+    final top = box.top + box.width * .25;
+    columns.add((
+      glyphs: glyphs.sublist(start, end),
+      rect: ui.Rect.fromLTWH(box.left, top, box.width, pitch * (end - start)),
+    ));
+    start = end;
+  }
+  return columns;
+}
+
+List<String> _verticalGlyphs(String text) =>
+    text.characters.where((c) => c.trim().isNotEmpty).toList();
+
+bool _sourceIsVertical(List<IntRect> lines) =>
+    lines.any((r) => r.height >= r.width * 1.5) &&
+    lines.every((r) => r.width > 0 && r.height >= r.width);
+
+// Kana share their prolonged sound mark, whose primary script is Common.
+final _verticalLetter = RegExp(
+  r'[\p{Script_Extensions=Han}\p{Script_Extensions=Hiragana}'
+  r'\p{Script_Extensions=Katakana}\p{Script_Extensions=Hangul}]',
+  unicode: true,
+);
+final _letterOrDigit = RegExp(r'[\p{L}\p{N}]', unicode: true);
+
+bool _hasVerticalScript(String text) {
+  var total = 0, cjk = 0;
+  for (final letter in _letterOrDigit.allMatches(text)) {
+    total++;
+    if (_verticalLetter.hasMatch(letter[0]!)) cjk++;
+  }
+  return cjk > 0 && cjk >= total * .7;
 }
 
 /// Draws [text] as vertical right-to-left columns fitted to [rect], one
@@ -306,25 +533,14 @@ void _drawVerticalText(
   ui.Color color,
   ui.Rect rect, {
   ui.Color? outline,
+  ui.Color? background,
   int lineHeight = 0,
 }) {
-  var chars = text.runes
-      .map((r) => String.fromCharCode(r))
-      .where((c) => c.trim().isNotEmpty)
-      .toList();
+  var chars = _verticalGlyphs(text);
   if (chars.isEmpty) return;
 
   var maxWidth = rect.width - 4;
   var maxHeight = rect.height - 4;
-
-  TextPainter glyph(String c, double fontSize, TextStyle style) {
-    var painter = TextPainter(
-      text: TextSpan(text: c, style: style),
-      textDirection: TextDirection.ltr,
-    );
-    painter.layout();
-    return painter;
-  }
 
   // Cap by the original lettering size when known, so a small vertical caption
   // stays small instead of growing to fill the column width.
@@ -333,19 +549,24 @@ void _drawVerticalText(
     cap = math.min(cap, math.max(10.0, lineHeight * 0.9));
   }
   var upper = math.max(10.0, math.min(cap, maxWidth * 0.9));
-  var size = upper;
-  var chosen = _minGlyphSize;
+  var low = _minGlyphSize, high = upper;
+  var chosen = low;
   var perColumn = 1;
   var columns = chars.length;
-  while (true) {
+  // A fixed number of measurements avoids 20% jumps that make a translation
+  // needlessly small when it is just too wide for one more column.
+  for (var attempt = 0; attempt < 10; attempt++) {
+    final size = attempt == 0 ? high : (low + high) / 2;
     var cell = size * 1.15;
     perColumn = math.max(1, (maxHeight / cell).floor());
     columns = (chars.length / perColumn).ceil();
-    if (columns * cell <= maxWidth || size <= _minGlyphSize) {
-      chosen = math.max(_minGlyphSize, size);
-      break;
+    if (columns * cell <= maxWidth && cell <= maxHeight) {
+      chosen = size;
+      low = size;
+      if (attempt == 0) break;
+    } else {
+      high = size;
     }
-    size *= 0.8;
   }
 
   var cellH = chosen * 1.15;
@@ -358,34 +579,62 @@ void _drawVerticalText(
   var startRight = rect.left + (rect.width + blockW) / 2;
   var top = rect.top + (rect.height - blockH) / 2;
 
-  var fillStyle = _fillStyle(color, chosen).copyWith(height: 1.0);
-  var strokeStyle = outline == null
-      ? null
-      : _strokeStyle(outline, chosen).copyWith(height: 1.0);
-
   for (var col = 0; col < columns; col++) {
-    var colCenterX = startRight - (col + 0.5) * cellW;
-    for (var row = 0; row < perColumn; row++) {
-      var index = col * perColumn + row;
-      if (index >= chars.length) break;
-      var dyBase = top + row * cellH;
-      if (strokeStyle != null) {
-        var sp = glyph(chars[index], chosen, strokeStyle);
-        sp.paint(
-          canvas,
-          ui.Offset(
-            colCenterX - sp.width / 2,
-            dyBase + (cellH - sp.height) / 2,
-          ),
-        );
-        sp.dispose();
-      }
-      var painter = glyph(chars[index], chosen, fillStyle);
-      var dx = colCenterX - painter.width / 2;
-      var dy = dyBase + (cellH - painter.height) / 2;
-      painter.paint(canvas, ui.Offset(dx, dy));
+    final first = col * perColumn;
+    _paintVerticalColumn(
+      canvas,
+      chars.sublist(first, math.min(first + perColumn, chars.length)),
+      color,
+      startRight - (col + .5) * cellW,
+      top,
+      cellH,
+      chosen,
+      outline: outline,
+      background: background,
+    );
+  }
+}
+
+void _paintVerticalColumn(
+  ui.Canvas canvas,
+  List<String> glyphs,
+  ui.Color color,
+  double centerX,
+  double top,
+  double step,
+  double fontSize, {
+  ui.Color? outline,
+  ui.Color? background,
+}) {
+  final styles = [
+    if (outline != null) _strokeStyle(outline, fontSize).copyWith(height: 1),
+    _fillStyle(
+      color,
+      fontSize,
+    ).copyWith(height: 1, backgroundColor: background),
+  ];
+  for (var i = 0; i < glyphs.length; i++) {
+    final glyph = glyphs[i];
+    var center = ui.Offset(centerX, top + (i + .5) * step);
+    final rotate = glyph == 'ー' || glyph == 'ｰ';
+    if (rotate) {
+      canvas.save();
+      canvas.translate(center.dx, center.dy);
+      canvas.rotate(math.pi / 2);
+      center = ui.Offset.zero;
+    }
+    for (final style in styles) {
+      final painter = TextPainter(
+        text: TextSpan(text: glyph == '…' ? '⋮' : glyph, style: style),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      painter.paint(
+        canvas,
+        center - ui.Offset(painter.width / 2, painter.height / 2),
+      );
       painter.dispose();
     }
+    if (rotate) canvas.restore();
   }
 }
 
@@ -397,7 +646,8 @@ void _drawVerticalText(
 /// the detected box. The detector's line box already spans the full line with
 /// leading and CJK glyphs fill the em, so the cap sits slightly *below* the box
 /// height (0.9x) to keep the translation from reading larger than the source.
-double _fitFontSize(
+@visibleForTesting
+double fittedTranslationFontSize(
   String text,
   double maxWidth,
   double maxHeight, {
@@ -409,18 +659,27 @@ double _fitFontSize(
   }
   var upper = math.max(10.0, math.min(cap, maxHeight * 0.8));
   var layoutWidth = math.max(_minLayoutWidth, maxWidth);
-  var size = upper;
-  while (size > _minGlyphSize) {
+  var low = _minGlyphSize, high = upper;
+  for (var attempt = 0; attempt < 10; attempt++) {
+    final size = attempt == 0 ? high : (low + high) / 2;
     var painter = _horizontalPainter(
       text,
       size,
       _fillStyle(const ui.Color(0xFF000000), size),
       maxWidth,
     );
-    var fits = painter.height <= maxHeight && painter.width <= layoutWidth;
+    // The painter width is clamped to the constraint even if a glyph spills.
+    // Line metrics retain the actual glyph width.
+    var fits =
+        painter.height <= maxHeight &&
+        painter.computeLineMetrics().every((line) => line.width <= layoutWidth);
     painter.dispose();
-    if (fits) return size;
-    size *= 0.8;
+    if (fits) {
+      low = size;
+      if (attempt == 0) return size;
+    } else {
+      high = size;
+    }
   }
-  return _minGlyphSize;
+  return low;
 }

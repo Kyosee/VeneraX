@@ -139,10 +139,12 @@ class _DownloadingPageState extends State<DownloadingPage> {
       context: context,
       builder: (context) => ContentDialog(
         title: "Cancel All".tl,
+        compact: true,
+        tone: DialogTone.danger,
         content: Text("Cancel all downloading tasks?".tl).paddingHorizontal(16),
         actions: [
+          OutlinedButton(onPressed: context.pop, child: Text("Cancel".tl)),
           Button.filled(
-            color: context.colorScheme.error,
             onPressed: () {
               context.pop();
               LocalManager().cancelAll();

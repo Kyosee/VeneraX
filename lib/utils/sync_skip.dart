@@ -45,6 +45,8 @@ const syncSkipCategories = <SyncSkipCategory>[
     [
       "color",
       "theme_mode",
+      "holidayEffects",
+      "dismissedHoliday",
       "comicDisplayMode",
       "comicTileScale",
       "initialPage",
@@ -78,6 +80,7 @@ const syncSkipCategories = <SyncSkipCategory>[
       "autoPageTurningMode",
       "autoScrollSpeed",
       "enableLongPressToZoom",
+      "longPressAction",
       "longPressZoomPosition",
       "enableTurnPageByVolumeKey",
       "enableClockAndBatteryInfoInReader",
@@ -131,6 +134,7 @@ const syncSkipCategories = <SyncSkipCategory>[
       "imageTranslationCustomSources",
       "imageTranslationCustomDetector",
       "imageTranslationInpaintMode",
+      "imageTranslationScope",
       "imageTranslationHfEndpoint",
       // Legacy single-provider keys, still read by the provider migration.
       "imageTranslationLlmUrl",

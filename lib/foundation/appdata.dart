@@ -194,6 +194,9 @@ class Appdata with Init, ChangeNotifier {
     "imageTranslationOcrWorkers",
     "imageTranslationImageConcurrency",
     "imageTranslationLlmConcurrency",
+    // Installed model files and their performance costs are device-specific.
+    "imageTranslationBubbleEnhancement",
+    "imageTranslationStrokeEnhancement",
     // Shortcuts follow the machine: modifiers differ between macOS and the
     // rest, and a global hotkey free on one PC may be taken on another.
     "keyboardShortcuts",
@@ -400,6 +403,8 @@ class Settings with ChangeNotifier {
     'comicTileScale': 1.00, // 0.75-1.25
     'color': 'system', // red, pink, purple, green, orange, blue
     'theme_mode': 'system', // light, dark, system
+    'holidayEffects': true,
+    'dismissedHoliday': '',
     'newFavoriteAddTo': 'end', // start, end
     'moveFavoriteAfterRead': 'none', // none, end, start
     'proxy': 'system', // direct, system, proxy string
@@ -451,6 +456,7 @@ class Settings with ChangeNotifier {
     'downloadWifiOnly': false, // pause active downloads on metered networks
     'minimizeToTray': false, // Windows 关闭窗口时最小化到系统托盘
     'enableLongPressToZoom': true,
+    'longPressAction': 'menu', // menu, zoom, none
     'longPressZoomPosition': "press", // press, center
     'checkUpdateOnStart': true,
     'autoCleanHistoryDays': '0', // retention days; '0' keeps history forever
@@ -639,6 +645,8 @@ class Settings with ChangeNotifier {
     // Dart 估文字笔画并用邻域填充抹掉原文，仅在需要时加描边/半透明底（默认）。
     // 渲染图缓存键会带此模式的标记，切换后自动从已存文本重渲，不重跑 OCR/翻译。
     'imageTranslationInpaintMode': 'smart', // patch, smart
+    'imageTranslationScope': 'all',
+    'imageTranslationBubbleEnhancement': true,
   };
 
   operator [](String key) {
