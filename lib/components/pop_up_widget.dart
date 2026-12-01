@@ -121,12 +121,16 @@ class PopUpWidgetScaffold extends StatefulWidget {
     required this.title,
     required this.body,
     this.tailing,
+    this.bottomBar,
     super.key,
   });
 
   final Widget body;
   final List<Widget>? tailing;
   final String title;
+
+  /// Pinned below [body] and kept above the keyboard.
+  final Widget? bottomBar;
 
   @override
   State<PopUpWidgetScaffold> createState() => _PopUpWidgetScaffoldState();
@@ -145,6 +149,17 @@ class _PopUpWidgetScaffoldState extends State<PopUpWidgetScaffold> {
     }
     var isCard = MediaQuery.sizeOf(context).width > 500;
     return (isCard ? 0 : context.padding.bottom) + 8;
+  }
+
+  /// Room the keyboard takes from the pop up. A centered card ends 5% above
+  /// the screen bottom; full width pop ups with a pinned bar reserve the whole
+  /// inset so the bar is not covered.
+  double _keyboardReserve(BuildContext context) {
+    final inset = MediaQuery.viewInsetsOf(context).bottom;
+    final size = MediaQuery.sizeOf(context);
+    if (widget.bottomBar != null && size.width <= 500) return inset;
+    final reserve = inset - 0.05 * size.height;
+    return reserve > 0 ? reserve : 0;
   }
 
   @override
@@ -219,21 +234,22 @@ class _PopUpWidgetScaffoldState extends State<PopUpWidgetScaffold> {
               context: context,
               child: Expanded(
                 child: Padding(
-                  padding: EdgeInsets.only(bottom: _bottomPadding(context)),
+                  padding: EdgeInsets.only(
+                    bottom: widget.bottomBar == null
+                        ? _bottomPadding(context)
+                        : 0,
+                  ),
                   child: widget.body,
                 ),
               ),
             ),
           ),
-          SizedBox(
-            height:
-                MediaQuery.viewInsetsOf(context).bottom -
-                        0.05 * MediaQuery.sizeOf(context).height >
-                    0
-                ? MediaQuery.viewInsetsOf(context).bottom -
-                      0.05 * MediaQuery.sizeOf(context).height
-                : 0,
-          ),
+          if (widget.bottomBar != null)
+            Padding(
+              padding: EdgeInsets.only(bottom: _bottomPadding(context)),
+              child: widget.bottomBar,
+            ),
+          SizedBox(height: _keyboardReserve(context)),
         ],
       ),
     );
