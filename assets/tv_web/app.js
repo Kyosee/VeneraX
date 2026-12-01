@@ -69,12 +69,17 @@
       deleteBtn: '删除',
       waitingTv: '已发送，请在电视屏幕上核对并按确认键…',
       savedOk: '电视已确认并保存配置！',
-      savedSyncing: '电视已确认保存，并开始拉取云端同步！',
+      savedSyncing: '电视已保存配置，正在从云端下载最新数据…',
       rejected: '电视端取消了本次请求。',
       testOk: '连接成功',
       testFail: '连接失败：',
       syncStarted: '同步已完成！',
       syncFailed: '同步失败：',
+      syncDownloaded: '电视已从云端下载最新数据。',
+      syncUploaded: '已上传电视上的改动。',
+      syncUpToDate: '电视上的数据已是最新。',
+      syncServerEmpty: '服务器上还没有备份。',
+      syncStillRunning: '电视仍在同步，可在电视上查看结果。',
       invalidUrl: '请输入有效的 http:// 或 https:// WebDAV 地址（不要在地址中包含账号密码）。',
       wrongPin: '配对码或 PIN 不正确，请核对电视屏幕。',
       pinRotated: '错误次数过多，电视已换了新的配对码。请等 30 秒后输入电视上的新配对码。',
@@ -161,12 +166,17 @@
       deleteBtn: '刪除',
       waitingTv: '已傳送，請在電視螢幕上核對並按確認鍵…',
       savedOk: '電視已確認並儲存設定！',
-      savedSyncing: '電視已確認儲存，並開始拉取雲端同步！',
+      savedSyncing: '電視已儲存設定，正在從雲端下載最新資料…',
       rejected: '電視端取消了本次請求。',
       testOk: '連線成功',
       testFail: '連線失敗：',
       syncStarted: '同步已完成！',
       syncFailed: '同步失敗：',
+      syncDownloaded: '電視已從雲端下載最新資料。',
+      syncUploaded: '已上傳電視上的變更。',
+      syncUpToDate: '電視上的資料已是最新。',
+      syncServerEmpty: '伺服器上還沒有備份。',
+      syncStillRunning: '電視仍在同步，可在電視上查看結果。',
       invalidUrl: '請輸入有效的 http:// 或 https:// WebDAV 位址。',
       wrongPin: '配對碼或 PIN 不正確，請核對電視螢幕。',
       pinRotated: '錯誤次數過多，電視已換了新的配對碼。請等 30 秒後輸入電視上的新配對碼。',
@@ -253,12 +263,17 @@
       deleteBtn: 'Remove',
       waitingTv: 'Sent! Check your TV screen and press Confirm…',
       savedOk: 'Confirmed and saved on TV!',
-      savedSyncing: 'Saved on TV and sync started!',
+      savedSyncing: 'Saved on TV. Downloading the latest data from the cloud…',
       rejected: 'Request was declined on TV.',
       testOk: 'Connection succeeded',
       testFail: 'Connection failed: ',
       syncStarted: 'Sync completed!',
       syncFailed: 'Sync failed: ',
+      syncDownloaded: 'The TV downloaded the latest data from the cloud.',
+      syncUploaded: 'Uploaded the changes made on the TV.',
+      syncUpToDate: 'The TV is already up to date.',
+      syncServerEmpty: 'The server has no backups yet.',
+      syncStillRunning: 'The TV is still syncing. Check the result on the TV.',
       invalidUrl: 'Enter a valid http:// or https:// WebDAV URL without embedded credentials.',
       wrongPin: 'Incorrect PIN. Check the TV screen.',
       pinRotated: 'Too many wrong attempts. The TV now shows a new PIN; wait 30 seconds, then enter it.',
@@ -429,6 +444,47 @@
     }
   }
 
+  function syncOutcomeText(outcome) {
+    switch (outcome) {
+      case 'downloaded': return t('syncDownloaded');
+      case 'uploaded': return t('syncUploaded');
+      case 'upToDate': return t('syncUpToDate');
+      case 'serverEmpty': return t('syncServerEmpty');
+      default: return t('syncStarted');
+    }
+  }
+
+  // Bumped by every new sync request so an older follow stops writing the banner.
+  let syncFollow = 0;
+
+  // Polls the TV until the sync it started after saving ends.
+  async function followTvSync() {
+    const gen = ++syncFollow;
+    const deadline = Date.now() + 3 * 60 * 1000;
+    while (Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      if (gen !== syncFollow) return;
+      let res;
+      try {
+        res = await api('/api/state');
+      } catch (_) {
+        break;
+      }
+      if (gen !== syncFollow) return;
+      if (!res.ok) break;
+      const wd = (res.data && res.data.webdav) || {};
+      if (wd.syncState === 'failed') {
+        renderState(res.data);
+        return showBanner(t('syncFailed') + (wd.lastError || ''), 'err');
+      }
+      if (wd.syncState && wd.syncState !== 'running') {
+        renderState(res.data);
+        return showBanner(syncOutcomeText(wd.syncState), 'ok');
+      }
+    }
+    if (gen === syncFollow) showBanner(t('syncStillRunning'), 'info');
+  }
+
   async function deleteLibrary(id) {
     showBanner(t('waitingTv'), 'info');
     try {
@@ -567,8 +623,14 @@
         stagedImportId = '';
         $('wd-pass').value = '';
         $('wd-pass').placeholder = '';
-        showBanner(res.data.syncStarted ? t('savedSyncing') : t('savedOk'), 'ok');
+        syncFollow++;
+        if (res.data.syncStarted) {
+          showBanner(t('savedSyncing'), 'info');
+        } else {
+          showBanner(t('savedOk'), 'ok');
+        }
         await refreshState();
+        if (res.data.syncStarted) followTvSync();
       } else {
         showBanner(t('rejected'), 'err');
       }
@@ -583,10 +645,11 @@
   $('btn-sync-now').addEventListener('click', async () => {
     const btn = $('btn-sync-now');
     btn.disabled = true;
+    syncFollow++;
     try {
       const res = await api('/api/webdav/sync-now', { method: 'POST', json: {} });
       if (res.ok && res.data.ok) {
-        showBanner(t('syncStarted'), 'ok');
+        showBanner(syncOutcomeText(res.data.outcome), 'ok');
         await refreshState();
       } else {
         showBanner(t('syncFailed') + (res.data.message || ''), 'err');

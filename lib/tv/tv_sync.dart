@@ -16,3 +16,24 @@ String tvSyncOutcomeText(PullSyncOutcome outcome) => switch (outcome) {
 String tvSyncMessage(Res<PullSyncOutcome> res) => res.error
     ? '${"Sync failed".tl}: ${res.errorMessage}'
     : tvSyncOutcomeText(res.data);
+
+/// A sync started from the LAN setup page, shown on the TV and to the phone.
+class TvSyncStatus {
+  const TvSyncStatus.running() : outcome = null, error = null;
+
+  const TvSyncStatus.done(PullSyncOutcome this.outcome) : error = null;
+
+  const TvSyncStatus.failed(String this.error) : outcome = null;
+
+  factory TvSyncStatus.of(Res<PullSyncOutcome> res) => res.error
+      ? TvSyncStatus.failed(res.errorMessage ?? '')
+      : TvSyncStatus.done(res.data);
+
+  final PullSyncOutcome? outcome;
+  final String? error;
+
+  bool get running => outcome == null && error == null;
+
+  /// Name sent to the phone page.
+  String get wireName => error != null ? 'failed' : outcome?.name ?? 'running';
+}

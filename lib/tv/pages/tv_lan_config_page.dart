@@ -7,6 +7,7 @@ import 'package:venera/foundation/appdata.dart';
 import 'package:venera/foundation/auto_page_turning.dart';
 import 'package:venera/foundation/comic_source/comic_source.dart';
 import 'package:venera/foundation/log.dart';
+import 'package:venera/foundation/res.dart';
 import 'package:venera/foundation/webdav_library_store.dart';
 import 'package:venera/network/webdav_library.dart';
 import 'package:venera/pages/reader/reader.dart' show ReaderMode;
@@ -18,6 +19,7 @@ import 'package:venera/tv/theme/tv_theme.dart';
 import 'package:venera/tv/tv_sync.dart';
 import 'package:venera/tv/widgets/tv_key_hints.dart';
 import 'package:venera/tv/widgets/tv_overlay_drawer.dart';
+import 'package:venera/tv/widgets/tv_webdav_ready_panel.dart';
 import 'package:venera/utils/data.dart';
 import 'package:venera/utils/data_sync.dart';
 import 'package:venera/utils/io.dart';
@@ -51,6 +53,14 @@ class _TvLanConfigPageState extends State<TvLanConfigPage>
   int _remainingSeconds = 0;
   int _generation = 0;
 
+  /// Server saved from the phone; while set, the result panel replaces the
+  /// instructions.
+  ({String url, String user})? _savedWebdav;
+  TvSyncStatus? _syncStatus;
+  Future<Res<PullSyncOutcome>>? _syncRun;
+  final _doneFocus = FocusNode(debugLabel: 'webdav-done');
+  final _refreshFocus = FocusNode(debugLabel: 'lan-refresh');
+
   @override
   void initState() {
     super.initState();
@@ -72,6 +82,8 @@ class _TvLanConfigPageState extends State<TvLanConfigPage>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _stopServer();
+    _doneFocus.dispose();
+    _refreshFocus.dispose();
     super.dispose();
   }
 
@@ -193,8 +205,12 @@ class _TvLanConfigPageState extends State<TvLanConfigPage>
       webdavUrl: hasWebdav ? raw[0] as String : '',
       webdavUser: hasWebdav ? '${raw[1] ?? ''}' : '',
       webdavSyncMode: sync.syncMode.name,
-      syncing: sync.isDownloading || sync.isUploading,
-      lastSyncError: null,
+      syncing:
+          sync.isDownloading ||
+          sync.isUploading ||
+          (_syncStatus?.running ?? false),
+      lastSyncError: _syncStatus?.error,
+      syncState: _syncStatus?.wireName,
       libraries: [
         for (final lib in libs)
           {
@@ -378,25 +394,69 @@ class _TvLanConfigPageState extends State<TvLanConfigPage>
     }
 
     await appdata.saveData(false);
-    if (syncStarted) {
-      unawaited(tvSync());
+    if (req.webdav case final wd?) {
+      void showResult() {
+        _savedWebdav = (url: wd.url, user: wd.user);
+        _syncStatus = null;
+      }
+
+      if (mounted) {
+        setState(showResult);
+        // The focused button may be gone with the instructions.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _doneFocus.requestFocus();
+        });
+      } else {
+        showResult();
+      }
+      if (syncStarted) unawaited(_runSync());
     }
     if (rebuildApp) {
       App.forceRebuild();
     }
     widget.onConfigured?.call();
-    if (mounted) {
+    if (mounted && req.webdav == null) {
       context.showMessage(message: 'Saved'.tl);
     }
     return TvLanApplyResult(accepted: true, syncStarted: syncStarted);
   }
 
-  Future<TvLanSyncResult> _triggerSyncNow() async {
-    final res = await tvSync();
-    if (mounted && !res.error) {
-      widget.onConfigured?.call();
+  /// Joins a sync that is already running instead of starting a second one.
+  Future<Res<PullSyncOutcome>> _runSync() {
+    // A run still in flight has not reported yet, so this is never stale.
+    _setSyncStatus(const TvSyncStatus.running());
+    return _syncRun ??= () async {
+      try {
+        final res = await tvSync();
+        _setSyncStatus(TvSyncStatus.of(res));
+        if (mounted && !res.error) widget.onConfigured?.call();
+        return res;
+      } catch (e, s) {
+        Log.error('LAN sync', e, s);
+        final res = Res<PullSyncOutcome>.error(e.toString());
+        _setSyncStatus(TvSyncStatus.of(res));
+        return res;
+      } finally {
+        _syncRun = null;
+      }
+    }();
+  }
+
+  void _setSyncStatus(TvSyncStatus status) {
+    if (mounted) {
+      setState(() => _syncStatus = status);
+    } else {
+      _syncStatus = status;
     }
-    return TvLanSyncResult(ok: !res.error, message: res.errorMessage);
+  }
+
+  Future<TvLanSyncResult> _triggerSyncNow() async {
+    final res = await _runSync();
+    return TvLanSyncResult(
+      ok: !res.error,
+      message: res.errorMessage,
+      outcome: res.dataOrNull?.name,
+    );
   }
 
   Future<TvLanBackupResult> _confirmAndRestoreBackup(
@@ -677,122 +737,9 @@ class _TvLanConfigPageState extends State<TvLanConfigPage>
                               borderRadius: BorderRadius.circular(20),
                               border: Border.all(color: colors.outlineVariant),
                             ),
-                            child: SingleChildScrollView(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'Scan with phone or open LAN URL'.tl,
-                                    style: Theme.of(
-                                      context,
-                                    ).textTheme.titleLarge,
-                                  ),
-                                  const SizedBox(height: 10),
-                                  Text(
-                                    'The phone talks to the TV directly over your home network. Any phone browser works, and so does VeneraX on your phone.'
-                                        .tl,
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .bodyMedium
-                                        ?.copyWith(
-                                          color: colors.onSurfaceVariant,
-                                        ),
-                                  ),
-                                  const SizedBox(height: 18),
-                                  _stepTile(
-                                    context,
-                                    '1',
-                                    'Connect both devices to the same Wi-Fi or router'
-                                        .tl,
-                                  ),
-                                  const SizedBox(height: 10),
-                                  _stepTile(
-                                    context,
-                                    '2',
-                                    'Scan the QR code, or type the LAN address and 6-digit PIN in your browser'
-                                        .tl,
-                                  ),
-                                  const SizedBox(height: 10),
-                                  _stepTile(
-                                    context,
-                                    '3',
-                                    'Configure WebDAV sync (HTTP/HTTPS), comic libraries, or upload backups, then confirm on TV'
-                                        .tl,
-                                  ),
-                                  const SizedBox(height: 18),
-                                  Container(
-                                    width: double.infinity,
-                                    padding: const EdgeInsets.all(14),
-                                    decoration: BoxDecoration(
-                                      color: colors.surfaceContainer,
-                                      borderRadius: BorderRadius.circular(12),
-                                    ),
-                                    child: Row(
-                                      children: [
-                                        Icon(
-                                          Icons.sensors_rounded,
-                                          size: 20,
-                                          color: colors.primary,
-                                        ),
-                                        const SizedBox(width: 10),
-                                        Expanded(
-                                          child: Text(
-                                            _activity,
-                                            style: Theme.of(
-                                              context,
-                                            ).textTheme.bodyMedium,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  const SizedBox(height: 20),
-                                  Wrap(
-                                    spacing: 12,
-                                    runSpacing: 12,
-                                    children: [
-                                      TvFocusButton(
-                                        autofocus: true,
-                                        icon: Icons.refresh_rounded,
-                                        label: srv == null
-                                            ? 'Start LAN setup'.tl
-                                            : 'Refresh QR'.tl,
-                                        variant: TvButtonVariant.primary,
-                                        onPressed: _starting
-                                            ? null
-                                            : () => _startServer(),
-                                      ),
-                                      if (srv != null)
-                                        TvFocusButton(
-                                          icon: Icons.more_time_rounded,
-                                          label: 'Extend time'.tl,
-                                          onPressed: () {
-                                            srv.extend();
-                                            setState(() {
-                                              _remainingSeconds = srv.expiresAt
-                                                  .difference(DateTime.now())
-                                                  .inSeconds;
-                                            });
-                                          },
-                                        ),
-                                      if (_interfaces.length > 1)
-                                        TvFocusButton(
-                                          icon: Icons.swap_horiz_rounded,
-                                          label:
-                                              '${"Switch IP".tl} (${_interfaces[_interfaceIndex].name})',
-                                          onPressed: _starting
-                                              ? null
-                                              : () => _startServer(
-                                                  selectIndex:
-                                                      (_interfaceIndex + 1) %
-                                                      _interfaces.length,
-                                                ),
-                                        ),
-                                    ],
-                                  ),
-                                ],
-                              ),
-                            ),
+                            child: _savedWebdav != null
+                                ? _buildWebdavReady(_savedWebdav!)
+                                : _buildInstructions(srv),
                           ),
                         ),
                       ],
@@ -812,6 +759,131 @@ class _TvLanConfigPageState extends State<TvLanConfigPage>
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildInstructions(TvLanServer? srv) {
+    final colors = Theme.of(context).colorScheme;
+    return SingleChildScrollView(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Scan with phone or open LAN URL'.tl,
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
+          const SizedBox(height: 10),
+          Text(
+            'The phone talks to the TV directly over your home network. Any phone browser works, and so does VeneraX on your phone.'
+                .tl,
+            style: Theme.of(
+              context,
+            ).textTheme.bodyMedium?.copyWith(color: colors.onSurfaceVariant),
+          ),
+          const SizedBox(height: 18),
+          _stepTile(
+            context,
+            '1',
+            'Connect both devices to the same Wi-Fi or router'.tl,
+          ),
+          const SizedBox(height: 10),
+          _stepTile(
+            context,
+            '2',
+            'Scan the QR code, or type the LAN address and 6-digit PIN in your browser'
+                .tl,
+          ),
+          const SizedBox(height: 10),
+          _stepTile(
+            context,
+            '3',
+            'Configure WebDAV sync (HTTP/HTTPS), comic libraries, or upload backups, then confirm on TV'
+                .tl,
+          ),
+          const SizedBox(height: 18),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: colors.surfaceContainer,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.sensors_rounded, size: 20, color: colors.primary),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    _activity,
+                    style: Theme.of(context).textTheme.bodyMedium,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 20),
+          Wrap(
+            spacing: 12,
+            runSpacing: 12,
+            children: [
+              TvFocusButton(
+                focusNode: _refreshFocus,
+                autofocus: true,
+                icon: Icons.refresh_rounded,
+                label: srv == null ? 'Start LAN setup'.tl : 'Refresh QR'.tl,
+                variant: TvButtonVariant.primary,
+                onPressed: _starting ? null : () => _startServer(),
+              ),
+              if (srv != null)
+                TvFocusButton(
+                  icon: Icons.more_time_rounded,
+                  label: 'Extend time'.tl,
+                  onPressed: () {
+                    srv.extend();
+                    setState(() {
+                      _remainingSeconds = srv.expiresAt
+                          .difference(DateTime.now())
+                          .inSeconds;
+                    });
+                  },
+                ),
+              if (_interfaces.length > 1)
+                TvFocusButton(
+                  icon: Icons.swap_horiz_rounded,
+                  label:
+                      '${"Switch IP".tl} (${_interfaces[_interfaceIndex].name})',
+                  onPressed: _starting
+                      ? null
+                      : () => _startServer(
+                          selectIndex:
+                              (_interfaceIndex + 1) % _interfaces.length,
+                        ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildWebdavReady(({String url, String user}) saved) {
+    return TvWebdavReadyPanel(
+      url: saved.url,
+      user: saved.user,
+      status: _syncStatus,
+      doneFocusNode: _doneFocus,
+      onDone: () => Navigator.of(context).pop(),
+      onSync: () {
+        // The retry button hides while syncing; keep focus on screen.
+        _doneFocus.requestFocus();
+        unawaited(_runSync());
+      },
+      onContinue: () {
+        setState(() => _savedWebdav = null);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _refreshFocus.requestFocus();
+        });
+      },
     );
   }
 

@@ -10,7 +10,7 @@ import 'package:venera/utils/sync_config_transfer.dart';
 
 const _token = 'abcdefghijklmnopqrstuv';
 
-TvLanStateSnapshot _snapshot() => const TvLanStateSnapshot(
+TvLanStateSnapshot _snapshot({String? syncState}) => TvLanStateSnapshot(
   appVersion: '1.0.0',
   language: 'en-US',
   webdavConfigured: true,
@@ -19,7 +19,8 @@ TvLanStateSnapshot _snapshot() => const TvLanStateSnapshot(
   webdavSyncMode: 'dataSaver',
   syncing: false,
   lastSyncError: null,
-  libraries: [],
+  syncState: syncState,
+  libraries: const [],
   readerMode: 'galleryLeftToRight',
   tvLayoutMode: 'fitPage',
   autoPageTurningInterval: 5,
@@ -69,7 +70,9 @@ Future<_Response> _call(
 }
 
 Future<TvLanServer> _start({
+  TvLanStateSnapshot Function()? getState,
   Future<TvLanApplyResult> Function(TvLanApplyRequest request)? onApply,
+  Future<TvLanSyncResult> Function()? onSync,
   Future<TvLanBackupResult> Function(String name, Uint8List bytes)? onBackup,
   void Function(TvLanActivity activity, String? detail)? onActivity,
   void Function(String pin)? onPinRotated,
@@ -77,12 +80,12 @@ Future<TvLanServer> _start({
   Duration lifetime = const Duration(minutes: 10),
 }) async {
   final server = await TvLanServer.start(
-    getState: _snapshot,
+    getState: getState ?? _snapshot,
     testWebdav: (url, user, pass, {root}) async =>
         const TvLanTestResult(ok: true, latencyMs: 3),
     onApplyRequest:
         onApply ?? (_) async => const TvLanApplyResult(accepted: true),
-    onTriggerSync: () async => const TvLanSyncResult(ok: true),
+    onTriggerSync: onSync ?? () async => const TvLanSyncResult(ok: true),
     onUploadBackup: onBackup,
     onActivity: onActivity,
     onPinRotated: onPinRotated,
@@ -490,6 +493,28 @@ void main() {
       expect(ok.status, HttpStatus.ok);
       expect(ok.json['accepted'], isTrue);
       expect(uploads, [('My backup.venera', 1024)]);
+    });
+
+    test('the phone page learns how the TV sync went', () async {
+      final server = await _start(
+        getState: () => _snapshot(syncState: 'downloaded'),
+        onSync: () async =>
+            const TvLanSyncResult(ok: true, outcome: 'upToDate'),
+      );
+      final state = await _call(
+        server,
+        'GET',
+        '/api/state',
+        token: server.token,
+      );
+      expect(state.json['webdav']['syncState'], 'downloaded');
+      final sync = await _call(
+        server,
+        'POST',
+        '/api/webdav/sync-now',
+        token: server.token,
+      );
+      expect(sync.json, {'ok': true, 'outcome': 'upToDate'});
     });
 
     test('the session closes when it expires', () async {

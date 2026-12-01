@@ -2285,6 +2285,8 @@
     "Uploaded the changes made on this TV": "已上传这台电视上的改动",
     "Already up to date": "已是最新",
     "No backups on the server yet": "服务器上还没有备份",
+    "WebDAV sync is set up": "WebDAV 同步已设置好",
+    "Continue on phone": "继续在手机上设置",
     "The TV will download the newest backup from this server, replacing the favorites and history on the TV.": "电视会下载该服务器上的最新备份，替换电视上的收藏和历史记录。"
   },
   "zh_TW": {
@@ -4573,6 +4575,8 @@
     "Uploaded the changes made on this TV": "已上傳這台電視上的變更",
     "Already up to date": "已是最新",
     "No backups on the server yet": "伺服器上還沒有備份",
+    "WebDAV sync is set up": "WebDAV 同步已設定完成",
+    "Continue on phone": "繼續在手機上設定",
     "The TV will download the newest backup from this server, replacing the favorites and history on the TV.": "電視會下載該伺服器上的最新備份，取代電視上的收藏和歷史紀錄。"
   }
 }

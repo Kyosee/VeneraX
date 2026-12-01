@@ -306,6 +306,7 @@ class TvLanStateSnapshot {
     required this.webdavSyncMode,
     required this.syncing,
     required this.lastSyncError,
+    this.syncState,
     required this.libraries,
     required this.readerMode,
     required this.tvLayoutMode,
@@ -322,6 +323,9 @@ class TvLanStateSnapshot {
   final String webdavSyncMode;
   final bool syncing;
   final String? lastSyncError;
+
+  /// Last sync started from the setup page: running, failed, or what it did.
+  final String? syncState;
   final List<Map<String, dynamic>> libraries;
   final String readerMode;
   final String tvLayoutMode;
@@ -339,6 +343,7 @@ class TvLanStateSnapshot {
       'syncMode': webdavSyncMode,
       'syncing': syncing,
       'lastError': lastSyncError,
+      'syncState': syncState,
     },
     'libraries': libraries,
     'reading': {
@@ -384,14 +389,18 @@ class TvLanApplyResult {
 }
 
 class TvLanSyncResult {
-  const TvLanSyncResult({required this.ok, this.message});
+  const TvLanSyncResult({required this.ok, this.message, this.outcome});
 
   final bool ok;
   final String? message;
 
+  /// What a successful sync did, as named by the setup page's sync state.
+  final String? outcome;
+
   Map<String, dynamic> toJson() => {
     'ok': ok,
     if (message != null) 'message': message,
+    if (outcome != null) 'outcome': outcome,
   };
 }
 
