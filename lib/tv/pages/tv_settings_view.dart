@@ -12,6 +12,7 @@ import 'package:venera/pages/reader/reader.dart' show ReaderMode;
 import 'package:venera/tv/lan_server/tv_lan_protocol.dart';
 import 'package:venera/tv/pages/tv_lan_config_page.dart';
 import 'package:venera/tv/theme/tv_focus.dart';
+import 'package:venera/tv/tv_sync.dart';
 import 'package:venera/tv/widgets/tv_overlay_drawer.dart';
 import 'package:venera/utils/data_sync.dart';
 import 'package:venera/utils/io.dart';
@@ -98,13 +99,9 @@ class _TvSettingsViewState extends State<TvSettingsView> {
     if (_syncing) return;
     setState(() => _syncing = true);
     try {
-      final res = await DataSync().syncData();
+      final res = await tvSync();
       if (!mounted) return;
-      context.showMessage(
-        message: res.error
-            ? (res.errorMessage ?? 'Sync failed'.tl)
-            : 'Sync completed'.tl,
-      );
+      context.showMessage(message: tvSyncMessage(res));
       _refresh();
     } finally {
       if (mounted) setState(() => _syncing = false);

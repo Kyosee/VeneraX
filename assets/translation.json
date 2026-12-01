@@ -2280,7 +2280,12 @@
     "Scan the config QR code shown on another device": "扫描另一台设备上的配置二维码",
     "Connecting…": "正在连接…",
     "Upload to the cloud?": "上传到云端？",
-    "This device's data will be uploaded as the latest backup. Other devices get it the next time they sync.": "本机数据会作为最新备份上传。其他设备下次同步时会拿到这份数据。"
+    "This device's data will be uploaded as the latest backup. Other devices get it the next time they sync.": "本机数据会作为最新备份上传。其他设备下次同步时会拿到这份数据。",
+    "Downloaded the latest data from the cloud": "已从云端下载最新数据",
+    "Uploaded the changes made on this TV": "已上传这台电视上的改动",
+    "Already up to date": "已是最新",
+    "No backups on the server yet": "服务器上还没有备份",
+    "The TV will download the newest backup from this server, replacing the favorites and history on the TV.": "电视会下载该服务器上的最新备份，替换电视上的收藏和历史记录。"
   },
   "zh_TW": {
     "Got it": "知道了",
@@ -4563,6 +4568,11 @@
     "Scan the config QR code shown on another device": "掃描另一台裝置上的設定 QR 碼",
     "Connecting…": "正在連線…",
     "Upload to the cloud?": "上傳到雲端？",
-    "This device's data will be uploaded as the latest backup. Other devices get it the next time they sync.": "本機資料會作為最新備份上傳。其他裝置下次同步時會拿到這份資料。"
+    "This device's data will be uploaded as the latest backup. Other devices get it the next time they sync.": "本機資料會作為最新備份上傳。其他裝置下次同步時會拿到這份資料。",
+    "Downloaded the latest data from the cloud": "已從雲端下載最新資料",
+    "Uploaded the changes made on this TV": "已上傳這台電視上的變更",
+    "Already up to date": "已是最新",
+    "No backups on the server yet": "伺服器上還沒有備份",
+    "The TV will download the newest backup from this server, replacing the favorites and history on the TV.": "電視會下載該伺服器上的最新備份，取代電視上的收藏和歷史紀錄。"
   }
 }

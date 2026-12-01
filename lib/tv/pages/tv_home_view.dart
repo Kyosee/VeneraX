@@ -9,6 +9,7 @@ import 'package:venera/foundation/webdav_library_store.dart';
 import 'package:venera/tv/pages/tv_lan_config_page.dart';
 import 'package:venera/tv/theme/tv_focus.dart';
 import 'package:venera/tv/tv_entries.dart';
+import 'package:venera/tv/tv_sync.dart';
 import 'package:venera/tv/widgets/tv_nav_rail.dart';
 import 'package:venera/tv/widgets/tv_shelf_row.dart';
 import 'package:venera/utils/data_sync.dart';
@@ -552,13 +553,9 @@ class _TvHomeViewState extends State<TvHomeView> {
                         icon: Icons.sync_rounded,
                         label: 'Sync now'.tl,
                         onPressed: () async {
-                          final res = await DataSync().syncData();
+                          final res = await tvSync();
                           if (context.mounted) {
-                            context.showMessage(
-                              message: res.error
-                                  ? (res.errorMessage ?? 'Sync failed'.tl)
-                                  : 'Sync completed'.tl,
-                            );
+                            context.showMessage(message: tvSyncMessage(res));
                           }
                         },
                       ),

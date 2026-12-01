@@ -22,6 +22,7 @@ import 'package:venera/foundation/res.dart';
 import 'package:venera/network/app_dio_io.dart';
 import 'package:venera/foundation/local.dart';
 import 'package:venera/foundation/sqlite_connection.dart';
+import 'package:venera/foundation/tv_platform.dart';
 import 'package:venera/init.dart' show deferredInitCompleter;
 import 'package:venera/utils/data.dart';
 import 'package:venera/utils/sync_protocol.dart';
@@ -38,6 +39,9 @@ import 'io.dart';
 // in sync_protocol.dart — one audited, unit-tested place. This file owns only
 // IO, locking, task/UI surface and triggers.
 export 'package:venera/utils/sync_protocol.dart';
+
+/// What [DataSync.pullFirstSync] did.
+enum PullSyncOutcome { downloaded, uploaded, upToDate, serverEmpty }
 
 class DataSync with ChangeNotifier, WidgetsBindingObserver {
   DataSync._() {
@@ -123,6 +127,8 @@ class DataSync with ChangeNotifier, WidgetsBindingObserver {
   static String _platformTag() {
     if (App.isOhos) return 'ohos';
     if (Platform.isIOS) return 'ios';
+    // Own retention quota: TV uploads must not rotate phone backups away.
+    if (isTvApp) return 'androidtv';
     if (Platform.isAndroid) return 'android';
     if (Platform.isWindows) return 'win';
     if (Platform.isMacOS) return 'macos';
@@ -1270,6 +1276,109 @@ class DataSync with ChangeNotifier, WidgetsBindingObserver {
       _isDownloading = false;
       _maybeStopSyncKeepAlive();
       notifyListeners();
+    }
+  }
+
+  /// Saves [webdav] as a server configured from another device. Whatever
+  /// version this device held belongs to its old data, so the next sync pulls
+  /// the server's newest backup, and uploads stay blocked until it has.
+  Future<void> switchToNewServer(List<String> webdav) async {
+    _pendingAutoUpload?.cancel();
+    _pendingAutoUpload = null;
+    _pendingSettleTimer?.cancel();
+    _pendingSettleTimer = null;
+    // A sync still running would adopt a version from the old server. Image
+    // sync yields to a waiting task.
+    while (isDownloading ||
+        isUploading ||
+        isSyncingImages ||
+        _pullFirstRuns > 0) {
+      _haveWaitingTask = true;
+      await Future.delayed(const Duration(milliseconds: 100));
+    }
+    _haveWaitingTask = false;
+    // No await until the server is swapped, so no sync sees half of it.
+    _pendingChangesEpoch++;
+    _lastError = null;
+    appdata.implicitData['hasCompletedInitialSync'] = false;
+    appdata.implicitData[_pendingChangesKey] = false;
+    appdata.implicitData.remove(_pendingPublishKey);
+    appdata.settings['dataVersion'] = 0;
+    appdata.settings['webdav'] = webdav;
+    // Flags first: saved alone, they leave the old server and its version.
+    await appdata.writeImplicitData();
+    await appdata.saveData(false);
+    notifyListeners();
+  }
+
+  int _pullFirstRuns = 0;
+
+  /// Sync for a device that mostly reads, such as the TV. Unlike [syncData] it
+  /// never republishes an unchanged library; see [pullFirstAction].
+  Future<Res<PullSyncOutcome>> pullFirstSync() async {
+    _pullFirstRuns++;
+    try {
+      return await _pullFirst();
+    } finally {
+      _pullFirstRuns--;
+    }
+  }
+
+  Future<Res<PullSyncOutcome>> _pullFirst() async {
+    final config = _validateConfig();
+    if (config == null || config.isEmpty) {
+      _lastError = 'Invalid WebDAV configuration';
+      notifyListeners();
+      return const Res.error('Invalid WebDAV configuration');
+    }
+    BackgroundKeepAlive.instance.allowTransferBackground();
+    int? remote;
+    try {
+      final client = newClient(
+        config[0],
+        user: config[1],
+        password: config[2],
+        adapter: _syncAdapter(_syncRequestTimeout),
+      );
+      final files = await client.readDir('/');
+      final latest = _latestBackup(files, (e) => e.name);
+      if (latest != null) {
+        remote = _versionOfFileName(latest.name!);
+      } else {
+        // An empty server is a completed first sync, as in [downloadData].
+        await _markInitialSyncCompleted();
+      }
+    } catch (e) {
+      Log.error("Data Sync", e);
+      _lastError = e.toString();
+      notifyListeners();
+      return Res.error(e.toString());
+    }
+    final deferred = initialRestoreDeferred;
+    final before = _dataVersion();
+    final action = pullFirstAction(
+      remoteVersion: remote,
+      localVersion: before,
+      restoreDeferred: deferred,
+      hasPendingChanges: hasPendingChanges,
+    );
+    switch (action) {
+      case PullFirstAction.download:
+        final res = await downloadData(userRestore: deferred);
+        if (res.error) return Res.fromErrorRes(res, subData: res.subData);
+        return Res(
+          deferred || _dataVersion() != before
+              ? PullSyncOutcome.downloaded
+              : PullSyncOutcome.upToDate,
+        );
+      case PullFirstAction.upload:
+        final res = await uploadData();
+        if (res.error) return Res.fromErrorRes(res, subData: res.subData);
+        return const Res(PullSyncOutcome.uploaded);
+      case PullFirstAction.none:
+        return Res(
+          remote == null ? PullSyncOutcome.serverEmpty : PullSyncOutcome.upToDate,
+        );
     }
   }
 

@@ -8,6 +8,7 @@ import 'package:venera/foundation/follow_update_scope.dart';
 import 'package:venera/foundation/image_translation/llm_translator.dart';
 import 'package:venera/foundation/log.dart';
 import 'package:venera/foundation/source_platform.dart';
+import 'package:venera/foundation/tv_platform.dart';
 import 'package:venera/utils/data_sync.dart';
 import 'package:venera/utils/init.dart';
 import 'package:venera/utils/io.dart';
@@ -202,11 +203,28 @@ class Appdata with Init, ChangeNotifier {
     "keyboardShortcuts",
   ];
 
+  /// A TV is read with a remote on a big screen, so it keeps its own reading
+  /// setup and cache budget instead of trading them with phones.
+  static const _tvDeviceLocal = [
+    "readerMode",
+    "adaptiveReading",
+    "autoPageTurningInterval",
+    "autoPageTurningMode",
+    "autoScrollSpeed",
+    "cacheSize",
+    "tvLayoutMode",
+    "tvFitWidth",
+    "tvPreloadCount",
+    "tvThemeMode",
+    "tvAutoNextChapter",
+  ];
+
   /// [customFields] are the user's `disableSyncFields` entries; category
   /// tokens expand to every key they cover (see [SyncSkipSelection]).
   @visibleForTesting
   static Set<String> syncDisabledFields(Iterable<String> customFields) => {
     ..._disableSync,
+    if (isTvApp) ..._tvDeviceLocal,
     ...SyncSkipSelection.fromEntries(customFields).skippedFields,
   };
 

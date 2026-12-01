@@ -15,6 +15,7 @@ import 'package:venera/tv/lan_server/tv_lan_protocol.dart';
 import 'package:venera/tv/lan_server/tv_lan_server.dart';
 import 'package:venera/tv/theme/tv_focus.dart';
 import 'package:venera/tv/theme/tv_theme.dart';
+import 'package:venera/tv/tv_sync.dart';
 import 'package:venera/tv/widgets/tv_key_hints.dart';
 import 'package:venera/tv/widgets/tv_overlay_drawer.dart';
 import 'package:venera/utils/data.dart';
@@ -249,6 +250,10 @@ class _TvLanConfigPageState extends State<TvLanConfigPage>
           'Note: HTTP connection (recommended for local LAN NAS only).'.tl,
         );
       }
+      lines.add(
+        'The TV will download the newest backup from this server, replacing the favorites and history on the TV.'
+            .tl,
+      );
     }
     if (req.library case final lib?) {
       lines.add(
@@ -306,7 +311,8 @@ class _TvLanConfigPageState extends State<TvLanConfigPage>
     var syncStarted = false;
     var rebuildApp = false;
     if (req.webdav case final wd?) {
-      appdata.settings['webdav'] = [wd.url, wd.user, wd.pass];
+      // Pull before anything from this TV can reach the server.
+      await DataSync().switchToNewServer([wd.url, wd.user, wd.pass]);
       if (wd.disableSyncFields.isNotEmpty) {
         appdata.settings['disableSyncFields'] = wd.disableSyncFields;
       }
@@ -373,7 +379,7 @@ class _TvLanConfigPageState extends State<TvLanConfigPage>
 
     await appdata.saveData(false);
     if (syncStarted) {
-      unawaited(DataSync().syncData());
+      unawaited(tvSync());
     }
     if (rebuildApp) {
       App.forceRebuild();
@@ -386,7 +392,7 @@ class _TvLanConfigPageState extends State<TvLanConfigPage>
   }
 
   Future<TvLanSyncResult> _triggerSyncNow() async {
-    final res = await DataSync().syncData();
+    final res = await tvSync();
     if (mounted && !res.error) {
       widget.onConfigured?.call();
     }

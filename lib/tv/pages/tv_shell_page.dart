@@ -19,6 +19,7 @@ import 'package:venera/tv/pages/tv_webdav_library_view.dart';
 import 'package:venera/tv/theme/tv_focus.dart';
 import 'package:venera/tv/theme/tv_theme.dart';
 import 'package:venera/tv/tv_entries.dart';
+import 'package:venera/tv/tv_sync.dart';
 import 'package:venera/tv/widgets/tv_key_hints.dart';
 import 'package:venera/tv/widgets/tv_nav_rail.dart';
 import 'package:venera/utils/data_sync.dart';
@@ -301,12 +302,10 @@ class _TvShellPageState extends State<TvShellPage> with RouteAware {
                                   ),
                                 );
                               } else if (!isSyncing) {
-                                final res = await sync.syncData();
+                                final res = await tvSync();
                                 if (context.mounted) {
                                   context.showMessage(
-                                    message: res.error
-                                        ? (res.errorMessage ?? 'Sync failed'.tl)
-                                        : 'Sync completed'.tl,
+                                    message: tvSyncMessage(res),
                                   );
                                 }
                               }

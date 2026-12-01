@@ -56,6 +56,25 @@ bool shouldSkipStaleUpload({
 }) =>
     !force && remoteMaxVersion > localVersion;
 
+enum PullFirstAction { download, upload, none }
+
+/// Direction for a device that mostly reads, such as the TV: pull a newer
+/// backup, and upload only changes made on this device. An unchanged library is
+/// never republished, so a device that never pulled cannot overwrite the
+/// account. [remoteVersion] is null when the server has no backup. Pure function.
+PullFirstAction pullFirstAction({
+  required int? remoteVersion,
+  required int localVersion,
+  required bool restoreDeferred,
+  required bool hasPendingChanges,
+}) {
+  if (remoteVersion != null &&
+      (restoreDeferred || remoteVersion > localVersion)) {
+    return PullFirstAction.download;
+  }
+  return hasPendingChanges ? PullFirstAction.upload : PullFirstAction.none;
+}
+
 /// Sanity ceiling for a believable sync version.
 ///
 /// Versions advance by +1 per upload; even a decade of hourly uploads stays

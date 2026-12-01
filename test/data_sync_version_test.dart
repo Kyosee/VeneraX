@@ -337,6 +337,49 @@ void main() {
     });
   });
 
+  group('pullFirstAction', () {
+    PullFirstAction act({
+      int? remote,
+      int local = 0,
+      bool deferred = false,
+      bool pending = false,
+    }) =>
+        pullFirstAction(
+          remoteVersion: remote,
+          localVersion: local,
+          restoreDeferred: deferred,
+          hasPendingChanges: pending,
+        );
+
+    test('a newer server backup is pulled, even with local changes', () {
+      expect(act(remote: 7, local: 0), PullFirstAction.download);
+      expect(act(remote: 7, local: 6, pending: true), PullFirstAction.download);
+    });
+
+    test('an unchanged device in step with the server does nothing', () {
+      // The TV bug: syncData republished the whole library here.
+      expect(act(remote: 7, local: 7), PullFirstAction.none);
+      expect(act(remote: 7, local: 9), PullFirstAction.none);
+    });
+
+    test('only changes made on this device are uploaded', () {
+      expect(act(remote: 7, local: 7, pending: true), PullFirstAction.upload);
+      expect(act(remote: null, pending: true), PullFirstAction.upload);
+    });
+
+    test('an empty server gets nothing from a device without changes', () {
+      expect(act(remote: null, local: 5), PullFirstAction.none);
+    });
+
+    test('a deferred first restore pulls whatever the versions say', () {
+      expect(
+        act(remote: 3, local: 9, deferred: true, pending: true),
+        PullFirstAction.download,
+      );
+      expect(act(remote: null, deferred: true), PullFirstAction.none);
+    });
+  });
+
   group('mergeIncomingDataVersion', () {
     test('incoming newer wins', () {
       expect(mergeIncomingDataVersion(5, 8), 8);

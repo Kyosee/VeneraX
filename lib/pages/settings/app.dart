@@ -1753,6 +1753,7 @@ class _RemoteBackupListDialog extends StatelessWidget {
       'win' => 'Windows',
       'ios' => 'iOS',
       'android' => 'Android',
+      'androidtv' => 'Android TV',
       'ohos' => 'HarmonyOS',
       'macos' => 'macOS',
       'linux' => 'Linux',

@@ -7,6 +7,7 @@ import 'package:venera/pages/tv_agreement.dart';
 import 'package:venera/tv/pages/tv_lan_config_page.dart';
 import 'package:venera/tv/theme/tv_focus.dart';
 import 'package:venera/tv/theme/tv_theme.dart';
+import 'package:venera/tv/tv_sync.dart';
 import 'package:venera/utils/data_sync.dart';
 import 'package:venera/utils/translations.dart';
 
@@ -70,13 +71,9 @@ class _TvOnboardingPageState extends State<TvOnboardingPage> {
     });
     try {
       await widget.ensureServices();
-      final res = await DataSync().syncData();
+      final res = await tvSync();
       if (!mounted) return;
-      setState(() {
-        _statusMessage = res.error
-            ? (res.errorMessage ?? 'Sync failed'.tl)
-            : 'Sync completed'.tl;
-      });
+      setState(() => _statusMessage = tvSyncMessage(res));
     } finally {
       if (mounted) setState(() => _syncing = false);
     }
