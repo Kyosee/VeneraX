@@ -93,7 +93,7 @@ const _settingsCategories = <String>[
   'Appearance & layout',
   'Reading settings',
   'Library & favorites',
-  'Sync & backup',
+  'Sync & data',
   'Browsing & filters',
   'Network',
   'Debug',

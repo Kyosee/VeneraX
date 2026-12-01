@@ -42,7 +42,7 @@ const _sections = <int, List<String>>{
     'E-ink screen',
   ],
   2: ['Sorting and placement', 'Library maintenance'],
-  3: ['Data import & export', 'Sync preferences'],
+  3: ['Sync preferences'],
   4: [
     'Card details',
     'Reading history',

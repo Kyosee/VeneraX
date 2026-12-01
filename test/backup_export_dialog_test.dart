@@ -49,9 +49,7 @@ void main() {
         MaterialApp(
           navigatorKey: App.rootNavigatorKey,
           builder: (_, child) => OverlayWidget(child!),
-          home: const Scaffold(
-            body: DataSyncSettings(section: 'Data import & export'),
-          ),
+          home: const Scaffold(body: DataSyncSettings()),
         ),
       );
       await tester.pumpAndSettle();
@@ -104,15 +102,12 @@ void main() {
       manager.currentTasks.add(task);
       addTearDown(() => manager.currentTasks.remove(task));
       await tester.pumpWidget(
-        MaterialApp(
-          home: const Scaffold(
-            body: DataSyncSettings(section: 'Data import & export'),
-          ),
-        ),
+        MaterialApp(home: const Scaffold(body: DataSyncSettings())),
       );
       await tester.pumpAndSettle();
       final reopen = find.text('View import progress');
       await tester.ensureVisible(reopen);
+      await tester.pumpAndSettle();
       await tester.tap(reopen);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));

@@ -173,16 +173,14 @@ class _SettingsSearchEntry {
     }
     if (category == 3) {
       return switch (title) {
-        'Data Sync' ||
-        'Sync Mode' ||
-        'Backups to keep per platform' => 'WebDAV Sync',
         'Sync Local Comics' ||
+        'Sync Local Comic Images' ||
         'Skip Sync Items' ||
         'Use Proxy for Sync' => 'Sync preferences',
         'Export App Data' ||
         'Export Translation Results' ||
         'Import App Data' => 'Data import & export',
-        _ => 'Data management',
+        _ => 'WebDAV Sync',
       };
     }
     if (category == 4) {
@@ -268,7 +266,7 @@ class _SettingsSearchEntry {
       'Reading mode',
       'Favorite actions',
       'WebDAV Sync',
-      'Data management',
+      'Data import & export',
       'Browsing',
       'Comic sources',
       'Connection',
@@ -575,7 +573,7 @@ final _settingsSearchIndex = <_SettingsSearchEntry>[
     keywords: ["wifi", "wlan", "download", "data"],
   ),
 
-  // --- 3: Sync & backup ---
+  // --- 3: Sync & data ---
   _SettingsSearchEntry("Export App Data", 3, keywords: ["backup", "export"]),
   _SettingsSearchEntry(
     "Export Translation Results",
@@ -598,6 +596,11 @@ final _settingsSearchIndex = <_SettingsSearchEntry>[
     "Sync Local Comics",
     3,
     keywords: ["webdav", "sync", "library"],
+  ),
+  _SettingsSearchEntry(
+    "Sync Local Comic Images",
+    3,
+    keywords: ["webdav", "sync", "image", "picture"],
   ),
   _SettingsSearchEntry(
     "Use Proxy for Sync",

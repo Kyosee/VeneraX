@@ -26,7 +26,7 @@ void main() {
       'Library & favorites',
       'Browsing & filters',
       'Downloads & storage',
-      'Sync & backup',
+      'Sync & data',
       'Network',
       'Privacy & device',
       'About & help',

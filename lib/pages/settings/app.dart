@@ -418,8 +418,6 @@ class _WebdavSettingState extends State<_WebdavSetting> {
 
   WebdavSyncMode syncMode = WebdavSyncMode.realtime;
 
-  bool syncLocalComicImages = false;
-
   bool isSaving = false;
 
   bool isTestingConnection = false;
@@ -443,7 +441,6 @@ class _WebdavSettingState extends State<_WebdavSetting> {
     // Still needed here: the QR share/scan and Save paths carry the mode even
     // though the mode/retention/proxy selectors now live in _WebdavSyncOptions.
     syncMode = DataSync().syncMode;
-    syncLocalComicImages = appdata.settings['syncLocalComicImages'] ?? false;
   }
 
   /// Shows the current config as a PIN-encrypted QR code for another device to
@@ -736,51 +733,6 @@ class _WebdavSettingState extends State<_WebdavSetting> {
                 ),
               ),
             ),
-            const SizedBox(height: 8),
-            SwitchListTile(
-              title: Text(
-                "${"Sync Local Comic Images".tl}（${"Experimental".tl}）",
-              ),
-              subtitle: Text(
-                "开启后将通过WebDAV同步漫画图片文件。注意：这会导致同步数据量显著增大且同步速度变慢。关闭时仅同步漫画记录，图包需在各设备手动下载或导入。"
-                    .tl,
-                style: const TextStyle(fontSize: 12),
-              ),
-              value: syncLocalComicImages,
-              onChanged: (v) {
-                if (v) {
-                  showDialog(
-                    context: context,
-                    builder: (ctx) => ContentDialog(
-                      title: "Experimental Feature".tl,
-                      content: Text(
-                        "This feature is experimental. Syncing comic images may consume significant network bandwidth and storage space on your WebDAV server. Please ensure you have sufficient quota and a stable connection."
-                            .tl,
-                      ).paddingHorizontal(16).paddingVertical(8),
-                      actions: [
-                        Button.text(
-                          onPressed: () => Navigator.pop(ctx),
-                          child: Text("Cancel".tl),
-                        ),
-                        Button.filled(
-                          onPressed: () {
-                            Navigator.pop(ctx);
-                            setState(() => syncLocalComicImages = true);
-                            appdata.settings['syncLocalComicImages'] = true;
-                            appdata.saveData();
-                          },
-                          child: Text("Enable".tl),
-                        ),
-                      ],
-                    ),
-                  );
-                } else {
-                  setState(() => syncLocalComicImages = false);
-                  appdata.settings['syncLocalComicImages'] = false;
-                  appdata.saveData();
-                }
-              },
-            ),
             const SizedBox(height: 16),
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -863,6 +815,8 @@ class _WebdavSyncOptionsState extends State<_WebdavSyncOptions> {
 
   bool syncLocalComics = true;
 
+  bool syncLocalComicImages = false;
+
   @override
   void initState() {
     super.initState();
@@ -887,6 +841,7 @@ class _WebdavSyncOptionsState extends State<_WebdavSyncOptions> {
     );
     useProxy = appdata.settings['webdavUseProxy'] != false;
     syncLocalComics = appdata.settings['syncLocalComics'] != false;
+    syncLocalComicImages = appdata.settings['syncLocalComicImages'] == true;
   }
 
   void _onChanged() {
@@ -955,6 +910,29 @@ class _WebdavSyncOptionsState extends State<_WebdavSyncOptions> {
     });
   }
 
+  void onSyncLocalComicImagesChanged(bool value) {
+    if (!value) {
+      _setSyncLocalComicImages(false);
+      return;
+    }
+    showConfirmDialog(
+      context: context,
+      title: "Turn on this experimental feature?".tl,
+      content:
+          "Image packs are uploaded and downloaded with every sync. The first sync can take a long time and uses more data and cloud storage."
+              .tl,
+      confirmText: "Turn on",
+      icon: Icons.science_outlined,
+      onConfirm: () => _setSyncLocalComicImages(true),
+    );
+  }
+
+  void _setSyncLocalComicImages(bool value) {
+    appdata.settings['syncLocalComicImages'] = value;
+    appdata.saveData();
+    if (mounted) setState(() => syncLocalComicImages = value);
+  }
+
   @override
   Widget build(BuildContext context) {
     return Column(
@@ -1016,6 +994,25 @@ class _WebdavSyncOptionsState extends State<_WebdavSyncOptions> {
           ),
         if (widget.showAdvanced)
           ListTile(
+            title: Row(
+              children: [
+                Flexible(child: Text("Sync Local Comic Images".tl)),
+                const SizedBox(width: 8),
+                const _ExperimentalBadge(),
+              ],
+            ),
+            subtitle: Text(
+              "Image files are uploaded too, which means more data and slower sync. When off, only records sync and image packs must be downloaded or imported on each device."
+                  .tl,
+              style: const TextStyle(fontSize: 12),
+            ),
+            trailing: Switch(
+              value: syncLocalComicImages,
+              onChanged: onSyncLocalComicImagesChanged,
+            ),
+          ),
+        if (widget.showAdvanced)
+          ListTile(
             title: Text("Skip Sync Items".tl),
             subtitle: Text(
               _skipSyncSummary(),
@@ -1038,6 +1035,35 @@ class _WebdavSyncOptionsState extends State<_WebdavSyncOptions> {
             trailing: Switch(value: useProxy, onChanged: onUseProxyChanged),
           ),
       ],
+    );
+  }
+}
+
+class _ExperimentalBadge extends StatelessWidget {
+  const _ExperimentalBadge();
+
+  @override
+  Widget build(BuildContext context) {
+    final color = context.isDarkMode
+        ? const Color(0xfff0be6c)
+        : const Color(0xff8a5a00);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.16),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
+        child: Text(
+          "Experimental".tl,
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w600,
+            height: 1.5,
+            color: color,
+          ),
+        ),
+      ),
     );
   }
 }

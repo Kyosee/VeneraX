@@ -164,7 +164,7 @@ class _DataSyncSettingsState extends State<DataSyncSettings> {
   @override
   Widget build(BuildContext context) {
     return _SettingsPageView(
-      title: widget.storageOnly ? 'Downloads & storage' : 'Sync & backup',
+      title: widget.storageOnly ? 'Downloads & storage' : 'Sync & data',
       description: widget.storageOnly
           ? 'Downloads, cache and saved files'
           : 'WebDAV, backups and data management',
@@ -350,8 +350,51 @@ class _DataSyncSettingsState extends State<DataSyncSettings> {
         ],
         if (!widget.storageOnly) ...[
           _SettingsSection(
+            title: 'WebDAV Sync',
+            common: true,
+            icon: Icons.cloud_sync_outlined,
+            children: [
+              _CallbackSetting(
+                title: "Data Sync".tl,
+                callback: () async {
+                  await showPopUpWidget(context, const _WebdavSetting());
+                  if (mounted) setState(() {});
+                },
+                actionTitle: 'Set'.tl,
+              ),
+              const _WebdavSyncOptions(showAdvanced: false),
+              _SettingsLink(
+                title: 'Sync preferences',
+                subtitle: 'Local comics, image packs, skipped items and proxy',
+                icon: Icons.sync,
+                onTap: () => _openSection('Sync preferences'),
+              ),
+              _CallbackSetting(
+                title: "Sync Logs".tl,
+                callback: () async {
+                  _showSyncLogsDialog(context);
+                },
+                actionTitle: 'View'.tl,
+              ),
+              _CallbackSetting(
+                title: "WebDAV Comic Library".tl,
+                callback: () async {
+                  App.rootContext.to(() => const WebdavLibrariesPage());
+                },
+                actionTitle: 'Set'.tl,
+              ),
+            ],
+          ),
+          const _SettingsSection(
+            title: 'Sync preferences',
+            subtitle: 'Local comics, image packs, skipped items and proxy',
+            icon: Icons.sync,
+            listed: false,
+            children: [_WebdavSyncOptions(showCommon: false)],
+          ),
+          _SettingsSection(
             title: 'Data import & export',
-            subtitle: 'App data and translation results',
+            common: true,
             icon: Icons.import_export,
             children: [
               _CallbackSetting(
@@ -445,49 +488,6 @@ class _DataSyncSettingsState extends State<DataSyncSettings> {
                     },
                   );
                 },
-              ),
-            ],
-          ),
-          _SettingsSection(
-            title: 'WebDAV Sync',
-            common: true,
-            icon: Icons.cloud_sync_outlined,
-            children: [
-              _CallbackSetting(
-                title: "Data Sync".tl,
-                callback: () async {
-                  await showPopUpWidget(context, const _WebdavSetting());
-                  if (mounted) setState(() {});
-                },
-                actionTitle: 'Set'.tl,
-              ),
-              const _WebdavSyncOptions(showAdvanced: false),
-            ],
-          ),
-          const _SettingsSection(
-            title: 'Sync preferences',
-            subtitle: 'Sync mode, backup retention and sync scope',
-            icon: Icons.sync,
-            children: [_WebdavSyncOptions(showCommon: false)],
-          ),
-          _SettingsSection(
-            title: 'Data management',
-            common: true,
-            icon: Icons.cloud_outlined,
-            children: [
-              _CallbackSetting(
-                title: "Sync Logs".tl,
-                callback: () async {
-                  _showSyncLogsDialog(context);
-                },
-                actionTitle: 'View'.tl,
-              ),
-              _CallbackSetting(
-                title: "WebDAV Comic Library".tl,
-                callback: () async {
-                  App.rootContext.to(() => const WebdavLibrariesPage());
-                },
-                actionTitle: 'Set'.tl,
               ),
             ],
           ),

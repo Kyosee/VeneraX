@@ -137,7 +137,7 @@
     "Privacy & device": "隐私与设备",
     "Browsing & filters": "浏览与过滤",
     "Library & favorites": "书架与收藏",
-    "Sync & backup": "同步与备份",
+    "Sync & data": "同步与数据",
     "Downloads & storage": "下载与存储",
     "About & help": "关于与帮助",
     "Theme, language and home layout": "主题、语言与首页布局",
@@ -201,7 +201,7 @@
     "App data and translation results": "应用数据与翻译结果",
     "Reading history": "历史记录",
     "Sync preferences": "同步范围与连接",
-    "Sync mode, backup retention and sync scope": "本地漫画、不同步的设置与代理",
+    "Local comics, image packs, skipped items and proxy": "本地漫画、图包、不同步的设置与代理",
     "Data management": "数据管理",
     "Network connection": "网络连接",
     "Proxy and DNS overrides": "代理与 DNS 覆写",
@@ -1830,7 +1830,7 @@
     "Optional permissions can wait. You can still continue.": "可选权限暂不开启，也能继续使用。",
     "Import or restore data": "导入或恢复数据",
     "Import an existing backup or skip to start with an empty library.": "可导入备份，也可跳过并开始使用。",
-    "Import app data or configure WebDAV later in Settings › Sync & backup.": "以后可在「设置 › 同步与备份」中导入应用数据或配置 WebDAV。",
+    "Import app data or configure WebDAV later in Settings › Sync & data.": "以后可在「设置 › 同步与数据」中导入应用数据或配置 WebDAV。",
     "I have read and agree to the disclaimer above": "我已阅读并同意以上用户协议与免责声明",
     "Agree and Continue": "同意并继续",
     "Follow system": "跟随系统",
@@ -2151,7 +2151,11 @@
     "Safe mode skips automatic sync, update checks and resuming unfinished tasks for this run. Your data is not changed.": "安全模式下，本次运行不会自动同步、检查更新或继续未完成的任务，不会改动你的数据。",
     "Start in safe mode": "以安全模式启动",
     "Start normally": "正常启动",
-    "Safe mode: automatic sync, update checks and unfinished tasks are off for this run": "安全模式：本次运行已关闭自动同步、更新检查和未完成任务的续传"
+    "Safe mode: automatic sync, update checks and unfinished tasks are off for this run": "安全模式：本次运行已关闭自动同步、更新检查和未完成任务的续传",
+    "Turn on this experimental feature?": "开启实验性功能？",
+    "Image packs are uploaded and downloaded with every sync. The first sync can take a long time and uses more data and cloud storage.": "图包会随同步一起上传和下载。第一次同步可能要很久，也会占用更多流量和云端空间。",
+    "Turn on": "开启",
+    "Image files are uploaded too, which means more data and slower sync. When off, only records sync and image packs must be downloaded or imported on each device.": "开启后图片也会上传，数据量大、同步慢。关闭时只同步记录，图包需在各设备单独下载或导入。"
   },
   "zh_TW": {
     "Got it": "知道了",
@@ -2291,7 +2295,7 @@
     "Privacy & device": "隱私與裝置",
     "Browsing & filters": "瀏覽與篩選",
     "Library & favorites": "書架與收藏",
-    "Sync & backup": "同步與備份",
+    "Sync & data": "同步與資料",
     "Downloads & storage": "下載與儲存",
     "About & help": "關於與說明",
     "Theme, language and home layout": "主題、語言與首頁佈局",
@@ -2355,7 +2359,7 @@
     "App data and translation results": "應用程式資料與翻譯結果",
     "Reading history": "歷史記錄",
     "Sync preferences": "同步範圍與連線",
-    "Sync mode, backup retention and sync scope": "本機漫畫、不同步的設定與代理",
+    "Local comics, image packs, skipped items and proxy": "本機漫畫、圖包、不同步的設定與代理",
     "Data management": "資料管理",
     "Network connection": "網路連線",
     "Proxy and DNS overrides": "代理與 DNS 覆寫",
@@ -3984,7 +3988,7 @@
     "Optional permissions can wait. You can still continue.": "暫不開啟選用權限，仍可繼續使用。",
     "Import or restore data": "匯入或還原資料",
     "Import an existing backup or skip to start with an empty library.": "可匯入備份，也可略過並開始使用。",
-    "Import app data or configure WebDAV later in Settings › Sync & backup.": "之後可在「設定 › 同步與備份」中匯入應用程式資料或設定 WebDAV。",
+    "Import app data or configure WebDAV later in Settings › Sync & data.": "之後可在「設定 › 同步與資料」中匯入應用程式資料或設定 WebDAV。",
     "I have read and agree to the disclaimer above": "我已閱讀並同意以上使用者協議與免責聲明",
     "Agree and Continue": "同意並繼續",
     "Follow system": "跟隨系統",
@@ -4305,6 +4309,10 @@
     "Safe mode skips automatic sync, update checks and resuming unfinished tasks for this run. Your data is not changed.": "安全模式下，本次執行不會自動同步、檢查更新或繼續未完成的任務，不會更動你的資料。",
     "Start in safe mode": "以安全模式啟動",
     "Start normally": "正常啟動",
-    "Safe mode: automatic sync, update checks and unfinished tasks are off for this run": "安全模式：本次執行已關閉自動同步、更新檢查和未完成任務的續傳"
+    "Safe mode: automatic sync, update checks and unfinished tasks are off for this run": "安全模式：本次執行已關閉自動同步、更新檢查和未完成任務的續傳",
+    "Turn on this experimental feature?": "開啟實驗性功能？",
+    "Image packs are uploaded and downloaded with every sync. The first sync can take a long time and uses more data and cloud storage.": "圖包會隨同步一起上傳和下載。第一次同步可能要很久，也會佔用更多流量和雲端空間。",
+    "Turn on": "開啟",
+    "Image files are uploaded too, which means more data and slower sync. When off, only records sync and image packs must be downloaded or imported on each device.": "開啟後圖片也會上傳，資料量大、同步慢。關閉時只同步紀錄，圖包需在各裝置單獨下載或匯入。"
   }
 }

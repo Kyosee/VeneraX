@@ -917,7 +917,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
         const SizedBox(height: 24),
         _note(
           context,
-          'Import app data or configure WebDAV later in Settings › Sync & backup.',
+          'Import app data or configure WebDAV later in Settings › Sync & data.',
         ),
         const SizedBox(height: 12),
         Text(

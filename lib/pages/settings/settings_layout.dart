@@ -7,12 +7,17 @@ class _SettingsSection {
     this.subtitle,
     this.icon = Icons.tune,
     this.common = false,
+    this.listed = true,
   });
 
   final String title;
   final String? subtitle;
   final IconData icon;
   final bool common;
+
+  /// False when one of the page's own groups links to this section, so it is
+  /// left out of the trailing "More settings" list.
+  final bool listed;
   final List<Widget> children;
 }
 
@@ -154,6 +159,7 @@ class _SettingsPageView extends StatelessWidget {
   }
 
   Widget _overview() {
+    final more = sections.where((item) => !item.common && item.listed).toList();
     return Column(
       children: [
         for (final item in sections.where((item) => item.common))
@@ -161,13 +167,13 @@ class _SettingsPageView extends StatelessWidget {
             title: item.title == 'Reading mode' ? null : item.title,
             children: item.children,
           ),
-        if (sections.any((item) => !item.common))
+        if (more.isNotEmpty)
           LayoutBuilder(
             builder: (context, constraints) => _SettingsGroup(
               title: 'More settings',
               columns: constraints.maxWidth >= 620 ? 2 : 1,
               children: [
-                for (final item in sections.where((item) => !item.common))
+                for (final item in more)
                   _SettingsLink(
                     title: item.title,
                     subtitle: item.subtitle,
