@@ -58,9 +58,27 @@ jobs:
       - run: flutter pub get --enforce-lockfile
       - name: Prepare published Android rhttp
         run: bash .github/scripts/android-rhttp.sh
+      - name: Read the app version
+        id: version
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^version:[[:space:]]*//p' pubspec.yaml)
+          number="${version##*+}"
+          [[ "$version" == *+* && "$number" =~ ^[0-9]+$ ]] || {
+            echo "::error::Unexpected pubspec version: $version"
+            exit 1
+          }
+          # The TV package keeps the app's version, marked as a TV build.
+          echo "name=${version%%+*}-tv" >> "$GITHUB_OUTPUT"
+          echo "number=$number" >> "$GITHUB_OUTPUT"
       - name: Build Android TV APKs
-        run: flutter build apk --release --target lib/main_tv.dart --build-name 3.0.2-tv.1 --build-number 263
+        env:
+          TV_VERSION: ${{ steps.version.outputs.name }}
+          TV_BUILD: ${{ steps.version.outputs.number }}
+        run: flutter build apk --release --target lib/main_tv.dart --build-name "$TV_VERSION" --build-number "$TV_BUILD"
       - name: Verify Android TV APKs
+        env:
+          TV_VERSION: ${{ steps.version.outputs.name }}
         run: |
           set -euo pipefail
           aapt=$(find "$ANDROID_HOME/build-tools" -type f -name aapt -print | sort -V | tail -1)
@@ -68,7 +86,7 @@ jobs:
           test -n "$aapt" || { echo "aapt not found"; exit 1; }
           test -n "$apksigner" || { echo "apksigner not found"; exit 1; }
 
-          prefix=build/app/outputs/apk/release/VeneraX-TV-3.0.2-tv.1
+          prefix="build/app/outputs/apk/release/VeneraX-TV-$TV_VERSION"
           apks=(
             "$prefix-armeabi-v7a.apk"
             "$prefix-arm64-v8a.apk"
@@ -85,6 +103,10 @@ jobs:
             badging=$("$aapt" dump badging "$apk")
             grep -q "^package: name='io\.github\.kyosee\.venera\.tv'" <<< "$badging" || {
               echo "::error::Unexpected package name in $apk"
+              exit 1
+            }
+            grep -q "versionName='$TV_VERSION'" <<< "$badging" || {
+              echo "::error::Unexpected version in $apk"
               exit 1
             }
             grep -q '^leanback-launchable-activity:' <<< "$badging" || {
@@ -106,9 +128,9 @@ jobs:
         with:
           name: android-tv-preview
           path: |
-            build/app/outputs/apk/release/VeneraX-TV-3.0.2-tv.1-armeabi-v7a.apk
-            build/app/outputs/apk/release/VeneraX-TV-3.0.2-tv.1-arm64-v8a.apk
-            build/app/outputs/apk/release/VeneraX-TV-3.0.2-tv.1-x86_64.apk
-            build/app/outputs/apk/release/VeneraX-TV-3.0.2-tv.1.apk
+            build/app/outputs/apk/release/VeneraX-TV-${{ steps.version.outputs.name }}-armeabi-v7a.apk
+            build/app/outputs/apk/release/VeneraX-TV-${{ steps.version.outputs.name }}-arm64-v8a.apk
+            build/app/outputs/apk/release/VeneraX-TV-${{ steps.version.outputs.name }}-x86_64.apk
+            build/app/outputs/apk/release/VeneraX-TV-${{ steps.version.outputs.name }}.apk
           if-no-files-found: error
           retention-days: 14
