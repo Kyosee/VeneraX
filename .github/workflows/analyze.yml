@@ -63,6 +63,8 @@ jobs:
           test/photo_view_lifecycle_test.dart
           test/comic_state_repository_test.dart
           test/comic_cover_refresh_test.dart
+          test/home_collection_cover_corners_test.dart
+          test/home_comic_hero_test.dart
           test/comic_detail_cover_provider_test.dart
           test/comic_title_layout_test.dart
           test/comic_description_row_test.dart
