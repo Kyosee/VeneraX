@@ -8,6 +8,7 @@ class BackgroundFollowQueue {
     if (!File(path).existsSync()) return;
     try {
       final data = jsonDecode(File(path).readAsStringSync()) as Map;
+      _legacyInFlight = data['version'] != 2;
       _order.addAll((data['order'] as List).cast<String>().toSet());
       _pending.addAll((data['pending'] as List).cast<String>());
       _inFlight.addAll((data['inFlight'] as Map).cast<String, String?>());
@@ -22,6 +23,7 @@ class BackgroundFollowQueue {
   final _order = <String>[];
   final _pending = <String>{};
   final _inFlight = <String, String?>{};
+  bool _legacyInFlight = false;
 
   Set<String> get pending => Set.unmodifiable(_pending);
 
@@ -31,15 +33,22 @@ class BackgroundFollowQueue {
     _inFlight.clear();
   }
 
-  void reconcile(Map<String, String?> updateTimes) {
+  void reconcile(
+    Map<String, String?> updateTimes, {
+    Map<String, String?>? legacyUpdateTimes,
+  }) {
+    final recoveryTimes = _legacyInFlight && legacyUpdateTimes != null
+        ? legacyUpdateTimes
+        : updateTimes;
     // Recover a DB write completed just before the worker was killed.
     for (final entry in _inFlight.entries) {
       if (updateTimes.containsKey(entry.key) &&
-          updateTimes[entry.key] != entry.value) {
+          recoveryTimes[entry.key] != entry.value) {
         _pending.add(entry.key);
       }
     }
     _inFlight.clear();
+    _legacyInFlight = false;
     _pending.removeWhere((key) => !updateTimes.containsKey(key));
     _order.removeWhere((key) => !updateTimes.containsKey(key));
     final existing = _order.toSet();
@@ -74,6 +83,7 @@ class BackgroundFollowQueue {
   void _save() => writeStringAtomicSync(
     path,
     jsonEncode({
+      'version': 2,
       'order': _order,
       'pending': _pending.toList(),
       'inFlight': _inFlight,

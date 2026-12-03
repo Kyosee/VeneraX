@@ -85,12 +85,15 @@ void runFollowUpdatesWorker(List<String> args) {
           };
           final updateTimes = {
             for (final entry in entries)
-              entry.comic.identityKey: entry.comic.updateTime,
+              entry.comic.identityKey: entry.comic.updateMarker,
           };
           final queue = BackgroundFollowQueue(
             '${App.dataPath}/${App.isOhos ? 'ohos' : 'android'}_follow_queue.json',
           );
-          queue.reconcile(updateTimes);
+          queue.reconcile(updateTimes, legacyUpdateTimes: {
+            for (final entry in entries)
+              entry.comic.identityKey: entry.comic.updateTime,
+          });
           Future<void> notifyPending() async {
             final pending = queue.pending;
             if (pending.isEmpty) return;

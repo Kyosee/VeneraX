@@ -332,6 +332,8 @@ function Comic({id, title, subtitle, subTitle, cover, tags, description, maxPage
  * @param description {string?}
  * @param tags {Map<string, string[]> | {} | null | undefined}
  * @param chapters {Map<string, string> | {} | null | undefined} - key: chapter id, value: chapter title
+ * @param chaptersComplete {boolean?} - true only for the complete catalog across all groups and pages
+ * @param chapterUpdateIds {string[]?} - stable, book-wide unique identities used only for follow updates
  * @param isFavorite {boolean | null | undefined} - favorite status. If the comic source supports multiple folders, this field should be null
  * @param subId {string?} - a param which is passed to comments api
  * @param thumbnails {string[]?} - for multiple page thumbnails, set this to null, and use `loadThumbnails` api to load thumbnails
@@ -348,13 +350,15 @@ function Comic({id, title, subtitle, subTitle, cover, tags, description, maxPage
  * @param comments {Comment[]?}- `since 1.0.7` App will display comments in the details page.
  * @constructor
  */
-function ComicDetails({title, subtitle, subTitle, cover, description, tags, chapters, isFavorite, subId, thumbnails, recommend, commentCount, likesCount, isLiked, uploader, updateTime, uploadTime, url, stars, maxPage, comments}) {
+function ComicDetails({title, subtitle, subTitle, cover, description, tags, chapters, chaptersComplete, chapterUpdateIds, isFavorite, subId, thumbnails, recommend, commentCount, likesCount, isLiked, uploader, updateTime, uploadTime, url, stars, maxPage, comments}) {
     this.title = title;
     this.subtitle = subtitle ?? subTitle;
     this.cover = cover;
     this.description = description;
     this.tags = tags;
     this.chapters = chapters;
+    this.chaptersComplete = chaptersComplete;
+    this.chapterUpdateIds = chapterUpdateIds;
     this.isFavorite = isFavorite;
     this.subId = subId;
     this.thumbnails = thumbnails;
@@ -371,6 +375,56 @@ function ComicDetails({title, subtitle, subTitle, cover, description, tags, chap
     this.comments = comments;
 }
 ```
+
+### Chapter-based follow updates (VeneraX)
+
+Existing sources use dates. A source can explicitly opt in with
+`comic.followUpdatesMode = "chapter"`; `"date"` is the default. The choice applies
+to the source and never changes because one response is missing a date or chapter
+list. There is no additional user setting. Chapter mode ignores date changes.
+
+Return `chaptersComplete: true` from `comic.loadInfo` only after retrieving the
+complete catalog, including all seasons, extras, languages and catalog pages.
+Missing, empty, incomplete or ambiguous catalogs fail that check and leave the
+previous comparison data untouched. Do not mark a partial or blocked response
+complete. Fetching additional catalog pages, when necessary, is the source's job.
+
+Chapter keys must be stable and unique across the entire book. The app traverses
+all groups; it does not merge maps in a way that could overwrite repeated keys.
+If reading IDs are only unique inside a group, additionally return
+`chapterUpdateIds`, a list of nonempty, globally unique strings with one entry
+per catalog entry. These IDs are used only for follow updates: reading and download
+IDs remain unchanged. For example, use `JSON.stringify([stableGroupId, chapterId])`.
+Use stable server IDs, not group titles, positions, chapter titles or expiring URLs.
+Order is irrelevant. Keep this identity scheme unchanged between source releases.
+When chapters can move between groups, prefer a global chapter ID so moving one
+does not look like adding one.
+
+```javascript
+comic = {
+    followUpdatesMode: "chapter",
+    async loadInfo(id) {
+        const book = await loadCompleteBook(id); // Source-specific request.
+        return new ComicDetails({
+            title: book.title,
+            cover: book.cover,
+            tags: {},
+            chapters: book.chapters,
+            chaptersComplete: book.complete,
+            chapterUpdateIds: book.groups.flatMap(group =>
+                group.chapters.map(chapter => JSON.stringify([group.id, chapter.id]))),
+        });
+    },
+};
+```
+
+The first chapter check and a mode change only initialize comparison data, keeping
+existing unread marks. Later newly seen IDs raise the existing badge/notification,
+including IDs in a newly added group. Renaming, reordering, removing and restoring
+known IDs do not count as updates. Seen IDs are retained; reading acknowledgements
+merge across backups without hiding a different, still unread chapter. No extra
+request is made by the app beyond the existing `loadInfo` call. Stored chapter
+state grows with the IDs encountered, and participates in favorite exports/backups.
 
 ### `Comment`
 ```javascript

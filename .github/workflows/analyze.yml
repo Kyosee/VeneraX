@@ -90,6 +90,12 @@ jobs:
           test/ocr_detector_preprocess_test.dart
           test/opencc_test.dart
           test/favorite_search_test.dart
+          test/chapter_follow_updates_test.dart
+          test/follow_update_info_merge_test.dart
+          test/follow_update_scope_test.dart
+          test/background_follow_queue_test.dart
+          test/follow_updates_lifecycle_test.dart
+          test/follow_updates_worker_cancellation_test.dart
           test/translation_sources_test.dart
           test/translation_line_layout_test.dart
           test/translation_layout_matrix_test.dart

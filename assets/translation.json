@@ -1,5 +1,8 @@
 {
   "zh_CN": {
+    "Incomplete chapter list": "章节目录不完整，已保留上次追更记录",
+    "Missing or ambiguous chapter update IDs": "章节追更标识缺失或重复，已保留上次追更记录",
+    "Invalid follow updates mode": "漫画源声明的追更判断方式无效",
     "Got it": "知道了",
     "Merge local comics?": "合并本地漫画？",
     "Delete 1 history entry?": "删除 1 条阅读记录？",
@@ -2186,6 +2189,9 @@
     "This device's data will be uploaded as the latest backup. Other devices get it the next time they sync.": "本机数据会作为最新备份上传。其他设备下次同步时会拿到这份数据。"
   },
   "zh_TW": {
+    "Incomplete chapter list": "章節目錄不完整，已保留上次追更記錄",
+    "Missing or ambiguous chapter update IDs": "章節追更識別碼缺失或重複，已保留上次追更記錄",
+    "Invalid follow updates mode": "漫畫源宣告的追更判斷方式無效",
     "Got it": "知道了",
     "Merge local comics?": "合併本機漫畫？",
     "Delete 1 history entry?": "刪除 1 筆閱讀紀錄？",

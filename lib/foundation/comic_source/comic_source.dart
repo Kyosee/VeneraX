@@ -532,6 +532,9 @@ class ComicSource {
   /// Load comic info.
   final LoadComicFunc? loadComicInfo;
 
+  /// Explicit source capability; missing declarations keep date checks.
+  String followUpdatesMode = 'date';
+
   final ComicThumbnailLoader? loadComicThumbnail;
 
   /// Load comic pages.

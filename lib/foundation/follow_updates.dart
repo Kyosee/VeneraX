@@ -139,29 +139,30 @@ Future<ComicUpdateResult> updateComic(
         tags: newTags,
       );
 
+      final mode = comicSource.followUpdatesMode;
+      Set<String>? chapterIds;
+      if (mode == 'chapter') {
+        try {
+          chapterIds = newInfo.chapterIdsForUpdates();
+        } on FormatException catch (error) {
+          return sourceFailure(error.toString());
+        }
+      }
       var updateTime = newInfo.findUpdateTime();
-      var updated = updateTime != null && updateTime != c.updateTime;
+      var updated = false;
 
       var committed = false;
       fetchingDetails = false;
       await _dbWriteGate.run(() {
         if (shouldCancel?.call() ?? false) return;
         const ComicStateRepository().mirrorComicDetails(newInfo);
-        for (var folder in folders) {
-          // mirrorComicDetails above already mirrored strictly more data than
-          // updateInfo's own mirror pass would; skip the duplicate.
-          LocalFavoritesManager().updateInfo(folder, item, false, false);
-          if (updated) {
-            LocalFavoritesManager().updateUpdateTime(
-              folder,
-              c.id,
-              c.type,
-              updateTime,
-            );
-          } else {
-            LocalFavoritesManager().updateCheckTime(folder, c.id, c.type);
-          }
-        }
+        updated = LocalFavoritesManager().applyFollowChecks(
+          folders,
+          item,
+          mode: mode,
+          updateTime: updateTime,
+          chapters: chapterIds,
+        );
         committed = true;
       });
       return ComicUpdateResult(committed && updated, null);
@@ -244,6 +245,9 @@ List<FollowUpdateEntry> dedupeFollowUpdateEntries(
         owners.add([entry.key]);
       } else {
         owners[index].add(entry.key);
+        if ((comic.lastUpdateEvent ?? 0) > (comics[index].lastUpdateEvent ?? 0)) {
+          comics[index].lastUpdateEvent = comic.lastUpdateEvent;
+        }
       }
     }
   }
@@ -345,7 +349,7 @@ void updateFoldersBase(
     };
     final updateTimes = {
       for (final entry in comicsToUpdate)
-        entry.comic.identityKey: entry.comic.updateTime,
+        entry.comic.identityKey: entry.comic.updateMarker,
     };
     while (remaining.isNotEmpty && !cancelled()) {
       final batch = backgroundQueue.takeBatch(
