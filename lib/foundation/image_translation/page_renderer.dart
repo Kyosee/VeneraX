@@ -428,7 +428,9 @@ List<({List<String> glyphs, ui.Rect rect})> sourceTranslationColumns(
         r.bottom.toDouble(),
       ).intersect(layout),
   ];
-  if (boxes.any((r) => r.width <= 4 || r.height < r.width)) return [];
+  if (boxes.any((r) => r.width <= 4 || r.width >= r.height * 1.25)) {
+    return [];
+  }
 
   final glyphs = _verticalGlyphs(region.text);
   final parts = region.sourceText?.trim().split(RegExp(r'\s+'));
@@ -505,7 +507,7 @@ List<String> _verticalGlyphs(String text) =>
 
 bool _sourceIsVertical(List<IntRect> lines) =>
     lines.any((r) => r.height >= r.width * 1.5) &&
-    lines.every((r) => r.width > 0 && r.height >= r.width);
+    lines.every((r) => r.width > 0 && r.width < r.height * 1.25);
 
 // Kana share their prolonged sound mark, whose primary script is Common.
 final _verticalLetter = RegExp(
@@ -514,10 +516,12 @@ final _verticalLetter = RegExp(
   unicode: true,
 );
 final _letterOrDigit = RegExp(r'[\p{L}\p{N}]', unicode: true);
+final _letter = RegExp(r'\p{L}', unicode: true);
 
 bool _hasVerticalScript(String text) {
   var total = 0, cjk = 0;
-  for (final letter in _letterOrDigit.allMatches(text)) {
+  // Dates and amounts share the surrounding script's writing direction.
+  for (final letter in _letter.allMatches(text)) {
     total++;
     if (_verticalLetter.hasMatch(letter[0]!)) cjk++;
   }

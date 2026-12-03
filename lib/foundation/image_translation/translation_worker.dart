@@ -656,7 +656,7 @@ class _WorkerState {
           ]
         : clusterAllTextBoxes(
             boxes,
-            dialogueGroups(image, boxes),
+            dialogueGroups(image, boxes, includeCaptions: true),
             image.width,
             image.height,
           );
@@ -952,7 +952,7 @@ class _WorkerState {
     // splitOcrCluster orders whole columns and fragments within each column.
     var parts = <String>[];
     for (var line in lines) {
-      var rect = line.inflated(2, 2, image.width, image.height);
+      var rect = ocrLineCrop(line, lines, image.width, image.height);
       if (rect.width < 8 || rect.height < 8) continue;
       // The line models read left to right only: a column squeezed to one
       // line height came out empty. Turned 90° counter-clockwise, its top
@@ -1015,6 +1015,34 @@ class _WorkerState {
 // ===========================================================================
 // Pure image math (worker side)
 // ===========================================================================
+
+/// Keep neighbouring columns out of line recognition; erasure keeps full boxes.
+@visibleForTesting
+IntRect ocrLineCrop(IntRect line, List<IntRect> lines, int width, int height) {
+  final crop = line.inflated(2, 2, width, height);
+  if (!_isVerticalLine(line)) return crop;
+  final center = (line.left + line.right) / 2;
+  for (final other in lines) {
+    if (identical(line, other) ||
+        !_isVerticalLine(other) ||
+        (line.left >= other.left && line.right <= other.right) ||
+        (other.left >= line.left && other.right <= line.right) ||
+        _axisOverlap(line.top, line.bottom, other.top, other.bottom) <
+            math.min(line.height, other.height) * .5) {
+      continue;
+    }
+    final otherCenter = (other.left + other.right) / 2;
+    // Fragments of the same column share their crop, not a dividing boundary.
+    if ((center - otherCenter).abs() < math.min(line.width, other.width) * .5) {
+      continue;
+    }
+    final boundary = ((center + otherCenter) / 2).round();
+    if (otherCenter < center) crop.left = math.max(crop.left, boundary);
+    if (otherCenter > center) crop.right = math.min(crop.right, boundary);
+  }
+  // Keep tiny source columns eligible for recognition instead of erasing them.
+  return crop.width >= 8 ? crop : line.inflated(2, 2, width, height);
+}
 
 /// A fragmented vertical page benefits from detecting the same pixels turned
 /// sideways. Reuse the loaded detector, and keep ordinary pages to one pass.
@@ -1413,6 +1441,14 @@ bool _compatibleTextGroups(
         var sameColumn =
             _axisOverlap(a.left, a.right, b.left, b.right) >=
             math.min(a.width, b.width) * 0.6;
+        // A tall margin title must not bridge distant, complete passages.
+        if (sameColumn &&
+            a.height > a.width * 3 &&
+            b.height > b.width * 3 &&
+            _axisGap(a.top, a.bottom, b.top, b.bottom) >
+                _sameLineGap(a.width, b.width)) {
+          return false;
+        }
         if (!sameColumn &&
             _axisOverlap(a.top, a.bottom, b.top, b.bottom) <
                 math.min(a.height, b.height) * 0.25) {
