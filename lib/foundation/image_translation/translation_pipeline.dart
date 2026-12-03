@@ -31,11 +31,11 @@ class PageAnalysis {
 /// known about a page before the LLM is called. Split out so a batch caller can
 /// OCR several pages, send their [pending] blocks in ONE translation request,
 /// then fold the results back per page. [ready] holds regions that need no LLM
-/// (an already-target-language block converted zh→zh-TW).
+/// (local script conversions and incomplete blocks kept as original text).
 class PageOcr {
   PageOcr(this.ready, this.pending, this.languageVotes);
 
-  /// Regions already finalized without translation (e.g. zh→zh-TW conversion).
+  /// Regions finalized without a request, including empty preservation markers.
   final List<TranslatedRegion> ready;
 
   /// Blocks awaiting LLM translation, in order. Empty means the page needs no
@@ -94,7 +94,7 @@ class PageTranslationPipeline {
   bool get ocrIsWarm => TranslationWorker.instance.isWarm;
 
   /// OCR-only stage: decode, recognize, vote on language and apply the
-  /// no-LLM zh→zh-TW conversion, returning the blocks still awaiting the model.
+  /// Local Chinese script conversion, returning blocks awaiting the model.
   /// Shared by [analyzePage] (reader, one page) and the batch pre-translation
   /// path (several pages, one request).
   Future<PageOcr> ocrPage(
@@ -112,6 +112,14 @@ class PageTranslationPipeline {
       paths: paths,
       dialogueOnly: dialogueOnly,
     );
+    return prepareOcrBlocks(blocks, targetLang: targetLang, previous: previous);
+  }
+
+  PageOcr prepareOcrBlocks(
+    List<OcrBlock> blocks, {
+    required String targetLang,
+    List<TranslatedRegion> previous = const [],
+  }) {
     blocks = blocks.where((b) => _isTranslatable(b.text)).toList();
     // The worker labels all Han text 'zh'; tell Traditional apart so it is
     // not mistaken for an already-Simplified page, and so a Traditional
@@ -130,6 +138,11 @@ class PageTranslationPipeline {
     var pending = <OcrBlock>[];
     for (var i = 0; i < blocks.length; i++) {
       var block = blocks[i];
+      if (!block.isComplete) {
+        // Retain failed line positions in the cache without erasing the block.
+        ready.add(_region(block, ''));
+        continue;
+      }
       switch (sameLanguageAction(langs[i], targetLang)) {
         case SameLanguageAction.translate:
           final cached = matchingTranslation(block, previous);
@@ -139,9 +152,28 @@ class PageTranslationPipeline {
             ready.add(_region(block, cached.text));
           }
         case SameLanguageAction.toTraditional:
-          var converted = OpenCC.simplifiedToTraditional(block.text);
+        case SameLanguageAction.toSimplified:
+          final convert = targetLang == 'zh'
+              ? OpenCC.traditionalToSimplified
+              : OpenCC.simplifiedToTraditional;
+          List<String>? lineTexts;
+          if (block.lines.isNotEmpty) {
+            final source = block.lines.map((line) => line.text).join();
+            final convertedRunes = convert(source).runes.toList();
+            // Preserve phrase context across a physical line break.
+            if (convertedRunes.length == source.runes.length) {
+              var start = 0;
+              lineTexts = [];
+              for (final line in block.lines) {
+                final end = start + line.text.runes.length;
+                lineTexts.add(String.fromCharCodes(convertedRunes, start, end));
+                start = end;
+              }
+            }
+          }
+          final converted = lineTexts?.join(' ') ?? convert(block.text);
           if (converted != block.text) {
-            ready.add(_region(block, converted));
+            ready.add(_region(block, converted, lineTexts: lineTexts));
           }
         case SameLanguageAction.skip:
           break;
@@ -157,6 +189,7 @@ class PageTranslationPipeline {
     List<TranslatedRegion> previous,
   ) {
     for (final region in previous) {
+      if (region.text.trim().isEmpty) continue;
       if (region.sourceText != null && region.sourceText != block.text) {
         continue;
       }
@@ -190,7 +223,7 @@ class PageTranslationPipeline {
     var regions = <TranslatedRegion>[];
     for (var i = 0; i < pending.length; i++) {
       var text = texts[i].trim();
-      if (text == pending[i].text) continue;
+      if (text == pending[i].text || !pending[i].isComplete) continue;
       regions.add(_region(pending[i], text));
     }
     return regions;
@@ -202,18 +235,32 @@ class PageTranslationPipeline {
     Uint8List imageBytes,
     List<TranslatedRegion> regions, {
     InpaintMode mode = InpaintMode.smart,
+    void Function(List<TranslatedRegion>)? onSkipped,
   }) async {
     var image = await _decode(imageBytes);
-    return renderTranslatedPage(imageBytes, image, regions, mode: mode);
+    return renderTranslatedPage(
+      imageBytes,
+      image,
+      regions,
+      mode: mode,
+      onSkipped: onSkipped,
+    );
   }
 
-  TranslatedRegion _region(OcrBlock block, String text) {
+  TranslatedRegion _region(
+    OcrBlock block,
+    String text, {
+    List<String>? lineTexts,
+  }) {
     return TranslatedRegion(
       rect: block.rect,
       eraseRect: block.eraseRect,
       eraseRects: block.eraseRects,
       text: text,
       sourceText: block.text,
+      sourceLines: block.lines,
+      lineTexts: lineTexts,
+      reflow: lineTexts == null,
       backgroundColor: block.backgroundColor,
       textColor: block.textColor,
       lineHeight: block.lineHeight,
@@ -271,17 +318,17 @@ class PageTranslationPipeline {
   }
 }
 
-enum SameLanguageAction { translate, toTraditional, skip }
+enum SameLanguageAction { translate, toTraditional, toSimplified, skip }
 
 /// What to do with a block already labeled [blockLang] when translating into
-/// [targetLang]. Simplified into Traditional is a lossless table lookup;
-/// Traditional into Simplified still goes to the model, because the bundled
-/// table only maps Simplified to Traditional and mangles the reverse
-/// (開 -> 𫔭, 為/裡/髮 untouched).
+/// [targetLang]. Chinese script conversions use local dictionaries.
 SameLanguageAction sameLanguageAction(String blockLang, String targetLang) {
   if (blockLang == targetLang) return SameLanguageAction.skip;
   if (targetLang == 'zh-TW' && blockLang == 'zh') {
     return SameLanguageAction.toTraditional;
+  }
+  if (targetLang == 'zh' && blockLang == 'zh-TW') {
+    return SameLanguageAction.toSimplified;
   }
   return SameLanguageAction.translate;
 }

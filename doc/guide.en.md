@@ -109,7 +109,8 @@ Built-in source languages and the recognition model each uses:
 | Korean | Korean mobile v2.0 recognizer and Korean dictionary |
 
 - Simplified and Traditional Chinese share the PP-OCRv5 mobile weights and a dictionary of about 18,000 characters. This recognizer reads horizontal and vertical Chinese.
-- "Auto detect" tells Simplified and Traditional apart, so a Traditional comic is translated into Simplified Chinese as usual.
+- "Auto detect" distinguishes Simplified and Traditional Chinese. Once the text is recognized as Chinese, script conversion runs locally. Traditional-to-Simplified conversion uses dedicated character and phrase dictionaries and preserves the source lines where possible, without sending them to the translation service.
+- Cross-language translations wrap within independent text blocks. When a detected line has no recognition result or the translated text cannot fit, that region keeps the original text. Decorative lettering may still be misread. Use "Re-translate this page" on older pages to generate the new line information.
 - For a Traditional comic, choose "Traditional Chinese" as the source language. Under "Auto detect", vertical Chinese may be read by the Japanese model as Japanese; choosing the language avoids that.
 - If previously opened Traditional pages were recorded as having no text to translate, first choose the correct source language and prepare its model, then long-press "Pre-translate" on the details page → "Re-translate" to recognize them again.
 

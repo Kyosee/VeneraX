@@ -88,6 +88,18 @@ jobs:
           test/reader_settings_search_test.dart
           test/reader_image_actions_test.dart
           test/ocr_detector_preprocess_test.dart
+          test/opencc_test.dart
+          test/favorite_search_test.dart
+          test/translation_sources_test.dart
+          test/translation_line_layout_test.dart
+          test/translation_layout_matrix_test.dart
+          test/translation_vertical_detection_test.dart
+          test/translation_dialogue_detection_test.dart
+          test/page_renderer_test.dart
+          test/inpaint_test.dart
+          test/retranslate_page_test.dart
+          test/pre_translation_incomplete_reply_test.dart
+          test/translation_store_schema_test.dart
           test/continuous_reader_navigation_test.dart
           test/continuous_reader_repivot_test.dart
           test/continuous_reader_rtl_test.dart

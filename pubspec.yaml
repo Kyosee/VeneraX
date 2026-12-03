@@ -138,6 +138,9 @@ flutter:
     - assets/tags.json
     - assets/tags_tw.json
     - assets/opencc.txt
+    - assets/opencc/TSCharacters.txt
+    - assets/opencc/TSPhrases.txt
+    - assets/opencc/LICENSE
     - assets/new_logo.png
     - assets/new_logo2.png
     - assets/new_logo3.png

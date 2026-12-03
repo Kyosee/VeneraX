@@ -214,7 +214,7 @@ class ImageTranslationService with ChangeNotifier {
   /// is a suffix, so the comic/chapter scope prefixes still match it for
   /// deletion.
   static String renderedKey(String cacheKey, InpaintMode mode) =>
-      '$cacheKey#7${mode.token}';
+      '$cacheKey#8${mode.token}';
 
   /// LLM translation is network-bound, so a second page's OCR can run in the
   /// worker while the first waits for its response.
@@ -615,13 +615,23 @@ class ImageTranslationService with ChangeNotifier {
         // Never translated on any device that synced here; show the original.
         return null;
       }
-      if (regions.isEmpty) {
+      if (!regions.any((region) => region.text.trim().isNotEmpty)) {
         // Stored "no translatable text" result; nothing to render.
         _noContent.add(cacheKey);
         return null;
       }
       var pipeline = _pipeline ??= PageTranslationPipeline();
-      var rendered = await pipeline.renderPage(imageBytes, regions, mode: mode);
+      var visible = true;
+      var rendered = await pipeline.renderPage(
+        imageBytes,
+        regions,
+        mode: mode,
+        onSkipped: (skipped) => visible = skipped.length < regions.length,
+      );
+      if (!visible) {
+        _noContent.add(cacheKey);
+        return null;
+      }
       await CacheManager().writeCache(renderKey, rendered, _imageCacheDuration);
       _completed.add(renderKey);
       return rendered;
@@ -687,12 +697,18 @@ class ImageTranslationService with ChangeNotifier {
           dialogueOnly: config.dialogueOnly,
           glossary: _glossaryFor(comicKey),
         );
-        if (analysis.regions.isEmpty) return false;
+        if (!analysis.regions.any((region) => region.text.trim().isNotEmpty)) {
+          return false;
+        }
+        var visible = true;
         final bytes = await pipeline.renderPage(
           imageBytes,
           analysis.regions,
           mode: config.mode,
+          onSkipped: (skipped) =>
+              visible = skipped.length < analysis.regions.length,
         );
+        if (!visible) return false;
         final store = TranslationStore();
         if (legacyCacheKey != null) {
           store.adoptLegacyKey(legacyCacheKey, cacheKey);
@@ -764,17 +780,23 @@ class ImageTranslationService with ChangeNotifier {
     if (shouldCancel?.call() ?? false) {
       throw const PipelineCanceled();
     }
-    if (regions.isEmpty) {
+    if (!regions.any((region) => region.text.trim().isNotEmpty)) {
       // Nothing translatable; the cached empty result keeps this page from
       // being re-analyzed, even across restarts.
       _noContent.add(cacheKey);
       return _TranslateOutcome.noContent;
     }
+    var visible = true;
     var rendered = await pipeline.renderPage(
       imageBytes,
       regions,
       mode: config.mode,
+      onSkipped: (skipped) => visible = skipped.length < regions!.length,
     );
+    if (!visible) {
+      _noContent.add(cacheKey);
+      return _TranslateOutcome.noContent;
+    }
     await CacheManager().writeCache(renderKey, rendered, _imageCacheDuration);
     return _TranslateOutcome.translated;
   });
@@ -989,16 +1011,23 @@ class ImageTranslationService with ChangeNotifier {
           // A paused chapter may resume after the user replaced this page.
           final regions = _storedRegions(p.cacheKey, p.legacyCacheKey);
           if (regions == null) return;
-          if (regions.isEmpty) {
+          if (!regions.any((region) => region.text.trim().isNotEmpty)) {
             _noContent.add(p.cacheKey);
             success[i] = true; // no translatable text still counts as handled
             return;
           }
+          var visible = true;
           var rendered = await pipeline.renderPage(
             p.imageBytes,
             regions,
             mode: config.mode,
+            onSkipped: (skipped) => visible = skipped.length < regions.length,
           );
+          if (!visible) {
+            _noContent.add(p.cacheKey);
+            success[i] = true;
+            return;
+          }
           var renderKey = renderedKey(p.cacheKey, config.mode);
           await CacheManager().writeCache(
             renderKey,
