@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:ffi' as ffi;
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:venera/foundation/appdata.dart';
@@ -10,8 +12,10 @@ import 'package:venera/foundation/log.dart';
 import 'package:venera/foundation/res.dart';
 import 'package:venera/foundation/webdav_library_store.dart';
 import 'package:venera/tv/tv_entries.dart';
+import 'package:venera/utils/archive.dart';
 import 'package:venera/utils/data.dart' show coreDataStoresReady;
 import 'package:venera/utils/data_sync.dart';
+import 'package:zip_flutter/zip_flutter.dart';
 
 const tvSyncDiagnosticsEnabled = bool.fromEnvironment('TV_SYNC_DIAGNOSTICS');
 
@@ -127,11 +131,72 @@ class TvSyncDiagnostics extends ChangeNotifier {
         'tagFilters': (appdata.settings['blockedTags'] as List).length,
       });
       if (!coreDataStoresReady) return;
+      _archive(stage);
       await Future.wait([_history(stage), _favorites(stage)]);
     } catch (e) {
       failure('$stage.inspect', e);
     }
   }
+
+  void _archive(String stage) {
+    Directory? directory;
+    try {
+      directory = Directory.systemTemp.createTempSync('venerax-tv-zip-');
+      final path = '${directory.path}/fixture.zip';
+      final bytes = Uint8List.fromList([0, 1, 127, 128, 255]);
+      const name = 'probe/漫画.txt';
+      final writer = ZipFile.open(path);
+      try {
+        writer.addFileFromBytes(name, bytes);
+      } finally {
+        writer.close();
+      }
+      final reader = ZipFile.openRead(path);
+      try {
+        final count = reader.entriesCount;
+        record('$stage.zip.entries', {
+          'pointerBits': ffi.sizeOf<ffi.IntPtr>() * 8,
+          'count': count,
+        });
+        if (count != 1) throw const FormatException('Invalid ZIP entry count');
+        final entry = reader.getEntryByName(name);
+        if (entry.index != 0 || !listEquals(entry.read(), bytes)) {
+          throw const FormatException('Invalid ZIP entry content');
+        }
+      } finally {
+        reader.close();
+      }
+      final output = '${directory.path}/out';
+      extractZip(path, output);
+      if (!listEquals(File('$output/$name').readAsBytesSync(), bytes)) {
+        throw const FormatException('Invalid extracted content');
+      }
+      record('$stage.zip.verified', {'bytes': bytes.length});
+    } catch (e) {
+      failure('$stage.zip', e);
+    } finally {
+      try {
+        directory?.deleteSync(recursive: true);
+      } catch (e) {
+        failure('$stage.zip.cleanup', e);
+      }
+    }
+  }
+
+  Future<Res<bool>> restoreLatest() => DataSync().applyBackup(() async {
+    await capture('restore.before');
+    record('restore.start');
+    try {
+      final result = await DataSync().downloadData(userRestore: true);
+      record(result.error ? 'restore.failed' : 'restore.finished');
+      return result;
+    } catch (e) {
+      failure('restore', e);
+      rethrow;
+    } finally {
+      await capture('restore.after');
+    }
+  });
 
   Future<void> _history(String stage) async {
     try {

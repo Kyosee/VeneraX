@@ -49,6 +49,7 @@ itself improve performance. Exact revisions remain in `pubspec.yaml` and
 | Dependencies | Maintenance decision |
 | --- | --- |
 | [`flutter_qjs`](https://github.com/Kyosee/flutter_qjs) | Forked at the existing revision. Preserve the isolated OH loader adaptation and native build inputs. No new runtime change. |
+| [`zip_flutter`](https://github.com/Kyosee/zip_flutter) | Match `ssize_t` to the target pointer width, including 32-bit Android. Preserve the isolated OH loader adaptation. Native count, index, read and extraction regressions run in the fork. |
 | [`flutter_7zip`](https://github.com/Kyosee/flutter_7zip) | Close discovery/worker handles after extraction and on failure; release path memory on file errors, reject invalid worker counts, and avoid empty workers. Include an OH loader. Native extraction regressions run in the fork. |
 | [`lodepng_flutter`](https://github.com/Kyosee/lodepng_flutter) | Fix freed-memory views, decoded dimensions, native error handling and invalid RGBA input; include an OH loader. Preserve the reader's pointer/finalizer path. Native codec regressions run in the fork. |
 | [`flutter_inappwebview`](https://github.com/Kyosee/flutter_inappwebview) | Forked with all six federated platform/interface packages at the same revision. Preserve the separate official OH implementation and existing compatibility patches. |

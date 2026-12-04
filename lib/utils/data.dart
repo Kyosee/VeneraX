@@ -926,6 +926,11 @@ Future<ImportOutcome> _importAppDataLocked(
       onBytes: (b) => report(ImportPhase.extracting, null, b),
       shouldCancel: () => shouldCancel?.call() ?? false,
     );
+    if (!await cacheDir.list(recursive: true, followLinks: false).any(
+      (entry) => entry is File,
+    )) {
+      throw const ImportException('Backup file is corrupted or unsupported');
+    }
     if (cacheDir.joinFile(translationExportMarker).existsSync()) {
       await _validateIncomingDatabases(cacheDirPath, [_BackupStore.translations]);
       return await _importTranslationPackage(cacheDir, report);

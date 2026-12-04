@@ -90,4 +90,36 @@ void main() {
     },
     skip: !tvSyncDiagnosticsEnabled,
   );
+
+  testWidgets('remote can cancel an explicit restore without starting it', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final before = TvSyncDiagnostics.instance.report;
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: Padding(
+            padding: EdgeInsets.all(32),
+            child: TvSyncDiagnosticsView(),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    for (var i = 0; i < 3; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+    }
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(find.text('Restore from WebDAV'.tl), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(TvSyncDiagnostics.instance.report, before);
+    expect(tester.takeException(), isNull);
+  });
 }

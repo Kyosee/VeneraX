@@ -22,6 +22,9 @@ void extractZip(String src, String dest) {
   try {
     final root = p.normalize(Directory(dest).absolute.path);
     final total = zip.entriesCount;
+    if (total < 0) {
+      throw const FormatException('Invalid archive: unable to read entries');
+    }
     for (var i = 0; i < total; i++) {
       final entry = zip.getEntryByIndex(i);
       if (entry.name.isEmpty) continue;

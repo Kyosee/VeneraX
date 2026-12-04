@@ -176,7 +176,8 @@ class DataSync with ChangeNotifier, WidgetsBindingObserver {
 
   Res<bool> _backupFailure(DataSyncTaskType action, Object error, {String? taskId, String? fileName}) {
     final detail = error is BackupDatabaseException ? error : null;
-    final message = detail?.localizedMessage ?? error.toString();
+    final message = detail?.localizedMessage ??
+        (error is ImportException ? error.messageKey.tl : error.toString());
     _lastError = message;
     _addSyncLog(action.name, fileName, false, message);
     if (taskId != null) DataSyncTaskManager.instance.failTask(taskId, message);
@@ -199,7 +200,8 @@ class DataSync with ChangeNotifier, WidgetsBindingObserver {
   /// aligned devices ping-ponged versions forever, a restored old backup was
   /// instantly re-published fleet-wide, and server retention churned. Data
   /// changes caused by APPLYING remote/imported data must never re-upload it.
-  bool _isApplyingBackup = false;
+  int _backupApplyDepth = 0;
+  bool get _isApplyingBackup => _backupApplyDepth > 0;
 
   /// Runs [apply] (an importAppData-based restore) with echo-upload
   /// suppression, also cancelling any auto-upload already pending — that
@@ -207,11 +209,13 @@ class DataSync with ChangeNotifier, WidgetsBindingObserver {
   Future<T> applyBackup<T>(Future<T> Function() apply) async {
     _pendingAutoUpload?.cancel();
     _pendingAutoUpload = null;
-    _isApplyingBackup = true;
+    _pendingSettleTimer?.cancel();
+    _pendingSettleTimer = null;
+    _backupApplyDepth++;
     try {
       return await apply();
     } finally {
-      _isApplyingBackup = false;
+      _backupApplyDepth--;
     }
   }
 
@@ -1145,7 +1149,7 @@ class DataSync with ChangeNotifier, WidgetsBindingObserver {
         // sync normally.
         final claim = _pendingPublish;
         if (claim != null) {
-          if (isOwnPendingPublish(
+          if (!userRestore && isOwnPendingPublish(
             claimedFileName: claim.fileName,
             claimedSize: claim.size,
             remoteFileName: file.name!,

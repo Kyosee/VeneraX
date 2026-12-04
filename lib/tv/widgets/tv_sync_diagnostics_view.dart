@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:venera/tv/theme/tv_focus.dart';
 import 'package:venera/tv/tv_sync.dart';
 import 'package:venera/tv/tv_sync_diagnostics.dart';
+import 'package:venera/tv/widgets/tv_overlay_drawer.dart';
 import 'package:venera/utils/translations.dart';
 
 class TvSyncDiagnosticsView extends StatefulWidget {
@@ -52,6 +53,25 @@ class _TvSyncDiagnosticsViewState extends State<TvSyncDiagnosticsView> {
               label: 'Copy'.tl,
               onPressed: () =>
                   Clipboard.setData(ClipboardData(text: diagnostics.report)),
+            ),
+            TvFocusButton(
+              label: 'Restore latest backup'.tl,
+              onPressed: _busy
+                  ? null
+                  : () => _run(() async {
+                      final accepted = await showTvConfirmDialog(
+                        context: context,
+                        title: 'Restore from WebDAV'.tl,
+                        message:
+                            'Restores favorites, history, sources, and settings. Downloaded comic images are not included in an app data backup.'
+                                .tl,
+                        confirmLabel: 'Restore data'.tl,
+                        cancelLabel: 'Cancel'.tl,
+                      );
+                      if (accepted && mounted) {
+                        await diagnostics.restoreLatest();
+                      }
+                    }),
             ),
           ],
         ),

@@ -1384,10 +1384,11 @@ packages:
   zip_flutter:
     dependency: "direct main"
     description:
-      name: zip_flutter
-      sha256: baecf8deb6bf53a50e5ab513707ab56cc0c25f5b43333aa56ef562e8e7057357
-      url: "https://pub.dev"
-    source: hosted
+      path: "."
+      ref: d404d889da92cf9eff07df3979965758271b5763
+      resolved-ref: d404d889da92cf9eff07df3979965758271b5763
+      url: "https://github.com/Kyosee/zip_flutter"
+    source: git
     version: "0.0.13"
 sdks:
   dart: ">=3.12.0 <4.0.0"

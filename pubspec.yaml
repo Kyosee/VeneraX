@@ -49,7 +49,10 @@ dependencies:
   sliver_tools: ^0.2.12
   flutter_file_dialog: ^3.3.6
   file_selector: ^1.1.0
-  zip_flutter: ^0.0.13
+  zip_flutter:
+    git:
+      url: https://github.com/Kyosee/zip_flutter
+      ref: d404d889da92cf9eff07df3979965758271b5763
   lodepng_flutter:
     git:
       url: https://github.com/Kyosee/lodepng_flutter

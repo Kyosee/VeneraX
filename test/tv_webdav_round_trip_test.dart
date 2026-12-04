@@ -18,6 +18,7 @@ import 'package:venera/network/cookie_jar.dart';
 import 'package:venera/tv/tv_entries.dart';
 import 'package:venera/tv/tv_sync.dart';
 import 'package:venera/tv/tv_sync_diagnostics.dart';
+import 'package:venera/utils/data.dart';
 import 'package:venera/utils/data_sync.dart';
 import 'package:venera/utils/translations.dart';
 
@@ -254,6 +255,8 @@ void main() {
         expect(value('after.favorites.store', 'memberships'), 3);
         expect(value('after.history.visible', 'count'), 2);
         expect(value('after.favorites.visible', 'count'), 2);
+        expect(value('after.zip.entries', 'count'), 1);
+        expect(value('after.zip.verified', 'bytes'), 5);
         expect(diagnostics.report, contains('task.download.Applying.running'));
         expect(diagnostics.report, contains('sync.downloaded'));
         for (final privateValue in [
@@ -268,6 +271,77 @@ void main() {
       } else {
         expect(diagnostics.events, isEmpty);
       }
+
+      final empty = File('${root.path}/empty.venera');
+      await empty.writeAsBytes(ZipEncoder().encode(Archive()));
+      final emptyFailure = throwsA(
+        isA<ImportException>().having(
+          (error) => error.messageKey,
+          'messageKey',
+          'Backup file is corrupted or unsupported',
+        ),
+      );
+      await expectLater(importAppData(empty), emptyFailure);
+      expect(history.getAll(), hasLength(2));
+      expect(favorites.getFolderComics('Shared'), hasLength(2));
+      expect(appdata.settings['dataVersion'], version);
+      expect(appdata.settings['webdav'], config);
+      expect(dav.writes, [path]);
+
+      await empty.writeAsBytes(
+        ZipEncoder().encode(Archive()..add(ArchiveFile.directory('empty/'))),
+      );
+      await expectLater(importAppData(empty), emptyFailure);
+      expect(history.getAll(), hasLength(2));
+      expect(favorites.getFolderComics('Shared'), hasLength(2));
+
+      // A previously skipped extraction can leave empty stores at this version.
+      for (final item in progress) {
+        history.remove(item.id, item.type);
+      }
+      for (final folder in folders.keys) {
+        favorites.deleteFolder(folder);
+      }
+      expect(appdata.settings['dataVersion'], version);
+      appdata.implicitData['webdavPendingPublish'] = {
+        'fileName': path.split('/').last,
+        'size': dav.files[path]!.length,
+      };
+      var guardedBeforeInspection = false;
+      void inspectGuard() {
+        if (diagnostics.events.lastOrNull?.name == 'restore.before.sync') {
+          guardedBeforeInspection = sync.isApplyingBackup;
+        }
+      }
+
+      diagnostics.addListener(inspectGuard);
+      addTearDown(() => diagnostics.removeListener(inspectGuard));
+      final recovered = await diagnostics.restoreLatest();
+      expect(recovered.errorMessage, isNull);
+      expect(dav.reads, [path, path]);
+      expect(dav.writes, [path]);
+      expect(history.getAll(), hasLength(2));
+      expect(favorites.getFolderComics('Shared'), hasLength(2));
+      expect(appdata.settings['dataVersion'], version);
+      expect(appdata.settings['webdav'], config);
+      expect(appdata.settings['deviceId'], 'receiver');
+      if (tvSyncDiagnosticsEnabled) {
+        expect(guardedBeforeInspection, isTrue);
+        expect(diagnostics.report, contains('restore.finished'));
+        expect(diagnostics.report, contains('restore.after.zip.verified'));
+      }
+
+      dav.files[path] = ZipEncoder().encode(Archive());
+      final rejected = await diagnostics.restoreLatest();
+      expect(
+        rejected.errorMessage,
+        'Backup file is corrupted or unsupported'.tl,
+      );
+      expect(history.getAll(), hasLength(2));
+      expect(favorites.getFolderComics('Shared'), hasLength(2));
+      expect(appdata.settings['dataVersion'], version);
+      expect(appdata.settings['webdav'], config);
+      expect(dav.writes, [path]);
     },
   );
 }

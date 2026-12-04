@@ -178,6 +178,28 @@ void main() {
       await tester.pump(const Duration(minutes: 1));
       await finishUpload(10);
       expect(sync.hasPendingChanges, isFalse);
+
+        unawaited(sync.setSyncMode(WebdavSyncMode.realtime, settle: false));
+        sync.requestAutoUpload();
+        await tester.pump(const Duration(seconds: 14));
+        final holdRestore = Completer<void>();
+        final restore = sync.applyBackup(() async {
+          await sync.applyBackup(() async {});
+          await holdRestore.future;
+        });
+        try {
+          await tester.pump();
+          expect(sync.isApplyingBackup, isTrue);
+          sync.requestAutoUpload();
+          await tester.pump(const Duration(seconds: 45));
+          expect(sync.isUploading, isFalse);
+          expect(uploads, 10);
+        } finally {
+          holdRestore.complete();
+          await tester.pump();
+          await restore;
+        }
+        expect(sync.isApplyingBackup, isFalse);
       } finally {
         holdUpload?.complete();
         unawaited(sync.setSyncMode(WebdavSyncMode.manual, settle: false));
