@@ -2,6 +2,22 @@ part of 'reader.dart';
 
 const _readerPageLoadTimeout = Duration(seconds: 30);
 
+Widget? _redownloadChapterAction(BuildContext context, {String? chapterId}) {
+  final reader = context.reader;
+  final local = LocalManager().find(reader.cid, reader.type);
+  if (reader.type == ComicType.local ||
+      reader.type.comicSource == null ||
+      local == null) {
+    return null;
+  }
+  final id = chapterId ?? reader.eid;
+  if (local.hasChapters && !local.downloadedChapters.contains(id)) return null;
+  return TextButton(
+    onPressed: () => context.readerScaffold.redownloadChapter(id),
+    child: Text('Download this chapter again'.tl),
+  );
+}
+
 class _ReaderImages extends StatefulWidget {
   const _ReaderImages({super.key});
 
@@ -106,6 +122,7 @@ class _ReaderImagesState extends State<_ReaderImages> {
               reader.type,
               reader.chapter,
             );
+        if (images.isEmpty) throw StateError('No local chapter images');
         if (!mounted) return;
         await _prepareImages(images);
         if (!mounted) return;
@@ -118,8 +135,15 @@ class _ReaderImagesState extends State<_ReaderImages> {
         });
       } catch (e) {
         if (!mounted) return;
+        Log.warning(
+          'Reader',
+          'Local chapter could not be read (${e.runtimeType})',
+        );
         setState(() {
-          error = e.toString();
+          error = reader.type == ComicType.local
+              ? 'Failed to read local files'.tl
+              : 'Local files are missing or damaged. Please download this chapter again.'
+                    .tl;
           reader.isLoading = false;
           inProgress = false;
         });
@@ -189,6 +213,7 @@ class _ReaderImagesState extends State<_ReaderImages> {
         child: SizedBox.expand(
           child: NetworkError(
             message: error!,
+            action: _redownloadChapterAction(context),
             retry: () {
               setState(() {
                 reader.isLoading = true;

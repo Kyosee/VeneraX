@@ -630,6 +630,113 @@ void main() {
     await expectRestoredPages(comic, file);
   });
 
+  for (final hasChapters in [false, true]) {
+    test(
+      'repaired files and nested cover survive a bundle round trip (chapters: $hasChapters)',
+      () async {
+        final base = await fixture(chapters: hasChapters);
+        final stage = Directory('${base.baseDir}/.redownload-test')
+          ..createSync();
+        final pageDir = hasChapters
+            ? (Directory('${stage.path}/chapter_1')..createSync())
+            : stage;
+        for (var i = 0; i < pages.length; i++) {
+          File('${pageDir.path}/${i + 1}.png').writeAsBytesSync(pages[i]);
+        }
+        File('${stage.path}/cover.png').writeAsBytesSync(pages.first);
+        final repaired = LocalComic(
+          id: base.id,
+          title: base.title,
+          subtitle: base.subtitle,
+          tags: base.tags,
+          directory: base.directory,
+          chapters: base.chapters,
+          cover: '.redownload-test/cover.png',
+          comicType: base.comicType,
+          downloadedChapters: base.downloadedChapters,
+          createdAt: base.createdAt,
+          description: 'Keep the description',
+          chapterDirectories: {
+            hasChapters ? 'chapter_1' : '': hasChapters
+                ? '.redownload-test/chapter_1'
+                : '.redownload-test',
+          },
+        );
+        final bundle = await exportVeneraComics([
+          repaired,
+        ], includeTranslations: false);
+        await Directory(base.baseDir).delete(recursive: true);
+        expect(await importVeneraComics(bundle), 1);
+        final restored = LocalManager().find(base.id, base.comicType)!;
+        expect(await restored.coverFile.readAsBytes(), pages.first);
+        expect(restored.description, repaired.description);
+        final restoredPages = await LocalManager().getImages(
+          base.id,
+          base.comicType,
+          1,
+        );
+        expect(restoredPages, hasLength(pages.length));
+        for (var i = 0; i < pages.length; i++) {
+          expect(
+            await File(restoredPages[i].substring(7)).readAsBytes(),
+            pages[i],
+          );
+        }
+      },
+    );
+  }
+
+  test(
+    'partial and metadata-only bundles preserve repaired chapters they do not contain',
+    () async {
+      final base = await fixture(chapters: true);
+      const allChapters = ComicChapters({
+        'chapter_1': 'First',
+        'second': 'Second',
+      });
+      LocalComic withDirectories(Map<String, String> directories) => LocalComic(
+        id: base.id,
+        title: base.title,
+        subtitle: base.subtitle,
+        tags: base.tags,
+        directory: base.directory,
+        chapters: allChapters,
+        cover: base.cover,
+        comicType: base.comicType,
+        downloadedChapters: const ['chapter_1', 'second'],
+        createdAt: base.createdAt,
+        chapterDirectories: directories,
+      );
+      // The manifest contains both chapters, while the pack has only the first.
+      final bundle = await exportVeneraComics([
+        withDirectories({}),
+      ], includeTranslations: false);
+      final stage = Directory('${base.baseDir}/.redownload-second')
+        ..createSync();
+      File('${stage.path}/0.png').writeAsBytesSync(pages.last);
+      await LocalManager().add(
+        withDirectories({'second': '.redownload-second'}),
+      );
+      final before = await LocalManager().getImages(base.id, base.comicType, 2);
+      expect(await importVeneraComics(bundle), 1);
+      expect(
+        await LocalManager().getImages(base.id, base.comicType, 2),
+        before,
+      );
+      expect(await File(before.single.substring(7)).readAsBytes(), pages.last);
+      final metadata = await exportVeneraComics(
+        [withDirectories({})],
+        includeImages: false,
+        includeTranslations: false,
+      );
+      expect(await importVeneraComics(metadata), 1);
+      expect(
+        await LocalManager().getImages(base.id, base.comicType, 2),
+        before,
+      );
+    },
+  );
+
   test(
     'SAF source keeps its URI prefix while exporting a nested cover',
     () async {

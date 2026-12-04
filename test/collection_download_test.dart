@@ -87,7 +87,7 @@ void main() {
         pageRequests.add((id, ep));
         task.pause();
         if (!requested.isCompleted) requested.complete();
-        return const Res(<String>[]);
+        return const Res(['pending-page']);
       },
       null,
       null,
@@ -134,6 +134,17 @@ void main() {
     infoRequests.clear();
 
     // Restore a task that already finished the first member before failing.
+    File('${directory.path}/cover.png').writeAsBytesSync([
+      0x89,
+      0x50,
+      0x4E,
+      0x47,
+      0x0D,
+      0x0A,
+      0x1A,
+      0x0A,
+      ...List.filled(120, 0),
+    ]);
     final saved =
         ImagesDownloadTask(
           source: collectionSource,

@@ -11,6 +11,8 @@ import 'package:venera/foundation/image_provider/cached_image.dart';
 import 'package:venera/foundation/sqlite_connection.dart';
 import 'package:venera/network/images.dart';
 
+import 'fixtures/download_png.dart';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late Directory root;
@@ -52,11 +54,12 @@ void main() {
   test(
     'cached thumbnail completes offline after restart and renews for 90 days',
     () async {
-      await manager.writeCache(key, [
-        1,
-        2,
-        3,
-      ], ImageDownloader.thumbnailCacheDuration.inMilliseconds);
+      final png = downloadPng();
+      await manager.writeCache(
+        key,
+        png,
+        ImageDownloader.thumbnailCacheDuration.inMilliseconds,
+      );
       final beforeRestart = DateTime.now()
           .add(const Duration(days: 89))
           .millisecondsSinceEpoch;
@@ -72,7 +75,7 @@ void main() {
         null,
         'comic',
       ).toList().timeout(const Duration(seconds: 5));
-      expect(events.single.imageBytes, [1, 2, 3]);
+      expect(events.single.imageBytes, png);
       expect(expires(key), greaterThan(beforeRestart));
 
       await manager.writeCache('page', [4]);

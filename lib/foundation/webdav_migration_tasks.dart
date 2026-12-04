@@ -185,14 +185,9 @@ Future<WebdavMigrationUploadPlan> prepareWebdavMigrationUpload({
     String remoteDir, {
     String? chapterTitle,
   }) async {
-    final localDirectory = comic.hasChapters
-        ? Directory(
-            FilePath.join(
-              comic.baseDir,
-              LocalManager.getChapterDirectoryName(chapter.toString()),
-            ),
-          )
-        : Directory(comic.baseDir);
+    final localDirectory = Directory(
+      comic.chapterDirectory(comic.hasChapters ? chapter.toString() : ''),
+    );
     if (!await localDirectory.exists()) {
       addFailure(
         WebdavMigrationFailureReason.directoryMissing,

@@ -436,7 +436,24 @@ class _ContinuousModeState extends State<_ContinuousMode>
           chapter,
           reader.widget.chapters,
         )) {
-      return LocalManager().getImages(reader.cid, reader.type, chapter);
+      try {
+        final images = await LocalManager().getImages(
+          reader.cid,
+          reader.type,
+          chapter,
+        );
+        if (images.isEmpty) throw StateError('No local chapter images');
+        return images;
+      } catch (e) {
+        Log.warning(
+          'Reader',
+          'Local chapter could not be read (${e.runtimeType})',
+        );
+        throw reader.type == ComicType.local
+            ? 'Failed to read local files'.tl
+            : 'Local files are missing or damaged. Please download this chapter again.'
+                  .tl;
+      }
     }
     final chapterId = reader.widget.chapters?.ids.elementAtOrNull(chapter - 1);
     final res = await reader.type.comicSource!.loadComicPages!(
@@ -1104,6 +1121,15 @@ class _ContinuousModeState extends State<_ContinuousMode>
                       ),
                     ),
                   ],
+                  if (entry.error != null && entry.nextChapter != null)
+                    if (_redownloadChapterAction(
+                          context,
+                          chapterId: reader.widget.chapters!.ids.elementAt(
+                            entry.nextChapter! - 1,
+                          ),
+                        )
+                        case final action?)
+                      action,
                 ],
               ),
             ),

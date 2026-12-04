@@ -141,6 +141,7 @@ void main() {
     LocalComic comic({
       required ComicChapters chapters,
       required List<String> downloaded,
+      Map<String, String> directories = const {},
     }) => LocalComic(
       id: 'comic',
       title: 'Comic',
@@ -151,10 +152,32 @@ void main() {
       cover: 'cover.jpg',
       comicType: ComicType(0),
       downloadedChapters: downloaded,
+      chapterDirectories: directories,
       createdAt: DateTime(2026, 1, 1),
     );
 
     String path(String name) => '${tempDir.path}${Platform.pathSeparator}$name';
+
+    test(
+      'repaired chapter directories remain available for migration',
+      () async {
+        final directory = Directory(path('.redownload-test/good'))
+          ..createSync(recursive: true);
+        File('${directory.path}/0.jpg').writeAsStringSync('page');
+        final local = comic(
+          chapters: const ComicChapters({'good': 'Chapter 1'}),
+          downloaded: const ['good'],
+          directories: const {'good': '.redownload-test/good'},
+        );
+        final plan = await prepareWebdavMigrationUpload(
+          comic: local,
+          comicDir: '/remote/Comic/',
+          numericPrefix: false,
+        );
+        expect(plan.failures, isEmpty);
+        expect(plan.uploads, hasLength(1));
+      },
+    );
 
     test('reports every missing or empty downloaded chapter', () async {
       final goodDir = Directory(path('good'))..createSync();

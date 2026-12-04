@@ -116,6 +116,7 @@ void main() {
   }) async {
     appdata.settings['downloadThreads'] = threads;
     final dir = Directory('${LocalManager().path}/$comicId')..createSync();
+    File('${dir.path}/cover.png').writeAsBytesSync(_png);
     for (final page in pages.where((p) => p.startsWith('good'))) {
       await _cachePage(comicId, page);
     }

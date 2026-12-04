@@ -30,6 +30,7 @@ import 'package:venera/network/images.dart';
 import 'package:venera/network/download.dart';
 import 'package:venera/pages/reader/reader.dart';
 import 'package:venera/utils/translations.dart';
+import 'package:venera/utils/io.dart' show overrideIO;
 
 class _CachedPage implements File {
   _CachedPage(this.bytes);
@@ -116,7 +117,16 @@ void main() {
       const [],
       null,
       null,
-      null,
+      (id) async => Res(
+        ComicDetails.fromJson({
+          'title': 'Image actions test',
+          'cover': 'https://reader.invalid/cover.png',
+          'comicId': id,
+          'sourceKey': sourceKey,
+          'tags': <String, List<String>>{},
+          'chapters': chapters.toJson(),
+        }),
+      ),
       null,
       (id, chapter) async {
         chapterRequests.add(chapter);
@@ -156,6 +166,12 @@ void main() {
     ))!.buffer.asUint8List();
     picture.dispose();
     cache = _PageCache({
+      ImageDownloader.thumbnailCacheKey(
+        'https://reader.invalid/cover.png',
+        sourceKey,
+      ): _CachedPage(
+        imageBytes,
+      ),
       for (final chapter in chapterImages.entries)
         for (final image in chapter.value)
           ImageDownloader.imageCacheKey(image, sourceKey, comicId, chapter.key):
@@ -257,6 +273,8 @@ void main() {
     bool seamless = false,
     String longPressAction = 'menu',
     String quickCollectImage = 'No',
+    bool expectLoadError = false,
+    ComicType? comicType,
   }) async {
     for (final entry in <String, dynamic>{
       'language': 'en-US',
@@ -309,7 +327,7 @@ void main() {
     }
     final history = History.fromMap({
       'id': comicId,
-      'type': source.intKey,
+      'type': comicType?.value ?? source.intKey,
       'title': 'Image actions test',
       'ep': 1,
       'page': initialPage,
@@ -322,7 +340,7 @@ void main() {
         builder: (context, child) => WindowFrame(OverlayWidget(child!)),
         home: Scaffold(
           body: Reader(
-            type: ComicType(source.intKey),
+            type: comicType ?? ComicType(source.intKey),
             cid: comicId,
             name: 'Image actions test',
             chapters: chapters,
@@ -345,13 +363,15 @@ void main() {
       }
     }
     await tester.pumpAndSettle();
-    final dynamic view = tester.state(
-      find.byWidgetPredicate(
-        (widget) =>
-            widget.runtimeType.toString() ==
-            (mode.isGallery ? '_GalleryMode' : '_ContinuousMode'),
-      ),
-    );
+    final dynamic view = expectLoadError
+        ? null
+        : tester.state(
+            find.byWidgetPredicate(
+              (widget) =>
+                  widget.runtimeType.toString() ==
+                  (mode.isGallery ? '_GalleryMode' : '_ContinuousMode'),
+            ),
+          );
     expect(reader.isLoading, isFalse);
     expect(tester.takeException(), isNull);
     return (reader: reader, view: view, history: history);
@@ -369,6 +389,223 @@ void main() {
     );
     if (App.isDesktop) await drain(tester, () => WindowFullscreen.set(false));
   }
+
+  for (final pureLocal in [false, true]) {
+    testWidgets(
+      'missing local chapter recovery and dedup (imported: $pureLocal)',
+      (tester) async {
+        tester.view.physicalSize = const Size(360, 640);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final type = pureLocal ? ComicType.local : ComicType(source.intKey);
+        await drain(
+          tester,
+          () => LocalManager().add(
+            LocalComic(
+              id: comicId,
+              title: 'Image actions test',
+              subtitle: '',
+              tags: const [],
+              directory: '${temp.path}/missing-reader-$pureLocal',
+              chapters: chapters,
+              cover: 'cover.png',
+              comicType: type,
+              downloadedChapters: const ['first', 'second'],
+              createdAt: DateTime.utc(2026),
+            ),
+          ),
+        );
+        LocalManager().setNetworkBlocked(true);
+        final opened = await openReader(
+          tester,
+          expectLoadError: true,
+          comicType: type,
+          initialPage: 3,
+        );
+        try {
+          final action = find.text('Download this chapter again');
+          expect(action, pureLocal ? findsNothing : findsOneWidget);
+          expect(find.textContaining('PathNotFoundException'), findsNothing);
+          if (!pureLocal) {
+            await tester.tap(action);
+            for (
+              var i = 0;
+              i < 100 && LocalManager().downloadingTasks.isEmpty;
+              i++
+            ) {
+              await pumpIo(tester);
+            }
+            final tasks = LocalManager().downloadingTasks;
+            expect(tasks, hasLength(1));
+            final queued = tasks.single as ImagesDownloadTask;
+            expect(queued.redownload, isTrue);
+            expect(queued.chapters, ['first']);
+            await tester.tap(action);
+            await tester.pumpAndSettle();
+            expect(tasks, hasLength(1));
+            expect(opened.reader.page, 3);
+          }
+          expect(tester.takeException(), isNull);
+        } finally {
+          LocalManager().cancelAll();
+          LocalManager().setNetworkBlocked(false);
+          LocalManager().remove(comicId, type);
+          await drain(tester, LocalManager().saveCurrentDownloadingTasks);
+          final saved = File('${temp.path}/downloading_tasks.json');
+          bool savedEmptyQueue() =>
+              saved.existsSync() &&
+              saved.readAsStringSync() == '[]' &&
+              !File('${saved.path}.tmp').existsSync();
+          for (var i = 0; i < 100 && !savedEmptyQueue(); i++) {
+            await pumpIo(tester);
+          }
+          expect(savedEmptyQueue(), isTrue);
+          await closeReader(tester, opened.history);
+        }
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
+    );
+  }
+
+  testWidgets(
+    'repair refreshes the reader and keeps its page and favorite',
+    (tester) => overrideIO(() async {
+      tester.view.physicalSize = const Size(360, 640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final type = ComicType(source.intKey);
+      final directory = '${temp.path}/reader-success';
+      await tester.runAsync(() async {
+        await Directory('$directory/second').create(recursive: true);
+        await File('$directory/second/0.png').writeAsBytes(imageBytes);
+      });
+      await drain(
+        tester,
+        () => LocalManager().add(
+          LocalComic(
+            id: comicId,
+            title: 'Image actions test',
+            subtitle: '',
+            tags: const [],
+            directory: directory,
+            chapters: chapters,
+            cover: 'cover.png',
+            comicType: type,
+            downloadedChapters: const ['first', 'second'],
+            createdAt: DateTime.utc(2026),
+          ),
+        ),
+      );
+      LocalFavoritesManager().addComic(
+        favoriteFolder,
+        FavoriteItem(
+          id: comicId,
+          name: 'Image actions test',
+          author: '',
+          coverPath: '',
+          type: type,
+          tags: const [],
+        ),
+      );
+      final opened = await openReader(
+        tester,
+        expectLoadError: true,
+        initialPage: 3,
+      );
+      try {
+        await tester.tap(find.text('Download this chapter again'));
+        for (var i = 0; i < 500; i++) {
+          await pumpIo(tester);
+          if (opened.reader.images != null &&
+              !opened.reader.isLoading &&
+              LocalManager().downloadingTasks.isEmpty &&
+              find.byType(ComicImage).evaluate().isNotEmpty &&
+              PaintingBinding.instance.imageCache.pendingImageCount == 0) {
+            break;
+          }
+        }
+        await tester.pumpAndSettle();
+        expect(LocalManager().downloadingTasks, isEmpty);
+        expect(find.text('Download this chapter again'), findsNothing);
+        expect(opened.reader.page, 3);
+        expect(opened.reader.images, hasLength(4));
+        expect(
+          (opened.reader.images as List).every(
+            (image) => image.toString().contains('.redownload-'),
+          ),
+          isTrue,
+        );
+        expect(
+          LocalFavoritesManager().find(comicId, type),
+          contains(favoriteFolder),
+        );
+        expect(
+          await tester.runAsync(
+            () => File('$directory/second/0.png').readAsBytes(),
+          ),
+          imageBytes,
+        );
+        await drain(
+          tester,
+          () => HistoryManager().addHistoryAsync(opened.history),
+        );
+        expect(HistoryManager().find(comicId, type)!.page, 3);
+        expect(tester.takeException(), isNull);
+      } finally {
+        LocalManager().cancelAll();
+        await drain(tester, LocalManager().saveCurrentDownloadingTasks);
+        for (var i = 0; i < 20; i++) {
+          await pumpIo(tester);
+        }
+        LocalManager().remove(comicId, type);
+        await closeReader(tester, opened.history);
+      }
+    }),
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgets('continuous recovery targets the failed next chapter', (tester) async {
+    tester.view.physicalSize = const Size(430, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final type = ComicType(source.intKey);
+    await drain(tester, () => LocalManager().add(LocalComic(
+      id: comicId, title: 'Image actions test', subtitle: '', tags: const [],
+      directory: '${temp.path}/missing-next-chapter', chapters: chapters,
+      cover: 'cover.png', comicType: type, downloadedChapters: const ['second'],
+      createdAt: DateTime.utc(2026),
+    )));
+    LocalManager().setNetworkBlocked(true);
+    final opened = await openReader(tester, mode: ReaderMode.continuousTopToBottom, seamless: true, initialPage: 4);
+    try {
+      final action = find.text('Download this chapter again');
+      for (var i = 0; i < 50 && action.evaluate().isEmpty; i++) { await pumpIo(tester); }
+      expect(action, findsOneWidget);
+      expect(opened.reader.chapter, 1);
+      await tester.ensureVisible(action);
+      await tester.pumpAndSettle();
+      await tester.tap(action);
+      for (var i = 0; i < 50 && LocalManager().downloadingTasks.isEmpty; i++) { await pumpIo(tester); }
+      final task = LocalManager().downloadingTasks.single as ImagesDownloadTask;
+      expect(task.redownload, isTrue);
+      expect(task.chapters, ['second']);
+      expect(tester.takeException(), isNull);
+    } finally {
+      LocalManager().cancelAll();
+      LocalManager().setNetworkBlocked(false);
+      await drain(tester, LocalManager().saveCurrentDownloadingTasks);
+      final saved = File('${temp.path}/downloading_tasks.json');
+      for (var i = 0; i < 100; i++) {
+        await pumpIo(tester);
+        if (saved.existsSync() && saved.readAsStringSync() == '[]' &&
+            !File('${saved.path}.tmp').existsSync()) {
+          break;
+        }
+      }
+      LocalManager().remove(comicId, type);
+      await closeReader(tester, opened.history);
+    }
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   Finder imageFinder(String chapter, int page) => find.byWidgetPredicate(
     (widget) =>

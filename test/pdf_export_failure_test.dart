@@ -24,17 +24,22 @@ void main() {
     await root.delete(recursive: true);
   });
 
-  LocalComic comic({bool hasChapter = false}) => LocalComic(
+  LocalComic comic({
+    bool hasChapter = false,
+    Map<String, String> directories = const {},
+    String cover = 'cover.png',
+  }) => LocalComic(
     id: 'pdf-export-test',
     title: 'PDF export test',
     subtitle: 'Fixture author',
     tags: const [],
     directory: comicDirectory.path,
     chapters: hasChapter ? const ComicChapters({'one': 'Chapter 1'}) : null,
-    cover: 'cover.png',
+    cover: cover,
     comicType: ComicType.local,
     downloadedChapters: hasChapter ? const ['one'] : const [],
     createdAt: DateTime.utc(2026),
+    chapterDirectories: directories,
   );
 
   Future<void> writePng(File file, ui.Color color) async {
@@ -49,6 +54,40 @@ void main() {
       image.dispose();
       picture.dispose();
     }
+  }
+
+  for (final hasChapter in [false, true]) {
+    test(
+      'repaired paths export their cover and page (chapters: $hasChapter)',
+      () async {
+        final stage = Directory('${comicDirectory.path}/.redownload-test')
+          ..createSync();
+        final pages = hasChapter
+            ? (Directory('${stage.path}/one')..createSync())
+            : stage;
+        await writePng(
+          File('${stage.path}/cover.png'),
+          const ui.Color(0xff123456),
+        );
+        await writePng(File('${pages.path}/0.png'), const ui.Color(0xffabcdef));
+        final result = await createPdfFromComicIsolate(
+          comic(
+            hasChapter: hasChapter,
+            cover: '.redownload-test/cover.png',
+            directories: {
+              hasChapter ? 'one' : '': hasChapter
+                  ? '.redownload-test/one'
+                  : '.redownload-test',
+            },
+          ),
+          '${root.path}/repaired.pdf',
+        ).timeout(const Duration(seconds: 5));
+        expect(
+          latin1.decode(await result.readAsBytes()),
+          contains('/Count 2\n'),
+        );
+      },
+    );
   }
 
   test('missing cover fails instead of leaving PDF export pending', () async {

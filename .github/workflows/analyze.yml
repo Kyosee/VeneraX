@@ -77,6 +77,13 @@ jobs:
           test/backup_export_dialog_test.dart
           test/backup_source_types_test.dart
           test/venera_comics_export_test.dart
+          test/download_integrity_test.dart
+          test/download_missing_pages_test.dart
+          test/collection_download_test.dart
+          test/image_downloader_local_thumbnail_test.dart
+          test/thumbnail_cache_retention_test.dart
+          test/pdf_export_failure_test.dart
+          test/webdav_migration_layout_test.dart
           test/webdav_custom_covers_test.dart
           test/sync_skip_test.dart
           test/history_single_delete_test.dart
