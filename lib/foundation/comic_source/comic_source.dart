@@ -532,8 +532,22 @@ class ComicSource {
   /// Load comic info.
   final LoadComicFunc? loadComicInfo;
 
-  /// Explicit source capability; missing declarations keep date checks.
-  String followUpdatesMode = 'date';
+  /// App preference, independent of source script updates.
+  String get followUpdatesMode {
+    final modes = appdata.settings['followUpdatesSourceModes'];
+    return modes is Map && modes[key] == 'chapter' ? 'chapter' : 'date';
+  }
+
+  set followUpdatesMode(String mode) {
+    if (mode != 'date' && mode != 'chapter') {
+      throw ArgumentError.value(mode, 'mode');
+    }
+    final modes = appdata.settings['followUpdatesSourceModes'];
+    appdata.settings['followUpdatesSourceModes'] = <String, dynamic>{
+      if (modes is Map) ...Map<String, dynamic>.from(modes),
+      key: mode,
+    };
+  }
 
   final ComicThumbnailLoader? loadComicThumbnail;
 

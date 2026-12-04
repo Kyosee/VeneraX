@@ -5,6 +5,7 @@ This document covers the setup steps and controls for each feature. If a setting
 ## Contents
 
 - [Finding settings](#finding-settings)
+- [Update detection method](#update-detection-method)
 - [AI Translation](#ai-translation)
   - [Setup](#setup)
   - [Target languages](#target-languages)
@@ -49,6 +50,12 @@ Search by name or keyword at the top of Settings, then select a result to open i
 While reading, open the reader menu → Settings to adjust reading options in the sidebar. Opening an entry under "More settings" or "AI Translation" changes the page inside the sidebar. Back returns one level, or closes the sidebar from its first page. Sidebar search only includes reading and translation settings.
 
 Settings with scope controls inherit in this order: current comic → this device → global. Turn on "Enable comic specific settings" or "Enable device specific settings" to customize that scope; the explanation at the top and labels on individual settings show the current scope. Choose "Use inherited value" on an overridden option to restore its parent value. Device-local options such as cache paths, translation performance and e-ink settings keep their separate scope, as explained on their pages.
+
+## Update detection method
+
+Expand a source on the **Comic Source** page and choose **Update detection method**. **By update time** is the default and keeps the existing date comparison. For a source without a reliable update date, select **By new chapters**. The choice is saved per source, and each check uses only that method. There is no automatic mode.
+
+Chapter comparison uses the source's existing catalog; no script change is needed to enable it. The first chapter check or a method change initializes comparison data without raising an update, while keeping existing unread marks. Later, only previously unseen chapter IDs trigger an update; renaming, reordering, or removing and restoring known chapters does not. Chapter IDs must remain stable. A missing catalog, an explicitly incomplete catalog, or duplicate IDs fails the check and preserves previous records, without falling back to dates.
 
 <!--anchor:ai-translation-->
 ## AI Translation

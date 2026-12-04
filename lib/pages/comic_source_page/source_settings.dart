@@ -257,6 +257,22 @@ class _SliverComicSourceState extends State<_SliverComicSource> {
                 height: 0.6,
                 color: context.colorScheme.outlineVariant.toOpacity(0.5),
               ),
+              if (source.loadComicInfo != null)
+                Material(
+                  type: MaterialType.transparency,
+                  child: _SourceSelectSetting(
+                    title: 'Update detection method'.tl,
+                    current: source.followUpdatesMode == 'chapter'
+                        ? 'By new chapters'.tl
+                        : 'By update time'.tl,
+                    values: ['By update time'.tl, 'By new chapters'.tl],
+                    onTap: (index) {
+                      source.followUpdatesMode = index == 0 ? 'date' : 'chapter';
+                      appdata.saveData();
+                      setState(() {});
+                    },
+                  ),
+                ),
               ...buildSourceSettings(),
               ..._buildAccount(),
               const SizedBox(height: 4),

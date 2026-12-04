@@ -332,7 +332,7 @@ function Comic({id, title, subtitle, subTitle, cover, tags, description, maxPage
  * @param description {string?}
  * @param tags {Map<string, string[]> | {} | null | undefined}
  * @param chapters {Map<string, string> | {} | null | undefined} - key: chapter id, value: chapter title
- * @param chaptersComplete {boolean?} - true only for the complete catalog across all groups and pages
+ * @param chaptersComplete {boolean?} - optional; false rejects an incomplete catalog for chapter follow updates
  * @param chapterUpdateIds {string[]?} - stable, book-wide unique identities used only for follow updates
  * @param isFavorite {boolean | null | undefined} - favorite status. If the comic source supports multiple folders, this field should be null
  * @param subId {string?} - a param which is passed to comments api
@@ -378,16 +378,21 @@ function ComicDetails({title, subtitle, subTitle, cover, description, tags, chap
 
 ### Chapter-based follow updates (VeneraX)
 
-Existing sources use dates. A source can explicitly opt in with
-`comic.followUpdatesMode = "chapter"`; `"date"` is the default. The choice applies
-to the source and never changes because one response is missing a date or chapter
-list. There is no additional user setting. Chapter mode ignores date changes.
+Users choose the update detection method for each source in the app's Comic
+Source list, by expanding its card. The default is **By update time**; users can
+select **By new chapters** for sources with stable chapter IDs. There is no auto
+mode. Source scripts cannot select or override the user's choice:
+`comic.followUpdatesMode` is no longer read. Chapter mode ignores date changes,
+and a failed chapter check never falls back to dates.
 
-Return `chaptersComplete: true` from `comic.loadInfo` only after retrieving the
-complete catalog, including all seasons, extras, languages and catalog pages.
-Missing, empty, incomplete or ambiguous catalogs fail that check and leave the
-previous comparison data untouched. Do not mark a partial or blocked response
-complete. Fetching additional catalog pages, when necessary, is the source's job.
+Existing scripts need no new fields to use their existing `chapters` catalog.
+It should include all seasons, extras, languages and catalog pages. The optional
+`chaptersComplete: false` explicitly rejects a partial response; omitting the
+field allows legacy catalogs and does not prove their completeness. Missing,
+empty or ambiguous catalogs also fail the check and leave the previous comparison
+data untouched. The app cannot infer stable IDs or detect every truncated catalog
+from a single response. Fetching additional catalog pages, when necessary, remains
+the source's job. Do not mark a partial or blocked response complete.
 
 Chapter keys must be stable and unique across the entire book. The app traverses
 all groups; it does not merge maps in a way that could overwrite repeated keys.
@@ -402,7 +407,6 @@ does not look like adding one.
 
 ```javascript
 comic = {
-    followUpdatesMode: "chapter",
     async loadInfo(id) {
         const book = await loadCompleteBook(id); // Source-specific request.
         return new ComicDetails({

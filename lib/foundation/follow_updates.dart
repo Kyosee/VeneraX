@@ -139,22 +139,26 @@ Future<ComicUpdateResult> updateComic(
         tags: newTags,
       );
 
-      final mode = comicSource.followUpdatesMode;
-      Set<String>? chapterIds;
-      if (mode == 'chapter') {
-        try {
-          chapterIds = newInfo.chapterIdsForUpdates();
-        } on FormatException catch (error) {
-          return sourceFailure(error.toString());
-        }
-      }
       var updateTime = newInfo.findUpdateTime();
       var updated = false;
+      String? errorMessage;
 
       var committed = false;
       fetchingDetails = false;
       await _dbWriteGate.run(() {
         if (shouldCancel?.call() ?? false) return;
+        // Read the user's current choice after both network and queue waits.
+        final mode = comicSource.followUpdatesMode;
+        Set<String>? chapterIds;
+        if (mode == 'chapter') {
+          try {
+            chapterIds = newInfo.chapterIdsForUpdates();
+          } on FormatException catch (error) {
+            errorMessage = error.toString();
+            LocalFavoritesManager().recordFailedCheck(folders, c.id, c.type);
+            return;
+          }
+        }
         const ComicStateRepository().mirrorComicDetails(newInfo);
         updated = LocalFavoritesManager().applyFollowChecks(
           folders,
@@ -165,7 +169,7 @@ Future<ComicUpdateResult> updateComic(
         );
         committed = true;
       });
-      return ComicUpdateResult(committed && updated, null);
+      return ComicUpdateResult(committed && updated, errorMessage);
     } on TimeoutException catch (error) {
       // The source may still be finishing; do not overlap it with a retry.
       if (fetchingDetails) return sourceFailure(error.toString());

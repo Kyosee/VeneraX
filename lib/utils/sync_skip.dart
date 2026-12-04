@@ -201,11 +201,12 @@ const syncSkipCategories = <SyncSkipCategory>[
   SyncSkipCategory(
     'followUpdates',
     "Follow Updates",
-    "Check interval, check on startup and scheduled check time",
+    "Detection method, check interval, check on startup and scheduled check time",
     [
       "followUpdatesIntervalHours",
       "followUpdatesCheckOnStart",
       "followUpdatesFixedTime",
+      "followUpdatesSourceModes",
     ],
   ),
   SyncSkipCategory(

@@ -153,12 +153,12 @@ class ComicDetails with HistoryMixin {
   /// id-name
   final ComicChapters? chapters;
 
-  final bool chaptersComplete;
+  final bool? chaptersComplete;
   final List<String>? chapterUpdateIds;
 
   /// Validate every group before collapsing to a set.
   Set<String> chapterIdsForUpdates() {
-    if (!chaptersComplete || chapters == null) {
+    if (chaptersComplete == false || chapters == null) {
       throw FormatException('Incomplete chapter list'.tl);
     }
     final ids = chapterUpdateIds ?? chapters!.ids.toList();
@@ -222,7 +222,9 @@ class ComicDetails with HistoryMixin {
         description = json["description"],
         tags = _generateMap(json["tags"]),
         chapters = ComicChapters.fromJsonOrNull(json["chapters"]),
-        chaptersComplete = json['chaptersComplete'] == true,
+        chaptersComplete = json['chaptersComplete'] == null
+            ? null
+            : json['chaptersComplete'] == true,
         chapterUpdateIds = json['chapterUpdateIds'] == null
             ? null
             : List<String>.from(json['chapterUpdateIds']),
@@ -255,7 +257,7 @@ class ComicDetails with HistoryMixin {
       "description": description,
       "tags": tags,
       "chapters": chapters?.toJson(),
-      if (chaptersComplete) 'chaptersComplete': true,
+      if (chaptersComplete != null) 'chaptersComplete': chaptersComplete,
       if (chapterUpdateIds != null) 'chapterUpdateIds': chapterUpdateIds,
       "thumbnails": thumbnails,
       "recommend": null,

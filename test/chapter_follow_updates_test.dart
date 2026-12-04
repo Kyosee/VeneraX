@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqlite3/sqlite3.dart';
 import 'package:venera/foundation/app.dart';
@@ -15,14 +16,15 @@ import 'package:venera/foundation/follow_updates.dart';
 import 'package:venera/foundation/js_engine.dart';
 import 'package:venera/foundation/res.dart';
 import 'package:venera/foundation/sqlite_connection.dart';
+import 'package:venera/pages/comic_source_page.dart';
 import 'package:venera/utils/translations.dart';
 
 const _key = 'chapter_follow_test';
 const _folder = 'Following';
 
-ComicSource _source(LoadComicFunc load) => ComicSource(
+ComicSource _source(LoadComicFunc load, {String key = _key}) => ComicSource(
   'Chapter test',
-  _key,
+  key,
   null,
   null,
   null,
@@ -58,7 +60,7 @@ ComicSource _source(LoadComicFunc load) => ComicSource(
 
 ComicDetails _details(
   Object? chapters, {
-  bool complete = true,
+  bool? complete = true,
   List<String>? ids,
   String? date,
 }) => ComicDetails.fromJson({
@@ -117,6 +119,7 @@ void main() {
     appdata.settings['language'] = 'en-US';
     appdata.settings['followUpdatesAllFolders'] = true;
     appdata.settings['moveFavoriteAfterRead'] = 'none';
+    appdata.settings['followUpdatesSourceModes'] = <String, dynamic>{};
     await favorites.init();
     favorites.createFolder(_folder);
     favorites.prepareTableForFollowUpdates(_folder, false);
@@ -141,6 +144,41 @@ void main() {
     App.isBackgroundTask = false;
   });
 
+  for (final width in [390.0, 1100.0]) {
+    testWidgets(
+      'source mode can be changed without script settings at $width',
+      (tester) async {
+        tester.view.physicalSize = Size(width, 900);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        appdata.settings['followUpdatesSourceModes'] = <String, dynamic>{};
+        expect(source.settings, isNull);
+        await tester.pumpWidget(const MaterialApp(home: ComicSourcePage()));
+        await tester.ensureVisible(find.text('Chapter test'));
+        await tester.tap(find.text('Chapter test'));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Update detection method'));
+        expect(find.text('By update time'), findsOneWidget);
+        await tester.tap(find.text('Update detection method'));
+        await tester.pumpAndSettle();
+        expect(find.text('Auto'), findsNothing);
+        await tester.tap(find.text('By new chapters'));
+        await tester.pumpAndSettle();
+        expect(source.followUpdatesMode, 'chapter');
+        expect(find.text('By new chapters'), findsOneWidget);
+        await tester.tap(find.text('Update detection method'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('By update time'));
+        await tester.pumpAndSettle();
+        expect(source.followUpdatesMode, 'date');
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+      },
+    );
+  }
+
   test(
     'initial chapter check is silent and adds no UI or date state',
     () async {
@@ -157,7 +195,7 @@ void main() {
   );
 
   test(
-    'JS source declaration and ComicDetails constructor reach the checker',
+    'JS declarations cannot override the App choice; optional IDs still work',
     () async {
       final engine = JsEngine();
       await engine.init();
@@ -180,7 +218,7 @@ class FollowFixture extends ComicSource {
   };
 }
 ''', 'follow-fixture.js');
-          expect(parsed.followUpdatesMode, mode ?? 'date');
+          expect(parsed.followUpdatesMode, 'date');
           final loaded = (await parsed.loadComicInfo!('book')).data;
           expect(loaded.chapterIdsForUpdates(), {'season-id:1'});
           expect(
@@ -191,6 +229,98 @@ class FollowFixture extends ComicSource {
       } finally {
         engine.dispose();
       }
+    },
+  );
+
+  test(
+    'legacy catalogs work after a manual opt-in, without new JS fields',
+    () async {
+      appdata.settings['followUpdatesSourceModes'] = <String, dynamic>{};
+      expect(source.followUpdatesMode, 'date');
+      details = _details({'1': 'One'}, complete: null, date: '2026-12-01');
+      expect((await check()).updated, true);
+      favorites.markAsRead('book', type);
+      details = _details(
+        {'1': 'One', '2': 'Two'},
+        complete: null,
+        date: '2026-12-01',
+      );
+      expect((await check()).updated, false);
+      source.followUpdatesMode = 'chapter';
+      expect((await check()).updated, false);
+      expect(state().known, {'1', '2'});
+      details = ComicDetails.fromJson(
+        _details(
+          {'1': 'One', '2': 'Two'},
+          complete: null,
+          date: '2026-12-02',
+        ).toJson(),
+      );
+      expect((await check()).updated, false);
+      details = _details({
+        '1': 'One',
+        '2': 'Two',
+        '3': 'Three',
+      }, complete: null);
+      expect((await check()).updated, true);
+    },
+  );
+
+  test('App choices persist per source across reload and restore', () async {
+    final other = _source(
+      (id) async => Res(details),
+      key: 'other_follow_source',
+    );
+    expect(other.followUpdatesMode, 'date');
+    expect(source.followUpdatesMode, 'chapter');
+    await appdata.saveData(false);
+    appdata.settings['followUpdatesSourceModes'] = <String, dynamic>{};
+    expect(source.followUpdatesMode, 'date');
+    await appdata.doInit();
+    final reloaded = _source((id) async => Res(details));
+    expect(reloaded.followUpdatesMode, 'chapter');
+    expect(other.followUpdatesMode, 'date');
+    other.followUpdatesMode = 'chapter';
+    reloaded.followUpdatesMode = 'date';
+    expect(source.followUpdatesMode, 'date');
+    expect(other.followUpdatesMode, 'chapter');
+    expect(() => source.followUpdatesMode = 'auto', throwsArgumentError);
+  });
+
+  test(
+    'an explicit incomplete catalog stays incomplete after serialization',
+    () {
+      final partial = _details({'1': 'One'}, complete: false);
+      final restored = ComicDetails.fromJson(partial.toJson());
+      expect(restored.chaptersComplete, false);
+      expect(restored.chapterIdsForUpdates, throwsFormatException);
+    },
+  );
+
+  test(
+    'a choice changed while the result waits to commit takes effect',
+    () async {
+      await check();
+      details = _details({'1': 'One', '2': 'Two'}, date: '2026-12-01');
+      final switched = Completer<void>();
+      ComicSourceManager().remove(_key);
+      ComicSourceManager().add(
+        _source((id) async {
+          // The DB queue yields an event turn after this response is delivered.
+          Timer.run(() {
+            source.followUpdatesMode = 'date';
+            switched.complete();
+          });
+          return Res(details);
+        }),
+      );
+      final result = await check();
+      await switched.future;
+      expect(result.updated, false);
+      expect(result.errorMessage, isNull);
+      expect(state().mode, 'date');
+      expect(state().known, {'1'});
+      expect(saved().hasNewUpdate, false);
     },
   );
 

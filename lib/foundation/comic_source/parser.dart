@@ -217,11 +217,6 @@ class ComicSourceParser {
       _parseArchiveDownloader(),
     );
 
-    final followMode = _getValue('comic.followUpdatesMode') ?? 'date';
-    if (followMode != 'date' && followMode != 'chapter') {
-      throw ComicSourceParseException('Invalid follow updates mode'.tl);
-    }
-    source.followUpdatesMode = followMode;
     await source.loadData();
 
     if (!App.isBackgroundTask && _checkExists("init")) {

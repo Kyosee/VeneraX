@@ -1038,7 +1038,7 @@ function Comic({id, title, subtitle, subTitle, cover, tags, description, maxPage
  * @param description {string?}
  * @param tags {Map<string, string[]> | {} | null | undefined}
  * @param chapters {Map<string, string> | {} | null | undefined} - key: chapter id, value: chapter title
- * @param chaptersComplete {boolean?} - true only for the complete catalog across all groups and pages
+ * @param chaptersComplete {boolean?} - optional; false rejects an incomplete catalog for chapter follow updates
  * @param chapterUpdateIds {string[]?} - stable, book-wide unique identities used only for follow updates
  * @param isFavorite {boolean | null | undefined} - favorite status.
  * @param subId {string?} - a param which is passed to comments api
