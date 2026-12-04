@@ -16,6 +16,8 @@ import 'package:venera/foundation/tv_platform.dart';
 import 'package:venera/init.dart' show deferredInitCompleter;
 import 'package:venera/network/cookie_jar.dart';
 import 'package:venera/tv/tv_entries.dart';
+import 'package:venera/tv/tv_sync.dart';
+import 'package:venera/tv/tv_sync_diagnostics.dart';
 import 'package:venera/utils/data_sync.dart';
 import 'package:venera/utils/translations.dart';
 
@@ -184,8 +186,9 @@ void main() {
       appdata.settings['dataVersion'] = 0;
       await appdata.saveData(false);
 
-      final restored = await sync.downloadData();
+      final restored = await tvSync();
       expect(restored.errorMessage, isNull);
+      expect(restored.data, PullSyncOutcome.downloaded);
       expect(appdata.settings['dataVersion'], version);
       expect(dav.reads, [path]);
       expect(dav.writes, [path]);
@@ -229,7 +232,9 @@ void main() {
       final visibleFavorites = await TvComicEntry.resolveAll(
         await favorites.getComicsInAsync(favorites.folderNames),
       );
-      final identities = [for (final comic in [first, second]) (comic.type, _id)];
+      final identities = [
+        for (final comic in [first, second]) (comic.type, _id),
+      ];
       expect(
         visibleHistory.map((entry) => entry.identity),
         unorderedEquals(identities),
@@ -238,6 +243,31 @@ void main() {
         visibleFavorites.map((entry) => entry.identity),
         unorderedEquals(identities),
       );
+      final diagnostics = TvSyncDiagnostics.instance;
+      if (tvSyncDiagnosticsEnabled) {
+        num? value(String event, String field) =>
+            diagnostics.events.lastWhere((e) => e.name == event).values[field];
+        expect(value('before.history.read', 'count'), 0);
+        expect(value('before.favorites.read', 'count'), 0);
+        expect(value('after.history.read', 'count'), 2);
+        expect(value('after.favorites.read', 'count'), 2);
+        expect(value('after.favorites.store', 'memberships'), 3);
+        expect(value('after.history.visible', 'count'), 2);
+        expect(value('after.favorites.visible', 'count'), 2);
+        expect(diagnostics.report, contains('task.download.Applying.running'));
+        expect(diagnostics.report, contains('sync.downloaded'));
+        for (final privateValue in [
+          config.first,
+          root.path,
+          _id,
+          first.name,
+          'fixture',
+        ]) {
+          expect(diagnostics.report, isNot(contains(privateValue)));
+        }
+      } else {
+        expect(diagnostics.events, isEmpty);
+      }
     },
   );
 }

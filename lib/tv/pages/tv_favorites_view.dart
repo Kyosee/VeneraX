@@ -5,6 +5,7 @@ import 'package:venera/foundation/comic_source/comic_source.dart';
 import 'package:venera/foundation/favorites.dart';
 import 'package:venera/tv/theme/tv_focus.dart';
 import 'package:venera/tv/tv_entries.dart';
+import 'package:venera/tv/tv_sync_diagnostics.dart';
 import 'package:venera/tv/widgets/tv_comic_grid.dart';
 import 'package:venera/utils/translations.dart';
 
@@ -86,8 +87,19 @@ class _TvFavoritesViewState extends State<TvFavoritesView> {
     final target = _selectedLocalFolder == null
         ? folders
         : [_selectedLocalFolder!];
-    final comics = await manager.getComicsInAsync(target);
-    return TvComicEntry.resolveAll(comics);
+    try {
+      final comics = await manager.getComicsInAsync(target);
+      final items = await TvComicEntry.resolveAll(comics);
+      TvSyncDiagnostics.instance.record('view.favorites', {
+        'folders': target.length,
+        'read': comics.length,
+        'visible': items.length,
+      });
+      return items;
+    } catch (e) {
+      TvSyncDiagnostics.instance.failure('view.favorites', e);
+      rethrow;
+    }
   }
 
   Future<void> _selectLocal(String? folder) async {
@@ -294,6 +306,20 @@ class _TvFavoritesViewState extends State<TvFavoritesView> {
                   child: Padding(
                     padding: EdgeInsets.all(32),
                     child: Center(child: CircularProgressIndicator()),
+                  ),
+                );
+              }
+              if (snapshot.hasError) {
+                return SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: Center(
+                    child: TvFocusButton(
+                      autofocus: true,
+                      label: 'Retry'.tl,
+                      subtitle: 'Load failed'.tl,
+                      onPressed: () =>
+                          setState(() => _localFuture = _loadLocal()),
+                    ),
                   ),
                 );
               }

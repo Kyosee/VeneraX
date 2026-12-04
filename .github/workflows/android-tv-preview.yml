@@ -5,6 +5,11 @@ on:
     branches:
       - codex/android-tv
   workflow_dispatch:
+    inputs:
+      sync_diagnostics:
+        description: Include TV sync diagnostics
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -12,6 +17,8 @@ permissions:
 jobs:
   Build_Android_TV:
     runs-on: ubuntu-22.04
+    env:
+      TV_SYNC_DIAGNOSTICS: ${{ github.event_name != 'workflow_dispatch' || inputs.sync_diagnostics }}
     defaults:
       run:
         shell: bash
@@ -68,14 +75,17 @@ jobs:
             echo "::error::Unexpected pubspec version: $version"
             exit 1
           }
-          # The TV package keeps the app's version, marked as a TV build.
-          echo "name=${version%%+*}-tv" >> "$GITHUB_OUTPUT"
+          suffix=tv
+          if [[ "$TV_SYNC_DIAGNOSTICS" == true ]]; then
+            suffix=diagnostic-tv
+          fi
+          echo "name=${version%%+*}-$suffix" >> "$GITHUB_OUTPUT"
           echo "number=$number" >> "$GITHUB_OUTPUT"
       - name: Build Android TV APKs
         env:
           TV_VERSION: ${{ steps.version.outputs.name }}
           TV_BUILD: ${{ steps.version.outputs.number }}
-        run: flutter build apk --release --target lib/main_tv.dart --build-name "$TV_VERSION" --build-number "$TV_BUILD"
+        run: flutter build apk --release --target lib/main_tv.dart --build-name "$TV_VERSION" --build-number "$TV_BUILD" --dart-define="TV_SYNC_DIAGNOSTICS=$TV_SYNC_DIAGNOSTICS"
       - name: Verify Android TV APKs
         env:
           TV_VERSION: ${{ steps.version.outputs.name }}
@@ -126,7 +136,7 @@ jobs:
       - name: Upload Android TV APKs
         uses: actions/upload-artifact@v7
         with:
-          name: android-tv-preview
+          name: ${{ env.TV_SYNC_DIAGNOSTICS == 'true' && 'android-tv-diagnostic' || 'android-tv-preview' }}
           path: |
             build/app/outputs/apk/release/VeneraX-TV-${{ steps.version.outputs.name }}-armeabi-v7a.apk
             build/app/outputs/apk/release/VeneraX-TV-${{ steps.version.outputs.name }}-arm64-v8a.apk

@@ -1,10 +1,13 @@
 import 'package:venera/foundation/res.dart';
+import 'package:venera/tv/tv_sync_diagnostics.dart';
 import 'package:venera/utils/data_sync.dart';
 import 'package:venera/utils/translations.dart';
 
 /// Every sync the TV starts pulls first, so it never publishes a library it
 /// has not received yet.
-Future<Res<PullSyncOutcome>> tvSync() => DataSync().pullFirstSync();
+Future<Res<PullSyncOutcome>> tvSync() => tvSyncDiagnosticsEnabled
+    ? TvSyncDiagnostics.instance.run(DataSync().pullFirstSync)
+    : DataSync().pullFirstSync();
 
 String tvSyncOutcomeText(PullSyncOutcome outcome) => switch (outcome) {
   PullSyncOutcome.downloaded => 'Downloaded the latest data from the cloud'.tl,

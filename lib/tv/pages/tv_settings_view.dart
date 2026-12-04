@@ -13,7 +13,9 @@ import 'package:venera/tv/lan_server/tv_lan_protocol.dart';
 import 'package:venera/tv/pages/tv_lan_config_page.dart';
 import 'package:venera/tv/theme/tv_focus.dart';
 import 'package:venera/tv/tv_sync.dart';
+import 'package:venera/tv/tv_sync_diagnostics.dart';
 import 'package:venera/tv/widgets/tv_overlay_drawer.dart';
+import 'package:venera/tv/widgets/tv_sync_diagnostics_view.dart';
 import 'package:venera/utils/data_sync.dart';
 import 'package:venera/utils/io.dart';
 import 'package:venera/utils/translations.dart';
@@ -430,6 +432,23 @@ class _TvSettingsViewState extends State<TvSettingsView> {
         subtitle: '$libCount',
         onPressed: _showLibrariesDrawer,
       ),
+      if (tvSyncDiagnosticsEnabled) ...[
+        const SizedBox(height: 10),
+        TvFocusButton(
+          expand: true,
+          icon: Icons.bug_report_outlined,
+          label: 'Diagnostics'.tl,
+          onPressed: () {
+            TvSyncDiagnostics.instance.capture('inspect');
+            showTvSideDrawer<void>(
+              context: context,
+              title: 'Diagnostics'.tl,
+              maxWidth: 820,
+              builder: (_) => const TvSyncDiagnosticsView(),
+            );
+          },
+        ),
+      ],
     ];
   }
 

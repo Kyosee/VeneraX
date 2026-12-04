@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:venera/foundation/history.dart';
 import 'package:venera/tv/tv_entries.dart';
+import 'package:venera/tv/tv_sync_diagnostics.dart';
+import 'package:venera/tv/theme/tv_focus.dart';
 import 'package:venera/tv/widgets/tv_comic_grid.dart';
 import 'package:venera/utils/translations.dart';
 
@@ -47,8 +49,18 @@ class _TvHistoryViewState extends State<TvHistoryView> {
   }
 
   Future<List<TvComicEntry>> _load() async {
-    final all = await HistoryManager().getAllAsync();
-    return TvComicEntry.resolveAll(all);
+    try {
+      final all = await HistoryManager().getAllAsync();
+      final items = await TvComicEntry.resolveAll(all);
+      TvSyncDiagnostics.instance.record('view.history', {
+        'read': all.length,
+        'visible': items.length,
+      });
+      return items;
+    } catch (e) {
+      TvSyncDiagnostics.instance.failure('view.history', e);
+      rethrow;
+    }
   }
 
   @override
@@ -59,6 +71,17 @@ class _TvHistoryViewState extends State<TvHistoryView> {
         if (!snapshot.hasData &&
             snapshot.connectionState != ConnectionState.done) {
           return const Center(child: CircularProgressIndicator());
+        }
+        if (snapshot.hasError) {
+          return Center(
+            child: TvFocusButton(
+              autofocus: true,
+              focusNode: widget.contentFocusNode,
+              label: 'Retry'.tl,
+              subtitle: 'Load failed'.tl,
+              onPressed: () => setState(() => _future = _load()),
+            ),
+          );
         }
         final items = snapshot.data ?? const [];
         if (items.isEmpty) {
