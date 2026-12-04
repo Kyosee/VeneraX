@@ -211,6 +211,39 @@ void main() {
       }
     });
 
+    test('keeps a wide single glyph with the surrounding vertical columns', () {
+      final columns = sourceTranslationColumns(
+        region(
+          '甲乙丙丁戊己庚辛壬',
+          source: '甲乙丙丁 戊 己庚辛壬',
+          lines: [
+            IntRect(76, 20, 106, 140),
+            IntRect(43, 20, 73, 49),
+            IntRect(10, 20, 40, 140),
+          ],
+        ),
+        const ui.Rect.fromLTRB(6, 16, 110, 144),
+      );
+      expect(columns.map((c) => c.glyphs.join()), ['甲乙丙丁', '戊', '己庚辛壬']);
+      expect(columns[1].rect.center.dx, 58);
+    });
+
+    test('numbers do not turn CJK columns into horizontal text', () {
+      for (final text in ['14年前', '月薪9萬元', '2026年12月3日']) {
+        final saved = region(
+          text,
+          source: text,
+          lines: [IntRect(50, 15, 70, 140)],
+          lineHeight: 20,
+        );
+        final columns = sourceTranslationColumns(saved, layout);
+        expect(columns.single.glyphs.join(), text, reason: text);
+      }
+      for (final text in ['2026', '08:45', '14years']) {
+        expect(sourceTranslationColumns(region(text), layout), isEmpty);
+      }
+    });
+
     test(
       'reflows long or legacy single-box text and leaves horizontal lines horizontal',
       () {

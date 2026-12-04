@@ -174,7 +174,11 @@ bool _hasCaptionBorder(RgbaImage image, IntRect box) {
 }
 
 /// Lightweight closed-background detection for pages without model evidence.
-List<List<IntRect>> dialogueGroups(RgbaImage image, List<IntRect> boxes) {
+List<List<IntRect>> dialogueGroups(
+  RgbaImage image,
+  List<IntRect> boxes, {
+  bool includeCaptions = false,
+}) {
   if (boxes.isEmpty) return [];
   var vertical = image.height >= image.width;
   var along = vertical ? image.height : image.width;
@@ -197,7 +201,10 @@ List<List<IntRect>> dialogueGroups(RgbaImage image, List<IntRect> boxes) {
         )
         .toList();
     if (boxesInTile.isNotEmpty) {
-      for (var group in _backgroundMap(image, tile).groups(tile, boxesInTile)) {
+      for (var group in _backgroundMap(
+        image,
+        tile,
+      ).groups(tile, boxesInTile, includeCaptions: includeCaptions)) {
         var shared = groups
             .where((prior) => group.any(prior.contains))
             .toList();
@@ -266,7 +273,7 @@ class _DialogueMap {
   final Int32List labels, queue;
   final bounds = <IntRect>[];
 
-  int _component(int seed) {
+  int _component(int seed, {required bool includeCaptions}) {
     if (labels[seed] != 0) return labels[seed];
     final color = colors[seed];
     if (color == 0) return -1;
@@ -318,7 +325,7 @@ class _DialogueMap {
       area += right[y] - left[y] + 1;
     }
     var fill = area / (bw * bh);
-    if (fill < .45 || fill > .93) return -1;
+    if (fill < .45 || (!includeCaptions && fill > .93)) return -1;
     bounds.add(IntRect(l, t, r + 1, b + 1));
     for (var j = 0; j < tail; j++) {
       labels[queue[j]] = bounds.length;
@@ -326,7 +333,11 @@ class _DialogueMap {
     return bounds.length;
   }
 
-  List<List<IntRect>> groups(IntRect tile, List<IntRect> lines) {
+  List<List<IntRect>> groups(
+    IntRect tile,
+    List<IntRect> lines, {
+    required bool includeCaptions,
+  }) {
     var groups = <int, List<IntRect>>{};
     for (var line in lines) {
       var l = ((line.left - tile.left) * w / tile.width).floor().clamp(
@@ -348,7 +359,7 @@ class _DialogueMap {
         var y = t + ((2 * row + 1) * (b - t) ~/ 14);
         for (var col = 0; col < 7; col++) {
           var x = l + ((2 * col + 1) * (r - l) ~/ 14);
-          var id = _component(y * w + x);
+          var id = _component(y * w + x, includeCaptions: includeCaptions);
           if (id < 1) continue;
           var rect = bounds[id - 1];
           var inside =

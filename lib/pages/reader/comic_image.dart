@@ -413,6 +413,10 @@ class _ComicImageState extends State<ComicImage> with WidgetsBindingObserver {
                 const SizedBox(
                   height: 16,
                 ),
+                if (_redownloadChapterAction(context,
+                  chapterId: widget.image is ReaderImageProvider
+                      ? (widget.image as ReaderImageProvider).eid : null,
+                ) case final action?) action,
               ],
             ),
           ),

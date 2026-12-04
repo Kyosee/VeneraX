@@ -44,6 +44,7 @@ class _PageFixture extends PageTranslationPipeline {
     Uint8List bytes,
     List<TranslatedRegion> regions, {
     InpaintMode mode = InpaintMode.smart,
+    void Function(List<TranslatedRegion>)? onSkipped,
   }) async => Uint8List.fromList([42]);
 }
 

@@ -248,11 +248,55 @@ void main() {
     );
     await tester.pump(const Duration(minutes: 2));
     var drained = false;
-    DatabaseGateway.instance
-        .runExclusive(() async {})
-        .then((_) => drained = true);
+    // Keep the shared queue's tail outside this test's fake clock.
+    await tester.runAsync(() async {
+      DatabaseGateway.instance
+          .runExclusive(() async {})
+          .then((_) => drained = true);
+    });
     await until(tester, () => drained, 'reader database queue drained');
   }
+
+  testWidgets('TV reader errors keep unsupported downloads out of the UI', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    const id = 'tv-missing-chapter';
+    final type = ComicType(source.intKey);
+    await tester.runAsync(
+      () => LocalManager().add(
+        LocalComic(
+          id: id,
+          title: id,
+          subtitle: '',
+          tags: const [],
+          directory: '${temp.path}/missing-tv-chapter',
+          chapters: chapters,
+          cover: 'cover.png',
+          comicType: type,
+          downloadedChapters: const ['one'],
+          createdAt: DateTime.utc(2026),
+        ),
+      ),
+    );
+    try {
+      await shelf(tester, ReaderMode.galleryLeftToRight, id);
+      await until(
+        tester,
+        () => find
+            .textContaining('Local files are missing or damaged')
+            .evaluate()
+            .isNotEmpty,
+        'missing chapter error is shown',
+      );
+      expect(find.text('Download this chapter again'), findsNothing);
+    } finally {
+      await leave(tester);
+      LocalManager().remove(id, type);
+    }
+  });
 
   /// Whether a single control holding [finder] has the focus, rather than a
   /// container such as the reader itself.

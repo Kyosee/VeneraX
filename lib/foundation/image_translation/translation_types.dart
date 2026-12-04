@@ -36,6 +36,34 @@ class IntRect {
   }
 }
 
+/// A detected line in reading order. Empty text records an unsuccessful crop.
+class OcrLine {
+  OcrLine({required this.rect, required this.text, required this.vertical});
+
+  final IntRect rect;
+  final String text;
+
+  /// Null for square fragments whose geometry supplies no writing direction.
+  final bool? vertical;
+
+  bool get recognized => text.trim().isNotEmpty;
+
+  Map<String, dynamic> toJson() => {
+    'rect': [rect.left, rect.top, rect.right, rect.bottom],
+    'text': text,
+    'vertical': vertical,
+  };
+
+  factory OcrLine.fromJson(Map<String, dynamic> json) {
+    final r = json['rect'] as List;
+    return OcrLine(
+      rect: IntRect(r[0], r[1], r[2], r[3]),
+      text: json['text'] as String,
+      vertical: json['vertical'] as bool?,
+    );
+  }
+}
+
 /// One recognized text block, produced by the worker isolate.
 class OcrBlock {
   OcrBlock({
@@ -47,6 +75,7 @@ class OcrBlock {
     required this.backgroundColor,
     required this.textColor,
     this.lineHeight = 0,
+    this.lines = const [],
   }) : eraseRect = eraseRect ?? rect,
        eraseRects = eraseRects ?? [eraseRect ?? rect];
 
@@ -62,6 +91,11 @@ class OcrBlock {
 
   /// Recognized source text.
   final String text;
+
+  /// Empty for whole-block recognizers that cannot provide line alignment.
+  final List<OcrLine> lines;
+
+  bool get isComplete => lines.every((line) => line.recognized);
 
   /// Detected source language ('ja', 'zh', 'ko', 'en').
   final String language;
@@ -87,6 +121,9 @@ class TranslatedRegion {
     required this.backgroundColor,
     required this.textColor,
     this.lineHeight = 0,
+    this.sourceLines = const [],
+    this.lineTexts,
+    this.reflow = false,
   }) : eraseRect = eraseRect ?? rect,
        eraseRects = eraseRects ?? [eraseRect ?? rect];
 
@@ -102,6 +139,13 @@ class TranslatedRegion {
   final List<IntRect> eraseRects;
   final String text;
   final String? sourceText;
+  final List<OcrLine> sourceLines;
+
+  /// Exact line conversions only; cross-language replies have no alignment.
+  final List<String>? lineTexts;
+
+  /// New block translations wrap as a paragraph; old caches retain their layout.
+  final bool reflow;
   final int backgroundColor;
   final int textColor;
 
@@ -120,6 +164,10 @@ class TranslatedRegion {
     'b': rect.bottom,
     'text': text,
     if (sourceText != null) 'source': sourceText,
+    if (sourceLines.isNotEmpty)
+      'lines': [for (final line in sourceLines) line.toJson()],
+    if (lineTexts != null) 'lineTexts': lineTexts,
+    if (reflow) 'reflow': true,
     'bg': backgroundColor,
     'fg': textColor,
     if (!_sameRect(eraseRect, rect)) ...{
@@ -166,6 +214,12 @@ class TranslatedRegion {
       eraseRects: eraseRects.isEmpty ? null : eraseRects,
       text: json['text'],
       sourceText: json['source'] as String?,
+      sourceLines: [
+        for (final line in json['lines'] as List? ?? const [])
+          OcrLine.fromJson(Map<String, dynamic>.from(line as Map)),
+      ],
+      lineTexts: (json['lineTexts'] as List?)?.cast<String>(),
+      reflow: json['reflow'] == true,
       backgroundColor: json['bg'],
       textColor: json['fg'],
       lineHeight: json['lh'] ?? 0,

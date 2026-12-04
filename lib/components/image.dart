@@ -21,6 +21,7 @@ class AnimatedImage extends StatefulWidget {
     this.gaplessPlayback = false,
     this.filterQuality = FilterQuality.medium,
     this.isAntiAlias = false,
+    this.borderRadius,
     this.part,
     this.onError,
     Map<String, String>? headers,
@@ -61,6 +62,8 @@ class AnimatedImage extends StatefulWidget {
   final Color? color;
 
   final bool isAntiAlias;
+
+  final BorderRadius? borderRadius;
 
   final ImagePart? part;
 
@@ -326,6 +329,10 @@ class _AnimatedImageState extends State<AnimatedImage>
       result = const Center();
     }
 
+    // Keep the image clip inside the fade's composited layer (issue #399).
+    if (_imageInfo != null && widget.borderRadius != null) {
+      result = ClipRRect(borderRadius: widget.borderRadius!, child: result);
+    }
     return AnimatedSwitcher(
       duration: const Duration(milliseconds: 200),
       reverseDuration: const Duration(milliseconds: 200),

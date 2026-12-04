@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:venera/foundation/log.dart';
 import 'package:venera/network/cache.dart';
+import 'package:venera/utils/translations.dart';
 
 import 'app_dio_io.dart';
 import 'cloudflare.dart';
@@ -47,8 +48,8 @@ class MyLogInterceptor extends Interceptor {
         } else if (err.toString().contains("Connection reset by peer")) {
           err = err.copyWith(
             message:
-                "Connection reset by peer: "
-                "The error is unrelated to app, please check your network.",
+                'Connection interrupted. Please retry or check the source and network.'
+                    .tl,
           );
         }
       default:
@@ -219,4 +220,3 @@ class AppDio with DioMixin {
     }
   }
 }
-

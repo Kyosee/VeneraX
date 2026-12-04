@@ -545,6 +545,8 @@ class Settings with ChangeNotifier {
     'followUpdatesFolders': [],
     'followUpdatesAllFolders': false,
     'followUpdatesFoldersMigrated': false,
+    // Per-source user choice; omitted sources keep date comparison.
+    'followUpdatesSourceModes': <String, dynamic>{},
     // Hours a comic stays "recently checked" before an automatic check picks it
     // up again (#263). 24 matches the previous fixed behavior.
     'followUpdatesIntervalHours': 24,

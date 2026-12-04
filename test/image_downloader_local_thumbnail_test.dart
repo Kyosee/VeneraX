@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:venera/network/images.dart';
 
+import 'fixtures/download_png.dart';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -11,7 +13,8 @@ void main() {
     await binding.runAsync(() async {
       final dir = await Directory.systemTemp.createTemp('venera_cover_test');
       final file = File('${dir.path}${Platform.pathSeparator}cover.png');
-      await file.writeAsBytes([1, 2, 3, 4]);
+      final png = downloadPng();
+      await file.writeAsBytes(png);
       try {
         final bytes = <int>[];
         await for (final p in ImageDownloader.loadThumbnail(
@@ -20,7 +23,7 @@ void main() {
         )) {
           if (p.imageBytes != null) bytes.addAll(p.imageBytes!);
         }
-        expect(bytes, [1, 2, 3, 4]);
+        expect(bytes, png);
 
         await file.delete();
         await expectLater(

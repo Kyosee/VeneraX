@@ -28,6 +28,7 @@ class _Pipeline extends Fake implements PageTranslationPipeline {
   var requests = 0;
   List<TranslatedRegion> previousRegions = [];
   bool renderText = false;
+  bool skipAll = false;
   Completer<void>? renderStarted;
   Completer<void>? resumeRender;
   @override
@@ -73,7 +74,9 @@ class _Pipeline extends Fake implements PageTranslationPipeline {
     Uint8List imageBytes,
     List<TranslatedRegion> regions, {
     InpaintMode mode = InpaintMode.smart,
+    void Function(List<TranslatedRegion>)? onSkipped,
   }) async {
+    onSkipped?.call(skipAll ? regions : []);
     if (renderStarted != null && !renderStarted!.isCompleted) {
       renderStarted!.complete();
       await resumeRender!.future;
@@ -235,6 +238,90 @@ void main() {
       [3],
     );
   });
+
+  for (final blank in [true, false]) {
+    test(
+      'a retry with only ${blank ? 'preserved' : 'unfittable'} blocks keeps both old variants',
+      () async {
+        pipeline.skipAll = true;
+        pipeline.analysis.complete(
+          PageAnalysis([region(blank ? '' : 'new')], {}),
+        );
+        expect(await run(), isFalse);
+        expect(TranslationStore().get(key)!.single.text, 'old');
+        expect(service.revisionOf(key), 0);
+        for (final mode in InpaintMode.values) {
+          expect(
+            await (await service.findTranslated(key, mode))!.readAsBytes(),
+            [3],
+          );
+        }
+      },
+    );
+    for (final entry in ['reader', 'stored', 'batch']) {
+      test(
+        '$entry treats only ${blank ? 'preserved' : 'unfittable'} blocks as no displayed translation',
+        () async {
+          final page = ImageTranslationService.cacheKeyFor(
+            'src',
+            'book',
+            'ch',
+            20,
+          );
+          final regions = [region(blank ? '' : 'new')];
+          pipeline.skipAll = true;
+          if (entry == 'reader') {
+            pipeline.analysis.complete(PageAnalysis(regions, {}));
+            expect(
+              await service.translateOne(
+                page,
+                'book@src',
+                Uint8List.fromList([1]),
+                config,
+                chapter: chapter,
+              ),
+              isFalse,
+            );
+          } else {
+            TranslationStore().put(page, regions, chapter: chapter);
+            if (entry == 'stored') {
+              expect(
+                await service.renderStoredPage(
+                  page,
+                  Uint8List.fromList([1]),
+                  config.mode,
+                  chapter: chapter,
+                ),
+                isNull,
+              );
+            } else {
+              expect(
+                await service.translatePageGroup(
+                  [
+                    (
+                      cacheKey: page,
+                      legacyCacheKey: null,
+                      imageBytes: Uint8List.fromList([1]),
+                    ),
+                  ],
+                  'book@src',
+                  config,
+                  chapter: chapter,
+                ),
+                [true],
+              );
+            }
+          }
+          expect(
+            service.statusOf(page, config.mode),
+            PageTranslationStatus.noContent,
+          );
+          expect(await service.findTranslated(page, config.mode), isNull);
+          expect(TranslationStore().get(page)!.single.text, blank ? '' : 'new');
+        },
+      );
+    }
+  }
 
   test('a resumed chapter renders the latest successful retry', () async {
     await CacheManager().delete(

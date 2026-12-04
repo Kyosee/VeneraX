@@ -37,6 +37,7 @@ class SimpleComicTile extends StatelessWidget {
       height: double.infinity,
       fit: BoxFit.cover,
       filterQuality: FilterQuality.medium,
+      borderRadius: BorderRadius.circular(8),
     );
   }
 

@@ -17,6 +17,40 @@ Future<Uint8List> renderTranslatedPage(
   InpaintMode mode = InpaintMode.smart,
   void Function(List<TranslatedRegion>)? onSkipped,
 }) async {
+  final layouts = translationLayoutRects(regions);
+  final eligible = <int>{
+    for (var i = 0; i < regions.length; i++)
+      if (translationFits(regions[i], layouts[i])) i,
+  };
+  // A rejected block must remain intact even when detector padding overlaps.
+  final preserved = [
+    for (var i = 0; i < regions.length; i++)
+      if (!eligible.contains(i)) i,
+  ];
+  for (var p = 0; p < preserved.length; p++) {
+    final protected = regions[preserved[p]].eraseRects;
+    for (final index in eligible.toList()) {
+      final overlapsPreserved = protected.any((source) {
+        final sourceRect = ui.Rect.fromLTRB(
+          source.left.toDouble(),
+          source.top.toDouble(),
+          source.right.toDouble(),
+          source.bottom.toDouble(),
+        );
+        if (layouts[index].overlaps(sourceRect)) return true;
+        // The inpainter's stroke guard extends at most three pixels.
+        return regions[index].eraseRects.any(
+          (rect) => rect
+              .inflated(3, 3, decoded.width, decoded.height)
+              .intersects(source),
+        );
+      });
+      if (overlapsPreserved) {
+        eligible.remove(index);
+        preserved.add(index);
+      }
+    }
+  }
   var visible = List<int>.empty();
   var backed = <int>{};
   if (regions.isNotEmpty) {
@@ -24,6 +58,7 @@ Future<Uint8List> renderTranslatedPage(
       decoded,
       regions,
       mode,
+      eligible.toList(),
     ));
     decoded = cleaned;
     visible = indices;
@@ -37,7 +72,6 @@ Future<Uint8List> renderTranslatedPage(
     ]);
   }
   var base = await _baseImage(decoded);
-  final layouts = translationLayoutRects(regions);
   try {
     var recorder = ui.PictureRecorder();
     var canvas = ui.Canvas(recorder);
@@ -78,9 +112,9 @@ Future<Uint8List> renderTranslatedPage(
 }
 
 (RgbaImage, List<int>, List<int>) _cleanPage(
-  (RgbaImage, List<TranslatedRegion>, InpaintMode) work,
+  (RgbaImage, List<TranslatedRegion>, InpaintMode, List<int>) work,
 ) {
-  var (image, regions, mode) = work;
+  var (image, regions, mode, eligible) = work;
   var visible = <int>[];
   var backed = <int>[];
   final source = RgbaImage(
@@ -93,7 +127,7 @@ Future<Uint8List> renderTranslatedPage(
       for (final r in region.eraseRects) (r.left, r.top, r.right, r.bottom): r,
   }.values.toList();
   final erased = <(int, int, int, int), bool>{};
-  for (var index = 0; index < regions.length; index++) {
+  for (final index in eligible) {
     var region = regions[index];
     if (region.text.trim().isEmpty ||
         region.rect.width <= 4 ||
@@ -291,6 +325,20 @@ void _drawText(
   canvas.save();
   canvas.clipRect(rect);
   try {
+    if (region.lineTexts != null &&
+        !_sourceLinesAreVertical(region.sourceLines)) {
+      for (final line in _convertedLines(region, rect)) {
+        _drawText(
+          canvas,
+          line,
+          _rectOf(line),
+          color,
+          outline: outline,
+          background: background,
+        );
+      }
+      return;
+    }
     final columns = sourceTranslationColumns(region, rect);
     if (columns.isNotEmpty) {
       for (final column in columns) {
@@ -309,12 +357,7 @@ void _drawText(
       }
       return;
     }
-    if ((_sourceIsVertical(region.eraseRects) ||
-            (rect.height >= rect.width * 1.6 &&
-                !region.eraseRects.every(
-                  (line) => line.width > line.height,
-                ))) &&
-        _hasVerticalScript(region.text)) {
+    if (_usesVerticalLayout(region, rect)) {
       _drawVerticalText(
         canvas,
         region.text,
@@ -374,6 +417,109 @@ const _minGlyphSize = 1.0;
 /// Keep text layout constraints positive for narrow legacy rectangles.
 const _minLayoutWidth = 0.1;
 
+bool _sourceLinesAreVertical(List<OcrLine> lines) =>
+    lines.any((line) => line.vertical == true) &&
+    lines.every((line) => line.vertical != false);
+
+bool _usesVerticalLayout(TranslatedRegion region, ui.Rect rect) =>
+    (region.sourceLines.isNotEmpty
+        ? _sourceLinesAreVertical(region.sourceLines)
+        : (_sourceIsVertical(region.eraseRects) ||
+              (rect.height >= rect.width * 1.6 &&
+                  !region.eraseRects.every(
+                    (line) => line.width > line.height,
+                  )))) &&
+    _hasVerticalScript(region.text);
+
+Iterable<TranslatedRegion> _convertedLines(
+  TranslatedRegion region,
+  ui.Rect layout,
+) sync* {
+  for (var i = 0; i < region.sourceLines.length; i++) {
+    final line = region.sourceLines[i];
+    final r = line.rect;
+    final rect = ui.Rect.fromLTRB(
+      r.left.toDouble(),
+      r.top.toDouble(),
+      r.right.toDouble(),
+      r.bottom.toDouble(),
+    ).intersect(layout);
+    yield TranslatedRegion(
+      rect: IntRect(
+        rect.left.ceil(),
+        rect.top.ceil(),
+        rect.right.floor(),
+        rect.bottom.floor(),
+      ),
+      text: region.lineTexts![i],
+      sourceText: line.text,
+      sourceLines: [line],
+      reflow: true,
+      backgroundColor: region.backgroundColor,
+      textColor: region.textColor,
+      lineHeight: region.lineHeight,
+    );
+  }
+}
+
+/// Validate the same layout used for drawing before any source pixels change.
+@visibleForTesting
+bool translationFits(TranslatedRegion region, ui.Rect rect) {
+  if (rect.width <= 4 ||
+      rect.height <= 4 ||
+      region.text.trim().isEmpty ||
+      region.sourceLines.any((line) => !line.recognized)) {
+    return false;
+  }
+  if (region.lineTexts != null) {
+    if (region.sourceLines.isEmpty ||
+        region.lineTexts!.length != region.sourceLines.length ||
+        region.lineTexts!.any((text) => text.trim().isEmpty)) {
+      return false;
+    }
+    if (!_sourceLinesAreVertical(region.sourceLines)) {
+      return _convertedLines(
+        region,
+        rect,
+      ).every((line) => translationFits(line, _rectOf(line)));
+    }
+  }
+  final columns = sourceTranslationColumns(region, rect);
+  if (columns.isNotEmpty) return true;
+  if (region.lineTexts != null) return false;
+  final width = rect.width - 4, height = rect.height - 4;
+  if (_usesVerticalLayout(region, rect)) {
+    final size = _verticalFontSize(
+      region.text,
+      width,
+      height,
+      region.lineHeight,
+    );
+    final cell = size * 1.15;
+    final perColumn = math.max(1, (height / cell).floor());
+    return cell <= height &&
+        (_verticalGlyphs(region.text).length / perColumn).ceil() * cell <=
+            width;
+  }
+  final size = fittedTranslationFontSize(
+    region.text,
+    width,
+    height,
+    lineHeight: region.lineHeight,
+  );
+  final painter = _horizontalPainter(
+    region.text,
+    size,
+    _fillStyle(const ui.Color(0xff000000), size),
+    width,
+  );
+  final fits =
+      painter.height <= height &&
+      painter.computeLineMetrics().every((line) => line.width <= width);
+  painter.dispose();
+  return fits;
+}
+
 TextStyle _fillStyle(ui.Color color, double fontSize) => TextStyle(
   color: color,
   fontSize: fontSize,
@@ -413,10 +559,21 @@ List<({List<String> glyphs, ui.Rect rect})> sourceTranslationColumns(
   TranslatedRegion region,
   ui.Rect layout,
 ) {
-  final lines = region.eraseRects;
-  if (!_sourceIsVertical(lines) ||
+  if (region.reflow) return [];
+  final exact = region.lineTexts;
+  final lines = exact == null
+      ? region.eraseRects
+      : region.sourceLines.map((line) => line.rect).toList();
+  if (exact != null &&
+      (exact.length != lines.length ||
+          !_sourceLinesAreVertical(region.sourceLines) ||
+          region.sourceLines.any((line) => !line.recognized))) {
+    return [];
+  }
+  if ((exact == null && !_sourceIsVertical(lines)) ||
       (lines.length == 1 && region.sourceText == null) ||
-      !_hasVerticalScript(region.text)) {
+      (exact == null && !_hasVerticalScript(region.text)) ||
+      lines.isEmpty) {
     return [];
   }
   final boxes = [
@@ -428,15 +585,17 @@ List<({List<String> glyphs, ui.Rect rect})> sourceTranslationColumns(
         r.bottom.toDouble(),
       ).intersect(layout),
   ];
-  if (boxes.any((r) => r.width <= 4 || r.height < r.width)) return [];
+  if (boxes.any((r) => r.width <= 4 || r.width >= r.height * 1.25)) {
+    return [];
+  }
 
-  final glyphs = _verticalGlyphs(region.text);
-  final parts = region.sourceText?.trim().split(RegExp(r'\s+'));
+  final glyphs = _verticalGlyphs(exact?.join() ?? region.text);
+  final parts = exact ?? region.sourceText?.trim().split(RegExp(r'\s+'));
   // Line OCR joins its results with spaces. Older results or block OCR may
   // lack those boundaries; use column proportions when they are unavailable.
   final hasLineText = parts != null && parts.length == lines.length;
   final weights = hasLineText
-      ? [for (final part in parts) part.characters.length.toDouble()]
+      ? [for (final part in parts) _verticalGlyphs(part).length.toDouble()]
       : [for (final r in lines) r.height / r.width];
   var total = weights.reduce((a, b) => a + b);
   if (total <= 0) return [];
@@ -505,7 +664,7 @@ List<String> _verticalGlyphs(String text) =>
 
 bool _sourceIsVertical(List<IntRect> lines) =>
     lines.any((r) => r.height >= r.width * 1.5) &&
-    lines.every((r) => r.width > 0 && r.height >= r.width);
+    lines.every((r) => r.width > 0 && r.width < r.height * 1.25);
 
 // Kana share their prolonged sound mark, whose primary script is Common.
 final _verticalLetter = RegExp(
@@ -514,10 +673,12 @@ final _verticalLetter = RegExp(
   unicode: true,
 );
 final _letterOrDigit = RegExp(r'[\p{L}\p{N}]', unicode: true);
+final _letter = RegExp(r'\p{L}', unicode: true);
 
 bool _hasVerticalScript(String text) {
   var total = 0, cjk = 0;
-  for (final letter in _letterOrDigit.allMatches(text)) {
+  // Dates and amounts share the surrounding script's writing direction.
+  for (final letter in _letter.allMatches(text)) {
     total++;
     if (_verticalLetter.hasMatch(letter[0]!)) cjk++;
   }
@@ -542,8 +703,37 @@ void _drawVerticalText(
   var maxWidth = rect.width - 4;
   var maxHeight = rect.height - 4;
 
-  // Cap by the original lettering size when known, so a small vertical caption
-  // stays small instead of growing to fill the column width.
+  final chosen = _verticalFontSize(text, maxWidth, maxHeight, lineHeight);
+  final cell = chosen * 1.15;
+  final perColumn = math.max(1, (maxHeight / cell).floor());
+  final columns = (chars.length / perColumn).ceil();
+  final blockW = columns * cell;
+  final blockH = math.min(maxHeight, perColumn * cell);
+  final startRight = rect.left + (rect.width + blockW) / 2;
+  final top = rect.top + (rect.height - blockH) / 2;
+  for (var col = 0; col < columns; col++) {
+    final first = col * perColumn;
+    _paintVerticalColumn(
+      canvas,
+      chars.sublist(first, math.min(first + perColumn, chars.length)),
+      color,
+      startRight - (col + .5) * cell,
+      top,
+      cell,
+      chosen,
+      outline: outline,
+      background: background,
+    );
+  }
+}
+
+double _verticalFontSize(
+  String text,
+  double maxWidth,
+  double maxHeight,
+  int lineHeight,
+) {
+  final chars = _verticalGlyphs(text);
   var cap = 42.0;
   if (lineHeight > 0) {
     cap = math.min(cap, math.max(10.0, lineHeight * 0.9));
@@ -569,30 +759,7 @@ void _drawVerticalText(
     }
   }
 
-  var cellH = chosen * 1.15;
-  var cellW = chosen * 1.15;
-  perColumn = math.max(1, (maxHeight / cellH).floor());
-  columns = (chars.length / perColumn).ceil();
-
-  var blockW = columns * cellW;
-  var blockH = math.min(maxHeight, perColumn * cellH);
-  var startRight = rect.left + (rect.width + blockW) / 2;
-  var top = rect.top + (rect.height - blockH) / 2;
-
-  for (var col = 0; col < columns; col++) {
-    final first = col * perColumn;
-    _paintVerticalColumn(
-      canvas,
-      chars.sublist(first, math.min(first + perColumn, chars.length)),
-      color,
-      startRight - (col + .5) * cellW,
-      top,
-      cellH,
-      chosen,
-      outline: outline,
-      background: background,
-    );
-  }
+  return chosen;
 }
 
 void _paintVerticalColumn(

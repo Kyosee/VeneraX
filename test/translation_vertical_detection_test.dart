@@ -217,6 +217,101 @@ void main() {
     expect(splitOcrCluster([left, lower, upper]).single, [upper, lower, left]);
   });
 
+  test('a tall margin title cannot bridge separate vertical passages', () {
+    final title = IntRect(81, 19, 141, 562);
+    final upper = IntRect(182, 48, 214, 171);
+    final lower = IntRect(186, 391, 219, 512);
+    for (final boxes in [
+      [title, upper, lower],
+      [upper, lower, title],
+      [lower, title, upper],
+      [title, lower, upper],
+      [lower, upper, title],
+      [upper, title, lower],
+    ]) {
+      final groups = clusterOcrBoxes(boxes, 1539, 587);
+      expect(
+        groups.any((g) => g.contains(upper) && g.contains(lower)),
+        isFalse,
+      );
+    }
+  });
+
+  test('keeps nearby fragments of a column together', () {
+    final lines = [
+      for (var y = 10; y <= 130; y += 20) IntRect(40, y, 54, y + 15),
+    ];
+    expect(clusterOcrBoxes(lines, 200, 300).single, containsAll(lines));
+  });
+
+  test('line recognition excludes neighbouring vertical columns', () {
+    final lines = [
+      IntRect(244, 47, 280, 172),
+      IntRect(222, 47, 260, 159),
+      IntRect(198, 45, 241, 145),
+      IntRect(182, 48, 214, 171),
+    ];
+    final original = lines.map(_bounds).toList();
+    expect(lines.map((line) => _bounds(ocrLineCrop(line, lines, 1539, 587))), [
+      (252, 45, 282, 174),
+      (230, 45, 252, 161),
+      (209, 43, 230, 147),
+      (180, 46, 209, 173),
+    ]);
+    expect(lines.map(_bounds), original);
+  });
+
+  test('line cropping preserves horizontal text and separate passages', () {
+    final horizontal = IntRect(0, 0, 80, 20);
+    final vertical = IntRect(40, 30, 60, 140);
+    final sameColumn = IntRect(42, 95, 62, 180);
+    final nextPassage = IntRect(50, 200, 70, 300);
+    final glyph = IntRect(55, 30, 70, 46);
+    final lines = [horizontal, vertical, sameColumn, nextPassage, glyph];
+    expect(_bounds(ocrLineCrop(horizontal, lines, 200, 300)), (0, 0, 82, 22));
+    expect(_bounds(ocrLineCrop(vertical, lines, 200, 300)), (38, 28, 62, 142));
+    expect(_bounds(ocrLineCrop(glyph, lines, 200, 300)), (53, 28, 72, 48));
+  });
+
+  test(
+    'contained detections cannot cut into another view of the same column',
+    () {
+      final broad = IntRect(40, 20, 75, 160);
+      final narrow = IntRect(40, 45, 56, 125);
+      for (final lines in [
+        [broad, narrow],
+        [narrow, broad],
+      ]) {
+        expect(_bounds(ocrLineCrop(broad, lines, 200, 200)), (38, 18, 77, 162));
+        expect(_bounds(ocrLineCrop(narrow, lines, 200, 200)), (
+          38,
+          43,
+          58,
+          127,
+        ));
+      }
+    },
+  );
+
+  test(
+    'cropping never makes a usable narrow column too small to recognize',
+    () {
+      final lines = [
+        for (var x = 15; x <= 25; x += 5) IntRect(x, 20, x + 10, 100),
+      ];
+      expect(_bounds(ocrLineCrop(lines[1], lines, 100, 120)), (
+        18,
+        18,
+        32,
+        102,
+      ));
+      expect(
+        lines.map((line) => ocrLineCrop(line, lines, 100, 120).width),
+        everyElement(greaterThanOrEqualTo(8)),
+      );
+    },
+  );
+
   test('splits a long Japanese note with every column in reading order', () {
     final columns = [
       for (var x = 130; x >= 10; x -= 20) IntRect(x, 10, x + 12, 130),

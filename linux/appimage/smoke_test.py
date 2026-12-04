@@ -129,7 +129,7 @@ def main():
                 # Coordinates are relative to the fixed 1000x800 English window.
                 clicks = (
                     ('Comic Source', 300, 136), ('Smoke Test', 300, 416),
-                    ('Log in', 300, 494), ('Login with webview', 536, 562),
+                    ('Log in', 300, 558), ('Login with webview', 536, 562),
                 )
                 for number, (label, x, y) in enumerate(clicks, 1):
                     if process.poll() is not None:

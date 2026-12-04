@@ -196,10 +196,12 @@ class NetworkError extends StatelessWidget {
                   child: Text('Verify'.tl),
                 )
               else
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: 8,
+                  runSpacing: 8,
                   children: [
-                    if (action != null) action!.paddingRight(8),
+                    if (action != null) action!,
                     FilledButton(
                       onPressed: retry,
                       child: Text(buttonText ?? 'Retry'.tl),

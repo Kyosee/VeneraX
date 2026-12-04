@@ -15,10 +15,11 @@ import 'package:venera/foundation/js_engine.dart';
 import 'package:venera/foundation/local.dart';
 import 'package:venera/foundation/source_platform.dart';
 import 'package:venera/foundation/sqlite_connection.dart';
+import 'package:venera/network/cookie_jar.dart';
 import 'package:venera/utils/data.dart';
 import 'package:venera/utils/translations.dart';
 
-const _source = 'backup-type-fixture';
+const _source = 'backup_type_fixture';
 const _tables = {
   'history.db': 'history',
   'local_favorite.db': 'Reading',
@@ -151,6 +152,7 @@ void main() {
     String? collisionStore,
     String? corruptStore,
     String id = 'incoming',
+    Map<String, Object?> settings = const {},
   }) {
     final archive = Archive();
     final incomingType = type ?? _source.hashCode;
@@ -229,7 +231,7 @@ void main() {
       'appdata.json',
       utf8.encode(
         jsonEncode({
-          'settings': {'dataVersion': 100},
+          'settings': {'dataVersion': 100, ...settings},
           'searchHistory': [id],
         }),
       ),
@@ -260,6 +262,223 @@ void main() {
 
   setUp(() async {
     await importAppData(backup(type: 0, includeMap: false, id: 'device'));
+  });
+
+  group('follow update mode backups', () {
+    const modesKey = 'followUpdatesSourceModes';
+    const script =
+        '''
+class BackupFollowFixture extends ComicSource {
+  name = "Backup follow fixture";
+  key = "$_source";
+  version = "1.0.0";
+  minAppVersion = "0.0.0";
+  search = {};
+  comic = {
+    async loadInfo(id) {
+      return new ComicDetails({title: "Book", cover: "", tags: {},
+        chapters: {"1": "One"}});
+    },
+  };
+}
+''';
+    late Object? previousModes;
+    late String previousSkip;
+    late File sourceFile;
+
+    setUp(() async {
+      previousModes = appdata.settings[modesKey];
+      previousSkip = appdata.settings['disableSyncFields'] as String;
+      appdata.settings[modesKey] = <String, dynamic>{};
+      appdata.settings['disableSyncFields'] = '';
+      sourceFile = File('${root.path}/comic_source/follow-fixture.js');
+      addTearDown(() async {
+        SingleInstanceCookieJar.instance?.dispose();
+        SingleInstanceCookieJar.instance = null;
+        final cookieFile = File('${root.path}/cookie.db');
+        if (cookieFile.existsSync()) cookieFile.deleteSync();
+        appdata.settings[modesKey] = previousModes;
+        appdata.settings['disableSyncFields'] = previousSkip;
+        if (sourceFile.existsSync()) sourceFile.deleteSync();
+        await ComicSourceManager().reload();
+        await appdata.saveData(false);
+      });
+      SingleInstanceCookieJar('${root.path}/cookie.db');
+      sourceFile.writeAsStringSync(script);
+      await ComicSourceManager().reload();
+      expect(ComicSource.find(_source)?.followUpdatesMode, 'date');
+    });
+
+    test(
+      'full ZIP round trip restores source choices and healthy data',
+      () async {
+        const modes = {
+          _source: 'chapter',
+          'date-source': 'date',
+          'uninstalled-source': 'chapter',
+        };
+        appdata.settings[modesKey] = modes;
+        final before = {
+          for (final item in _tables.entries)
+            item.key: _rows('${root.path}/${item.key}', item.value),
+        };
+        final file = await exportAppData(
+          sync: false,
+          includeTranslations: false,
+        );
+        appdata.settings[modesKey] = {'local-only-source': 'chapter'};
+        sourceFile.deleteSync();
+        await ComicSourceManager().reload();
+
+        await importAppData(file);
+
+        expect(appdata.settings[modesKey], modes);
+        expect(ComicSource.find(_source)?.followUpdatesMode, 'chapter');
+        expect(ComicSource.find('uninstalled-source'), isNull);
+        for (final item in _tables.entries) {
+          expect(
+            _rows('${root.path}/${item.key}', item.value),
+            before[item.key],
+          );
+        }
+      },
+    );
+
+    for (final keepLocalChoice in [false, true]) {
+      test(
+        'official-shaped missing-key ZIP ${keepLocalChoice ? 'keeps local chapter choice' : 'keeps default date choice'}',
+        () async {
+          if (keepLocalChoice) {
+            appdata.settings[modesKey] = {_source: 'chapter'};
+          }
+          final fixture = ZipDecoder().decodeBytes(
+            backup(includeMap: false).readAsBytesSync(),
+          );
+          // Match official archive paths/settings; DBs use current test schemas.
+          final archive = Archive();
+          for (final name in [
+            'history.db',
+            'local_favorite.db',
+            'appdata.json',
+          ]) {
+            archive.addFile(fixture.findFile(name)!);
+          }
+          final cookies = File('${root.path}/cookie.db').readAsBytesSync();
+          archive.addFile(ArchiveFile('cookie.db', cookies.length, cookies));
+          final sourceBytes = utf8.encode(script);
+          archive.addFile(
+            ArchiveFile(
+              'comic_source/follow-fixture.js',
+              sourceBytes.length,
+              sourceBytes,
+            ),
+          );
+          final file = File('${root.path}/official-shaped.venera')
+            ..writeAsBytesSync(ZipEncoder().encode(archive));
+          sourceFile.deleteSync();
+          await ComicSourceManager().reload();
+          expect(ComicSource.find(_source), isNull);
+
+          await importAppData(file);
+
+          expect(
+            ComicSource.find(_source)?.followUpdatesMode,
+            keepLocalChoice ? 'chapter' : 'date',
+          );
+          expect(appdata.searchHistory, ['incoming']);
+          expect(
+            _rows('${root.path}/history.db', 'history').single['page'],
+            17,
+          );
+          expect(
+            _rows('${root.path}/local_favorite.db', 'Reading').single['name'],
+            'Favorite',
+          );
+        },
+      );
+    }
+
+    test(
+      'follow-up exclusion omits sync modes and protects local choices',
+      () async {
+        const localModes = {_source: 'chapter'};
+        appdata.settings[modesKey] = localModes;
+        appdata.settings['disableSyncFields'] = '@followUpdates';
+        for (final sync in [true, false]) {
+          final file = await exportAppData(
+            sync: sync,
+            includeTranslations: false,
+          );
+          final archive = ZipDecoder().decodeBytes(file.readAsBytesSync());
+          final data = jsonDecode(
+            utf8.decode(archive.findFile('appdata.json')!.content),
+          );
+          final settings = data['settings'] as Map;
+          expect(settings.containsKey(modesKey), !sync);
+          if (!sync) expect(settings[modesKey], localModes);
+        }
+
+        await importAppData(
+          backup(
+            settings: {
+              modesKey: {_source: 'date'},
+            },
+          ),
+        );
+        expect(appdata.settings[modesKey], localModes);
+        expect(ComicSource.find(_source)?.followUpdatesMode, 'chapter');
+        expect(appdata.searchHistory, ['incoming']);
+      },
+    );
+
+    for (final invalid in <Object?>[
+      null,
+      'chapter',
+      ['chapter'],
+      42,
+    ]) {
+      test(
+        'invalid modes ${invalid.runtimeType} do not block ZIP import',
+        () async {
+          appdata.settings[modesKey] = {_source: 'chapter'};
+          await importAppData(backup(settings: {modesKey: invalid}));
+          expect(ComicSource.find(_source)?.followUpdatesMode, 'date');
+          expect(appdata.searchHistory, ['incoming']);
+          expect(
+            _rows('${root.path}/history.db', 'history').single['page'],
+            17,
+          );
+          expect(
+            _rows('${root.path}/local_favorite.db', 'Reading').single['name'],
+            'Favorite',
+          );
+        },
+      );
+    }
+
+    test(
+      'unknown mode falls back to date and an empty map resets choices',
+      () async {
+        await importAppData(
+          backup(
+            settings: {
+              modesKey: {_source: 'auto', 'uninstalled-source': 'chapter'},
+            },
+          ),
+        );
+        expect(ComicSource.find(_source)?.followUpdatesMode, 'date');
+        expect(
+          (appdata.settings[modesKey] as Map)['uninstalled-source'],
+          'chapter',
+        );
+        expect(ComicSource.find('uninstalled-source'), isNull);
+
+        appdata.settings[modesKey] = {_source: 'chapter'};
+        await importAppData(backup(settings: {modesKey: <String, dynamic>{}}));
+        expect(appdata.settings[modesKey], isEmpty);
+        expect(ComicSource.find(_source)?.followUpdatesMode, 'date');
+      },
+    );
   });
 
   test(

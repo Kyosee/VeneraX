@@ -656,7 +656,7 @@ class _WorkerState {
           ]
         : clusterAllTextBoxes(
             boxes,
-            dialogueGroups(image, boxes),
+            dialogueGroups(image, boxes, includeCaptions: true),
             image.width,
             image.height,
           );
@@ -734,6 +734,7 @@ class _WorkerState {
           backgroundColor: colors.$1,
           textColor: colors.$2,
           lineHeight: lineHeight,
+          lines: recognized.lines,
         ),
       );
     }
@@ -752,7 +753,8 @@ class _WorkerState {
   /// engine and horizontal blocks try the installed engines in order until
   /// one produces plausible text; the language is then derived from the
   /// recognized script.
-  ({String text, String language, String engine}) _recognizeBlock(
+  ({String text, String language, String engine, List<OcrLine> lines})
+  _recognizeBlock(
     RgbaImage image,
     List<IntRect> lines,
     IntRect bounds,
@@ -777,12 +779,17 @@ class _WorkerState {
 
     for (var engine in engineOrder) {
       String text;
+      var recognizedLines = <OcrLine>[];
       if (engine == 'ja') {
         if (!hasJa) continue;
         text = _mangaOcr(image, bounds, paths);
       } else {
         if (!paths.recModels.containsKey(engine)) continue;
-        text = _recognizeLines(image, lines, engine, paths);
+        recognizedLines = _recognizeLines(image, lines, engine, paths);
+        text = recognizedLines
+            .where((line) => line.recognized)
+            .map((line) => line.text)
+            .join(' ');
       }
       text = text.trim();
       if (_isPlausible(text)) {
@@ -793,13 +800,14 @@ class _WorkerState {
           text: text,
           language: detectBlockLanguage(text, engineLang),
           engine: engine,
+          lines: recognizedLines,
         );
       }
     }
     // No engine produced plausible text: return empty so the block is dropped
     // rather than emitting garbled OCR — that region then shows the original
     // art untouched (no erase, no lettering) instead of a mistranslation.
-    return (text: '', language: 'unknown', engine: 'unknown');
+    return (text: '', language: 'unknown', engine: 'unknown', lines: []);
   }
 
   bool _isPlausible(String text) {
@@ -936,7 +944,7 @@ class _WorkerState {
 
   // ----- Line OCR (PP-OCR CTC) -----
 
-  String _recognizeLines(
+  List<OcrLine> _recognizeLines(
     RgbaImage image,
     List<IntRect> lines,
     String lang,
@@ -950,10 +958,18 @@ class _WorkerState {
     });
     var height = paths.recHeights[lang] ?? 48;
     // splitOcrCluster orders whole columns and fragments within each column.
-    var parts = <String>[];
+    var parts = <OcrLine>[];
     for (var line in lines) {
-      var rect = line.inflated(2, 2, image.width, image.height);
-      if (rect.width < 8 || rect.height < 8) continue;
+      final direction = switch (_lineDirection(line)) {
+        -1 => true,
+        1 => false,
+        _ => null,
+      };
+      var rect = ocrLineCrop(line, lines, image.width, image.height);
+      if (rect.width < 8 || rect.height < 8) {
+        parts.add(OcrLine(rect: line, text: '', vertical: direction));
+        continue;
+      }
       // The line models read left to right only: a column squeezed to one
       // line height came out empty. Turned 90° counter-clockwise, its top
       // glyph lands on the left, the way PP-OCR itself feeds vertical text.
@@ -982,11 +998,9 @@ class _WorkerState {
           .values
           .first;
       var text = _ctcDecode(output.data, output.shape.last, charset);
-      if (text.trim().isNotEmpty) {
-        parts.add(text.trim());
-      }
+      parts.add(OcrLine(rect: line, text: text.trim(), vertical: direction));
     }
-    return parts.join(' ');
+    return parts;
   }
 
   String _ctcDecode(Float32List probs, int classes, List<String> charset) {
@@ -1015,6 +1029,34 @@ class _WorkerState {
 // ===========================================================================
 // Pure image math (worker side)
 // ===========================================================================
+
+/// Keep neighbouring columns out of line recognition; erasure keeps full boxes.
+@visibleForTesting
+IntRect ocrLineCrop(IntRect line, List<IntRect> lines, int width, int height) {
+  final crop = line.inflated(2, 2, width, height);
+  if (!_isVerticalLine(line)) return crop;
+  final center = (line.left + line.right) / 2;
+  for (final other in lines) {
+    if (identical(line, other) ||
+        !_isVerticalLine(other) ||
+        (line.left >= other.left && line.right <= other.right) ||
+        (other.left >= line.left && other.right <= line.right) ||
+        _axisOverlap(line.top, line.bottom, other.top, other.bottom) <
+            math.min(line.height, other.height) * .5) {
+      continue;
+    }
+    final otherCenter = (other.left + other.right) / 2;
+    // Fragments of the same column share their crop, not a dividing boundary.
+    if ((center - otherCenter).abs() < math.min(line.width, other.width) * .5) {
+      continue;
+    }
+    final boundary = ((center + otherCenter) / 2).round();
+    if (otherCenter < center) crop.left = math.max(crop.left, boundary);
+    if (otherCenter > center) crop.right = math.min(crop.right, boundary);
+  }
+  // Keep tiny source columns eligible for recognition instead of erasing them.
+  return crop.width >= 8 ? crop : line.inflated(2, 2, width, height);
+}
 
 /// A fragmented vertical page benefits from detecting the same pixels turned
 /// sideways. Reuse the loaded detector, and keep ordinary pages to one pass.
@@ -1203,7 +1245,23 @@ List<List<IntRect>> splitOcrCluster(List<IntRect> cluster) {
       sorted.addAll(column);
     }
   } else {
-    sorted.sort((a, b) => a.top.compareTo(b.top));
+    sorted.sort((a, b) => (a.top + a.bottom).compareTo(b.top + b.bottom));
+    final rows = <List<IntRect>>[];
+    for (final line in sorted) {
+      final anchor = rows.isEmpty ? null : rows.last.first;
+      if (anchor == null ||
+          _axisOverlap(line.top, line.bottom, anchor.top, anchor.bottom) <
+              math.min(line.height, anchor.height) * .6) {
+        rows.add([line]);
+      } else {
+        rows.last.add(line);
+      }
+    }
+    sorted.clear();
+    for (final row in rows) {
+      row.sort((a, b) => a.left.compareTo(b.left));
+      sorted.addAll(row);
+    }
   }
   final groups = <List<IntRect>>[];
   var group = <IntRect>[];
@@ -1264,6 +1322,16 @@ List<List<IntRect>> clusterOcrBoxes(
   int width,
   int height,
 ) {
+  // Stable geometry order keeps group constraints independent of detector order.
+  boxes = [...boxes]
+    ..sort((a, b) {
+      final top = a.top.compareTo(b.top);
+      if (top != 0) return top;
+      final left = a.left.compareTo(b.left);
+      if (left != 0) return left;
+      final bottom = a.bottom.compareTo(b.bottom);
+      return bottom != 0 ? bottom : a.right.compareTo(b.right);
+    });
   var parents = List<int>.generate(boxes.length, (i) => i);
   var minThickness = [for (var box in boxes) math.min(box.width, box.height)];
   var maxThickness = [...minThickness];
@@ -1400,22 +1468,30 @@ bool _compatibleTextGroups(
     for (var indexB in groupB) {
       var a = boxes[indexA];
       var b = boxes[indexB];
-      if (direction > 0) {
-        var sameLine =
-            _axisOverlap(a.top, a.bottom, b.top, b.bottom) >=
-            math.min(a.height, b.height) * 0.6;
-        if (!sameLine &&
-            _axisOverlap(a.left, a.right, b.left, b.right) <
-                math.min(a.width, b.width) * 0.25) {
+      if (direction != 0) {
+        final vertical = direction < 0;
+        final runA = vertical ? (a.top, a.bottom) : (a.left, a.right);
+        final runB = vertical ? (b.top, b.bottom) : (b.left, b.right);
+        final crossA = vertical ? (a.left, a.right) : (a.top, a.bottom);
+        final crossB = vertical ? (b.left, b.right) : (b.top, b.bottom);
+        final thicknessA = crossA.$2 - crossA.$1;
+        final thicknessB = crossB.$2 - crossB.$1;
+        final lengthA = runA.$2 - runA.$1;
+        final lengthB = runB.$2 - runB.$1;
+        final sameLine =
+            _axisOverlap(crossA.$1, crossA.$2, crossB.$1, crossB.$2) >=
+            math.min(thicknessA, thicknessB) * .6;
+        // Apply the same passage-boundary rule in either writing direction.
+        if (sameLine &&
+            lengthA > thicknessA * 3 &&
+            lengthB > thicknessB * 3 &&
+            _axisGap(runA.$1, runA.$2, runB.$1, runB.$2) >
+                _sameLineGap(thicknessA, thicknessB)) {
           return false;
         }
-      } else if (direction < 0) {
-        var sameColumn =
-            _axisOverlap(a.left, a.right, b.left, b.right) >=
-            math.min(a.width, b.width) * 0.6;
-        if (!sameColumn &&
-            _axisOverlap(a.top, a.bottom, b.top, b.bottom) <
-                math.min(a.height, b.height) * 0.25) {
+        if (!sameLine &&
+            _axisOverlap(runA.$1, runA.$2, runB.$1, runB.$2) <
+                math.min(lengthA, lengthB) * .25) {
           return false;
         }
       } else if (!_compatibleTextLines(a, b)) {

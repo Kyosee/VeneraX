@@ -147,4 +147,39 @@ void main() {
       ]);
     },
   );
+
+  test('all-text grouping keeps boxed narration apart from a margin title', () {
+    final page = _canvas(250, 350);
+    final title = IntRect(20, 10, 50, 330);
+    final upper = [IntRect(80, 40, 100, 120), IntRect(110, 40, 130, 120)];
+    final lower = [IntRect(80, 220, 100, 300), IntRect(110, 220, 130, 300)];
+    for (final top in [20, 200]) {
+      for (var y = top; y < top + 120; y++) {
+        for (var x = 65; x < 150; x++) {
+          if (x < 68 || x >= 147 || y < top + 3 || y >= top + 117) {
+            _pixel(page, x, y, 0x111111);
+          }
+        }
+      }
+    }
+    final lines = [title, ...upper, ...lower];
+    for (final line in lines) {
+      _letters(page, line, 0x111111);
+    }
+    expect(dialogueGroups(page, lines), isEmpty);
+    final groups = clusterAllTextBoxes(
+      lines,
+      dialogueGroups(page, lines, includeCaptions: true),
+      page.width,
+      page.height,
+    );
+    expect(
+      groups,
+      unorderedEquals([
+        upper,
+        lower,
+        [title],
+      ]),
+    );
+  });
 }

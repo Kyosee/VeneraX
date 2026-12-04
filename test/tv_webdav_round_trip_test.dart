@@ -15,6 +15,7 @@ import 'package:venera/foundation/local.dart';
 import 'package:venera/foundation/tv_platform.dart';
 import 'package:venera/init.dart' show deferredInitCompleter;
 import 'package:venera/network/cookie_jar.dart';
+import 'package:venera/tv/tv_entries.dart';
 import 'package:venera/utils/data_sync.dart';
 import 'package:venera/utils/translations.dart';
 
@@ -220,6 +221,23 @@ void main() {
       expect(appdata.settings['disableSyncFields'], 'comicTileScale');
       expect(appdata.settings['webdav'], config);
       expect(appdata.searchHistory, ['receiver-only']);
+
+      // Check the asynchronous reads and visibility path used by the TV pages.
+      final visibleHistory = await TvComicEntry.resolveAll(
+        await history.getAllAsync(),
+      );
+      final visibleFavorites = await TvComicEntry.resolveAll(
+        await favorites.getComicsInAsync(favorites.folderNames),
+      );
+      final identities = [for (final comic in [first, second]) (comic.type, _id)];
+      expect(
+        visibleHistory.map((entry) => entry.identity),
+        unorderedEquals(identities),
+      );
+      expect(
+        visibleFavorites.map((entry) => entry.identity),
+        unorderedEquals(identities),
+      );
     },
   );
 }

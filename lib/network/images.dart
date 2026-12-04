@@ -57,6 +57,9 @@ bool isValidDownloadedImage(Uint8List data) {
   return data.length >= 100 && detectFileType(data).mime.startsWith('image/');
 }
 
+bool isValidThumbnail(Uint8List data) =>
+    data.isNotEmpty && detectFileType(data).mime.startsWith('image/');
+
 abstract class ImageDownloader {
   static const thumbnailCacheDuration = Duration(days: 90);
 
@@ -97,6 +100,7 @@ abstract class ImageDownloader {
         throw "Cover file not found".tl;
       }
       var data = await file.readAsBytes();
+      if (!isValidThumbnail(data)) throw 'Invalid cover image'.tl;
       yield ImageDownloadProgress(
         currentBytes: data.length,
         totalBytes: data.length,
@@ -113,12 +117,15 @@ abstract class ImageDownloader {
 
     if (cache != null) {
       var data = await cache.readAsBytes();
-      yield ImageDownloadProgress(
-        currentBytes: data.length,
-        totalBytes: data.length,
-        imageBytes: data,
-      );
-      return;
+      if (isValidThumbnail(data)) {
+        yield ImageDownloadProgress(
+          currentBytes: data.length,
+          totalBytes: data.length,
+          imageBytes: data,
+        );
+        return;
+      }
+      await CacheManager().delete(cacheKey);
     }
 
     var configs = <String, dynamic>{};
@@ -193,6 +200,9 @@ abstract class ImageDownloader {
       (configs['onResponse'] as JSInvokable).free();
     }
 
+    if (!isValidThumbnail(Uint8List.fromList(buffer))) {
+      throw 'Invalid cover image'.tl;
+    }
     await CacheManager().writeCache(
       cacheKey,
       buffer,

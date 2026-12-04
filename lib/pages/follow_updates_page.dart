@@ -1006,12 +1006,13 @@ abstract class FollowUpdatesService {
       final queue = BackgroundFollowQueue(
         '${App.dataPath}/android_follow_queue.json',
       );
+      final comics = LocalFavoritesManager().getComicsWithUpdatesInfoIn(
+        FollowUpdateScope.folders(),
+      );
       queue.reconcile({
-        for (final folder in FollowUpdateScope.folders())
-          for (final comic in LocalFavoritesManager().getComicsWithUpdatesInfo(
-            folder,
-          ))
-            comic.identityKey: comic.updateTime,
+        for (final comic in comics) comic.identityKey: comic.updateMarker,
+      }, legacyUpdateTimes: {
+        for (final comic in comics) comic.identityKey: comic.updateTime,
       });
       await _check(backgroundQueue: queue);
       deadline.cancel();

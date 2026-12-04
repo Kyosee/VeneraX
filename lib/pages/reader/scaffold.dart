@@ -140,8 +140,13 @@ class _ReaderScaffoldState extends State<_ReaderScaffold> {
     if (mounted) setState(() {});
   }
 
+  final _repairListeners = Map<ImagesDownloadTask, VoidCallback>.identity();
+
   @override
   void dispose() {
+    for (final entry in _repairListeners.entries) {
+      entry.key.removeListener(entry.value);
+    }
     ImageTranslationService.instance.removeListener(
       _onTranslationStatusChanged,
     );
@@ -929,6 +934,48 @@ class _ReaderScaffoldState extends State<_ReaderScaffold> {
   /// downloads the chapter currently open; for a single-chapter comic it
   /// downloads the whole thing. Mirrors the dedup checks the detail page uses
   /// so tapping it twice is harmless (#16).
+  void redownloadChapter(String chapterId) async {
+    final reader = context.reader;
+    final manager = LocalManager();
+    final source = reader.type.comicSource;
+    if (source == null || reader.type == ComicType.local) return;
+    if (!await ensureDownloadStorageWritable() || !mounted) return;
+    if (manager.isDownloading(reader.cid, reader.type)) {
+      showToast(message: 'The comic is downloading'.tl, context: context);
+      return;
+    }
+    final local = manager.find(reader.cid, reader.type);
+    if (local == null) return;
+    final task = ImagesDownloadTask(
+      source: source,
+      comicId: reader.cid,
+      comicTitle: reader.widget.name,
+      chapters: local.hasChapters ? [chapterId] : null,
+      redownload: true,
+    );
+    void onComplete() {
+      if (!task.isComplete &&
+          manager.downloadingTasks.any((item) => identical(item, task))) {
+        return;
+      }
+      task.removeListener(onComplete);
+      _repairListeners.remove(task);
+      if (!task.isComplete || !mounted || !reader.mounted) return;
+      reader._openingImage = reader.images == null
+          ? reader.page
+          : reader.pageImageRange.$1 + 1;
+      reader.images = null;
+      reader.isLoading = true;
+      reader.chapterJumpNonce++;
+      reader.update();
+    }
+
+    task.addListener(onComplete);
+    _repairListeners[task] = onComplete;
+    manager.addTask(task);
+    showToast(message: 'Download started'.tl, context: context);
+  }
+
   void downloadFromReader({String? chapterId}) async {
     final reader = context.reader;
     final source = ComicSource.find(reader.type.sourceKey);

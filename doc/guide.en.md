@@ -5,6 +5,7 @@ This document covers the setup steps and controls for each feature. If a setting
 ## Contents
 
 - [Finding settings](#finding-settings)
+- [Update detection method](#update-detection-method)
 - [AI Translation](#ai-translation)
   - [Setup](#setup)
   - [Target languages](#target-languages)
@@ -49,6 +50,12 @@ Search by name or keyword at the top of Settings, then select a result to open i
 While reading, open the reader menu → Settings to adjust reading options in the sidebar. Opening an entry under "More settings" or "AI Translation" changes the page inside the sidebar. Back returns one level, or closes the sidebar from its first page. Sidebar search only includes reading and translation settings.
 
 Settings with scope controls inherit in this order: current comic → this device → global. Turn on "Enable comic specific settings" or "Enable device specific settings" to customize that scope; the explanation at the top and labels on individual settings show the current scope. Choose "Use inherited value" on an overridden option to restore its parent value. Device-local options such as cache paths, translation performance and e-ink settings keep their separate scope, as explained on their pages.
+
+## Update detection method
+
+Expand a source on the **Comic Source** page and choose **Update detection method**. **By update time** is the default and keeps the existing date comparison. For a source without a reliable update date, select **By new chapters**. The choice is saved per source, and each check uses only that method. There is no automatic mode.
+
+Chapter comparison uses the source's existing catalog; no script change is needed to enable it. The first chapter check or a method change initializes comparison data without raising an update, while keeping existing unread marks. Later, only previously unseen chapter IDs trigger an update; renaming, reordering, or removing and restoring known chapters does not. Chapter IDs must remain stable. A missing catalog, an explicitly incomplete catalog, or duplicate IDs fails the check and preserves previous records, without falling back to dates.
 
 <!--anchor:ai-translation-->
 ## AI Translation
@@ -109,7 +116,8 @@ Built-in source languages and the recognition model each uses:
 | Korean | Korean mobile v2.0 recognizer and Korean dictionary |
 
 - Simplified and Traditional Chinese share the PP-OCRv5 mobile weights and a dictionary of about 18,000 characters. This recognizer reads horizontal and vertical Chinese.
-- "Auto detect" tells Simplified and Traditional apart, so a Traditional comic is translated into Simplified Chinese as usual.
+- "Auto detect" distinguishes Simplified and Traditional Chinese. Once the text is recognized as Chinese, script conversion runs locally. Traditional-to-Simplified conversion uses dedicated character and phrase dictionaries and preserves the source lines where possible, without sending them to the translation service.
+- Cross-language translations wrap within independent text blocks. When a detected line has no recognition result or the translated text cannot fit, that region keeps the original text. Decorative lettering may still be misread. Use "Re-translate this page" on older pages to generate the new line information.
 - For a Traditional comic, choose "Traditional Chinese" as the source language. Under "Auto detect", vertical Chinese may be read by the Japanese model as Japanese; choosing the language avoids that.
 - If previously opened Traditional pages were recorded as having no text to translate, first choose the correct source language and prepare its model, then long-press "Pre-translate" on the details page → "Re-translate" to recognize them again.
 

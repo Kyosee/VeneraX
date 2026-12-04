@@ -88,8 +88,11 @@ void main() {
       expect(OpenCC.isMostlyTraditional('你好'), isFalse);
     });
 
-    test('Traditional into Simplified is translated, not skipped', () {
-      expect(sameLanguageAction('zh-TW', 'zh'), SameLanguageAction.translate);
+    test('Chinese script conversion stays local', () {
+      expect(
+        sameLanguageAction('zh-TW', 'zh'),
+        SameLanguageAction.toSimplified,
+      );
       expect(sameLanguageAction('zh', 'zh'), SameLanguageAction.skip);
       expect(sameLanguageAction('zh-TW', 'zh-TW'), SameLanguageAction.skip);
       expect(

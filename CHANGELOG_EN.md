@@ -4,6 +4,34 @@
 
 [中文](CHANGELOG.md) | English
 
+## [v3.0.4](https://github.com/Kyosee/VeneraX/releases/tag/v3.0.4) - 2026-12-04
+
+### Added
+- The reader's new image menu lets you collect or uncollect an image, save it, favorite the comic, or download its chapter. Under Reading settings → Long press action, Image actions is the default; you can also choose Zoom image or Not enable. Desktop users can right-click to open the menu and copy the image. (#395)
+- Retranslate just the current page from the top-bar More menu or by holding the original/translated image toggle. (#396)
+- Choose how each source checks for updates: expand the source on the Comic Source page, then set Update detection method to By update time (the default) or By new chapters. Each source uses only the selected method. Chapter comparison detects newly added chapters and works with complete catalogs and stable chapter IDs even when update dates are unreliable, without changing source scripts. The first check after switching methods records a starting point without reporting existing chapters as new. (#400)
+- When a downloaded chapter cannot be read, download it again directly from the reader. The reader refreshes after a successful download and keeps your reading position. (#402)
+
+### Changed
+- Settings → Sync & data is now organized into WebDAV Sync, Sync preferences, and Data import & export. Sync Local Comic Images has moved to Sync preferences and is off by default; enable Sync Local Comics first to choose whether to sync image files. WebDAV connection status, sync progress, and results are also clearer.
+- Unified dialog and message styles for more consistent feedback when managing favorites, reading, and changing settings.
+- Simplified and Traditional Chinese conversion now runs locally, with improved Traditional-to-Simplified word conversion and better preservation of the original lines and columns. (#401)
+- When a data check fails during import, export, or WebDAV sync, the message identifies the affected data and explains the reason. (#398)
+
+### Fixed
+- Fixed source ID conflicts when importing or syncing some backups across devices, and added checks before import to reduce the risk of invalid data affecting local records. (#398)
+- Fixed backups sometimes missing recently saved records, improving automatic backups while reading. (#398)
+- Fixed the progress indicator remaining on screen after a manual export fails. The reason for the failure is now shown. (#398)
+- Fixed WebDAV uploads failing because custom covers were missing after syncing with older devices, and prevented incomplete covers from replacing existing originals.
+- Fixed favorites lists jumping to a different scroll position after a refresh or when returning to the list. (#394)
+- Improved wrapping of long comic titles and fixed text overflowing some lists and cards. (#397)
+- Fixed home-page covers occasionally losing their rounded corners after refreshing or changing images. (#399)
+- Fixed some vertical text, neighboring speech bubbles, and captions being mixed together or overlapping during translation. Areas with incomplete recognition or translations that do not fit keep their original text. (#401)
+- Fixed some downloads being marked complete despite missing pages, incomplete images, or invalid covers, and improved reliability when resuming paused downloads. (#402)
+- Fixed some completed actions accidentally closing another dialog or page.
+
+**Full Changelog**: https://github.com/Kyosee/VeneraX/compare/v3.0.3...v3.0.4
+
 ## [v3.0.3](https://github.com/Kyosee/VeneraX/releases/tag/v3.0.3) - 2026-11-28
 
 ### Added

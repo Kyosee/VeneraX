@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqlite3/sqlite3.dart';
 import 'package:venera/foundation/favorites.dart';
+import 'package:venera/foundation/chapter_follow_state.dart';
 
 // A WebDAV sync download applies a backup by wholesale-replacing
 // local_favorite.db. Follow-update bookkeeping (has_new_update /
@@ -78,6 +79,181 @@ Row _row(Database db, String id) =>
     db.select('select * from "$_folder" where id == ?;', [id]).first;
 
 void main() {
+  void putState(Database db, ChapterFollowState state) {
+    db.execute('alter table "$_folder" add column follow_state text');
+    db.execute('alter table "$_folder" add column last_update_event int');
+    db.execute('update "$_folder" set follow_state = ?, has_new_update = ?', [
+      state.encode(),
+      state.hasUnread ? 1 : 0,
+    ]);
+  }
+
+  ChapterFollowState chapters(
+    Set<String> known, {
+    Set<String> read = const {},
+    Set<String> updates = const {},
+    bool dateUnread = false,
+  }) => ChapterFollowState(
+    mode: 'chapter',
+    known: known,
+    read: read,
+    updates: updates,
+    dateUnread: dateUnread,
+  );
+
+  for (final reverse in [false, true]) {
+    test(
+      'chapter read beats a later same-chapter discovery, reverse=$reverse',
+      () {
+        final a = _folderDb();
+        final b = _folderDb();
+        addTearDown(a.dispose);
+        addTearDown(b.dispose);
+        _insert(a, 'c1', lastCheckTime: 200, flagUpdateTime: 200);
+        _insert(b, 'c1', lastCheckTime: 300, flagUpdateTime: 300);
+        putState(a, chapters({'1', '2'}, read: {'1', '2'}, updates: {'2'}));
+        putState(b, chapters({'1', '2'}, read: {}, updates: {'2'}));
+        final local = reverse ? b : a;
+        final imported = reverse ? a : b;
+        LocalFavoritesManager.mergeUpdateInfoInto(
+          imported,
+          LocalFavoritesManager.snapshotUpdateInfoOf(local),
+        );
+        expect(_row(imported, 'c1')['has_new_update'], 0);
+        final state = ChapterFollowState.decode(
+          _row(imported, 'c1')['follow_state'],
+        )!;
+        expect(state.known, {'1', '2'});
+        expect(state.read, {'1', '2'});
+      },
+    );
+
+    test(
+      'reading one discovery does not swallow another, reverse=$reverse',
+      () {
+        final a = _folderDb();
+        final b = _folderDb();
+        addTearDown(a.dispose);
+        addTearDown(b.dispose);
+        _insert(a, 'c1', lastCheckTime: 400, flagUpdateTime: 400);
+        _insert(b, 'c1', lastCheckTime: 300, flagUpdateTime: 300);
+        putState(a, chapters({'1', '2'}, read: {'1', '2'}, updates: {'2'}));
+        putState(b, chapters({'1', '3'}, updates: {'3'}));
+        final local = reverse ? b : a;
+        final imported = reverse ? a : b;
+        LocalFavoritesManager.mergeUpdateInfoInto(
+          imported,
+          LocalFavoritesManager.snapshotUpdateInfoOf(local),
+        );
+        expect(_row(imported, 'c1')['has_new_update'], 1);
+        final state = ChapterFollowState.decode(
+          _row(imported, 'c1')['follow_state'],
+        )!;
+        expect(state.known, {'1', '2', '3'});
+        expect(state.updates.difference(state.read), {'3'});
+      },
+    );
+
+    test('silent initialization is not a user read, reverse=$reverse', () {
+      final a = _folderDb();
+      final b = _folderDb();
+      addTearDown(a.dispose);
+      addTearDown(b.dispose);
+      _insert(a, 'c1', lastCheckTime: 400, flagUpdateTime: 400);
+      _insert(b, 'c1', lastCheckTime: 300, flagUpdateTime: 300);
+      putState(a, chapters({'1', '2'}));
+      putState(b, chapters({'1', '2'}, updates: {'2'}));
+      final local = reverse ? b : a;
+      final imported = reverse ? a : b;
+      LocalFavoritesManager.mergeUpdateInfoInto(
+        imported,
+        LocalFavoritesManager.snapshotUpdateInfoOf(local),
+      );
+      expect(_row(imported, 'c1')['has_new_update'], 1);
+    });
+
+    test(
+      'date unread survives migration and clears across devices, reverse=$reverse',
+      () {
+        final a = _folderDb();
+        final b = _folderDb();
+        addTearDown(a.dispose);
+        addTearDown(b.dispose);
+        _insert(
+          a,
+          'c1',
+          updateTime: '2026-12-01',
+          lastCheckTime: 200,
+          flagUpdateTime: 200,
+        );
+        _insert(
+          b,
+          'c1',
+          updateTime: '2026-12-01',
+          lastCheckTime: 300,
+          flagUpdateTime: 300,
+        );
+        putState(a, chapters({'1'}, dateUnread: false));
+        putState(b, chapters({'1'}, dateUnread: true));
+        final local = reverse ? b : a;
+        final imported = reverse ? a : b;
+        LocalFavoritesManager.mergeUpdateInfoInto(
+          imported,
+          LocalFavoritesManager.snapshotUpdateInfoOf(local),
+        );
+        expect(_row(imported, 'c1')['has_new_update'], 0);
+      },
+    );
+  }
+
+  test('chapter history survives importing a legacy backup', () {
+    final local = _folderDb();
+    final imported = _folderDb(withUpdateColumns: false);
+    addTearDown(local.dispose);
+    addTearDown(imported.dispose);
+    _insert(local, 'c1', lastCheckTime: 200);
+    putState(local, chapters({'1', '2'}, updates: {'2'}));
+    _insert(imported, 'c1', bare: true);
+    LocalFavoritesManager.mergeUpdateInfoInto(
+      imported,
+      LocalFavoritesManager.snapshotUpdateInfoOf(local),
+    );
+    expect(_row(imported, 'c1')['has_new_update'], 1);
+    expect(
+      ChapterFollowState.decode(_row(imported, 'c1')['follow_state'])!.known,
+      {'1', '2'},
+    );
+  });
+
+  test('damaged chapter state cannot abort healthy follow-state merges', () {
+    final local = _folderDb();
+    final imported = _folderDb();
+    addTearDown(local.dispose);
+    addTearDown(imported.dispose);
+    for (final db in [local, imported]) {
+      _insert(db, 'bad', lastCheckTime: 100);
+      _insert(db, 'healthy', lastCheckTime: 100);
+      putState(db, chapters({'1', '2'}, updates: {'2'}));
+    }
+    local.execute('update "$_folder" set follow_state = ? where id = ?', [
+      '{}',
+      'bad',
+    ]);
+    imported.execute(
+      'update "$_folder" set follow_state = ?, has_new_update = 0 where id = ?',
+      [chapters({'1'}).encode(), 'healthy'],
+    );
+    LocalFavoritesManager.mergeUpdateInfoInto(
+      imported,
+      LocalFavoritesManager.snapshotUpdateInfoOf(local),
+    );
+    expect(_row(imported, 'healthy')['has_new_update'], 1);
+    expect(
+      ChapterFollowState.decode(_row(imported, 'healthy')['follow_state'])!.known,
+      {'1', '2'},
+    );
+  });
+
   test('snapshot captures only rows with follow-update data', () {
     final db = _folderDb();
     _insert(db, "flagged", updateTime: "2026-07-01", hasNewUpdate: 1, lastCheckTime: 100);

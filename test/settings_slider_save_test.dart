@@ -20,6 +20,8 @@ class _SettingsFile implements File {
   @override
   bool existsSync() => false;
   @override
+  FileStat statSync() => FileStat.statSync(path);
+  @override
   Future<File> writeAsString(
     String contents, {
     FileMode mode = FileMode.write,

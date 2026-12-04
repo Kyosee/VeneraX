@@ -26,4 +26,15 @@ void main() {
     expect(OpenCC.simplifiedToTraditional('监狱'), '監獄');
     expect(OpenCC.traditionalToSimplified('監獄'), '监狱');
   });
+
+  test('uses dedicated Traditional mappings and longest phrases', () {
+    expect(OpenCC.traditionalToSimplified('開門，為什麼頭髮在裡面？'), '开门，为什么头发在里面？');
+    expect(OpenCC.traditionalToSimplified('乾隆年間，乾乾淨淨。'), '乾隆年间，干干净净。');
+    expect(OpenCC.traditionalToSimplified('一目瞭然，反覆回覆，情有獨鍾'), '一目了然，反复回复，情有独钟');
+    expect(
+      OpenCC.traditionalToSimplified('14個小時\n月薪9萬日元🙂'),
+      '14个小时\n月薪9万日元🙂',
+    );
+    expect(OpenCC.traditionalToSimplified('𠌥'), '𠆿');
+  });
 }
