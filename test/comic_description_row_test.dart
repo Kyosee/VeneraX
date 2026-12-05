@@ -109,6 +109,79 @@ void main() {
     }
   });
 
+  testWidgets(
+    'a menu button costs a tile no metadata rows',
+    (tester) async {
+      const values = ['Artist', '30', '2023-10-25', 'Site', 'romance / school'];
+      var menuPresses = 0;
+      Future<void> pumpTile({required bool menu}) {
+        return tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Align(
+                alignment: Alignment.topLeft,
+                child: SizedBox(
+                  width: 280,
+                  height: 132,
+                  child: ComicDescription(
+                    title: 'Comic',
+                    subtitle: 'Artist',
+                    description: '',
+                    enableTranslate: false,
+                    badge: 'Site',
+                    pagesText: '30',
+                    updateText: '2023-10-25',
+                    tags: const ['romance', 'school'],
+                    titleTrailing: menu
+                        ? IconButton(
+                            onPressed: () => menuPresses++,
+                            icon: const Icon(Icons.more_horiz),
+                            iconSize: 20,
+                            constraints: const BoxConstraints(
+                              minWidth: 48,
+                              minHeight: 48,
+                            ),
+                          )
+                        : null,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      }
+
+      List<Rect> shownRows() => [
+        for (final value in values)
+          if (find.text(value).evaluate().isNotEmpty)
+            tester.getRect(find.text(value)),
+      ];
+
+      await pumpTile(menu: false);
+      expect(shownRows(), hasLength(values.length));
+
+      await pumpTile(menu: true);
+      expect(tester.takeException(), isNull);
+      final rows = shownRows();
+      expect(rows, hasLength(values.length));
+      final title = tester.getRect(find.text('Comic'));
+      expect(rows.first.top - title.bottom, lessThan(8));
+      final icon = tester.getRect(find.byIcon(Icons.more_horiz));
+      expect(icon.center.dy, closeTo(title.center.dy, 1));
+      final button = tester.getRect(find.byType(IconButton));
+      for (final row in rows) {
+        expect(row.overlaps(button), isFalse);
+      }
+
+      // The icon is drawn higher, but the whole 48px slot still takes taps.
+      final description = tester.getRect(find.byType(ComicDescription));
+      await tester.tapAt(icon.center);
+      await tester.tapAt(Offset(button.center.dx, description.top + 46));
+      expect(menuPresses, 2);
+    },
+    variant: TargetPlatformVariant.mobile(),
+  );
+
   testWidgets('a comic tile keeps its description row', (tester) async {
     await tester.pumpWidget(_host(showDescription: true));
 
