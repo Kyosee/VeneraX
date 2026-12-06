@@ -40,7 +40,7 @@ void main() {
     expect(find.byKey(const ValueKey('settings-category-6')), findsNothing);
   });
 
-  testWidgets('appearance category contains theme and language settings', (
+  testWidgets('appearance category shows theme and layout settings', (
     tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(1000, 900));
@@ -55,6 +55,10 @@ void main() {
     expect(find.text('Theme Mode'), findsOneWidget);
     expect(find.text('Theme Color'), findsOneWidget);
     expect(find.text('Language'), findsOneWidget);
+    expect(find.text('Layout and navigation'), findsOneWidget);
+    expect(find.text('Home Page Layout'), findsOneWidget);
+    expect(find.text('Image Favorites Tabs'), findsOneWidget);
+    expect(find.text('More settings'), findsNothing);
   });
 
   for (final locale in ['en-US', 'zh-CN', 'zh-TW']) {

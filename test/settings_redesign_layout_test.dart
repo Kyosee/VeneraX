@@ -31,7 +31,6 @@ const _categories = <int, (String, Type)>{
   10: ('device', AppSettings),
 };
 const _sections = <int, List<String>>{
-  0: ['Layout and navigation'],
   1: [
     'Page layout',
     'Auto turning & preload',

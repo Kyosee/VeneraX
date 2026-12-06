@@ -32,7 +32,7 @@ Open Settings: wide windows show categories on the left and their contents on th
 
 | Category | Main options |
 | --- | --- |
-| Appearance & layout | Theme and language; "Layout and navigation" contains Home Page Layout, the image favorites tab, and app icons and transitions on supported platforms |
+| Appearance & layout | Theme and language; the "Layout and navigation" group appears directly on this page with Home Page Layout, Image Favorites Tabs, and app icons and predictive back animation on supported platforms |
 | Reading settings | Reading mode; "Page layout", "Auto turning & preload", "Gesture settings", "Display settings", "Image processing / enhancement", "Favorites settings" and "E-ink screen" |
 | AI Translation | Languages, performance mode, providers, models and prompt; "Advanced translation settings" and "Help & cleanup" |
 | Library & favorites | Favorite actions, follow updates, sorting and new favorite position, and invalid favorite cleanup |
@@ -330,7 +330,7 @@ Either can be changed at any time; read progress and downloaded chapters are una
 <!--anchor:collection-edit-->
 ### Editing
 
-Collections appear in the "Collections" card on the home page, hidden while none exist. To move or hide it: Settings → Appearance & layout → Layout and navigation → Home Page Layout.
+Collections appear in the "Collections" card on the home page, hidden while none exist. To move or hide it: Settings → Appearance & layout → Home Page Layout, in the page's "Layout and navigation" group.
 
 From the collections page, menu → "Edit":
 

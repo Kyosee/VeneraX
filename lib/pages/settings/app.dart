@@ -151,9 +151,7 @@ class _AppSettingsState extends State<AppSettings> {
           : 'Make the app look and feel right for you',
       section: section,
       onOpenSection: _openSection,
-      intro: !widget.deviceOnly && section != 'Layout and navigation'
-          ? _themeModes()
-          : null,
+      intro: widget.deviceOnly ? null : _themeModes(),
       sections: widget.deviceOnly
           ? _deviceSections()
           : [
@@ -200,6 +198,7 @@ class _AppSettingsState extends State<AppSettings> {
               ),
               _SettingsSection(
                 title: 'Layout and navigation',
+                common: true,
                 subtitle:
                     'Home sections, image tabs, app icon and page transitions',
                 icon: Icons.dashboard_customize_outlined,
