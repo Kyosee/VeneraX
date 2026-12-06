@@ -695,6 +695,16 @@ class BackupFollowFixture extends ComicSource {
   test(
     'a damaged extra store aborts export and removes temporary output',
     () async {
+      // Earlier imports may still be deleting their own temporary directories.
+      final originalCachePath = App.cachePath;
+      final cache = root.createTempSync('export-failure-');
+      App.cachePath = cache.path;
+      addTearDown(() {
+        App.cachePath = originalCachePath;
+        cache.deleteSync(recursive: true);
+      });
+      final existingBackup = File('${cache.path}/existing.venera')
+        ..writeAsStringSync('existing backup');
       final before = snapshot();
       final oldFiles = Directory(
         App.cachePath,
@@ -711,6 +721,7 @@ class BackupFollowFixture extends ComicSource {
           Directory(App.cachePath).listSync().map((file) => file.path).toSet(),
           oldFiles,
         );
+        expect(existingBackup.readAsStringSync(), 'existing backup');
         expect(cookie.readAsStringSync(), 'invalid database');
       } finally {
         cookie.deleteSync();
