@@ -420,9 +420,10 @@ void main() {
   testWidgets(
     'grouped chapters survive repeated group count changes during refresh',
     (tester) async {
-      tester.view.physicalSize = defaultTargetPlatform == TargetPlatform.android
-          ? const Size(390, 844)
-          : const Size(1200, 1400);
+      tester.view.physicalSize = switch (defaultTargetPlatform) {
+        TargetPlatform.android || TargetPlatform.iOS => const Size(390, 844),
+        _ => const Size(1200, 1400),
+      };
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
 
@@ -513,6 +514,9 @@ void main() {
     },
     variant: TargetPlatformVariant({
       TargetPlatform.android,
+      TargetPlatform.iOS,
+      TargetPlatform.linux,
+      TargetPlatform.macOS,
       TargetPlatform.windows,
     }),
   );
