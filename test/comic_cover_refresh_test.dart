@@ -33,13 +33,16 @@ const _provider = CachedImageProvider(
   cid: _comicId,
 );
 
-ComicDetails _details({String title = 'Cached comic'}) => ComicDetails.fromJson({
+ComicDetails _details({
+  String title = 'Cached comic',
+  ComicChapters? chapters,
+}) => ComicDetails.fromJson({
   'title': title,
   'cover': _coverUrl,
   'comicId': _comicId,
   'sourceKey': _sourceKey,
   'tags': <String, List<String>>{},
-  'chapters': <String, String>{'1': 'Chapter 1'},
+  'chapters': chapters ?? <String, String>{'1': 'Chapter 1'},
 });
 
 ComicSource _source(LoadComicFunc loadDetails) => ComicSource(
@@ -412,6 +415,106 @@ void main() {
       expect(history.getAll(), isNot(contains(stored)));
       expect(history.find('absent', type), isNull);
     },
+  );
+
+  testWidgets(
+    'grouped chapters survive repeated group count changes during refresh',
+    (tester) async {
+      tester.view.physicalSize = defaultTargetPlatform == TargetPlatform.android
+          ? const Size(390, 844)
+          : const Size(1200, 1400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      ComicDetails groupedDetails(int count) => _details(
+        chapters: ComicChapters.grouped({
+          for (var i = 1; i <= count; i++)
+            'Group $i': {'chapter-$i': 'Chapter $i'},
+        }),
+      );
+
+      final background = Completer<Res<ComicDetails>>();
+      var details = groupedDetails(2);
+      var requests = 0;
+      ComicSourceManager().remove(_sourceKey);
+      ComicSourceManager().add(
+        _source((_) async {
+          requests++;
+          return requests == 1 ? background.future : Res(details);
+        }),
+      );
+      ComicDetailsCache().update(_sourceKey, _comicId, details);
+      final pixels = await tester.runAsync(
+        () => createTestImage(width: 20, height: 30),
+      );
+      PaintingBinding.instance.imageCache.putIfAbsent(
+        _provider,
+        () => OneFrameImageStreamCompleter(
+          SynchronousFuture(ImageInfo(image: pixels!)),
+        ),
+      );
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: ComicPage(id: _comicId, sourceKey: _sourceKey),
+        ),
+      );
+      await tester.pump();
+      final dynamic page = tester.state(find.byType(ComicPage));
+      TabController controller() =>
+          tester.widget<AppTabBar>(find.byType(AppTabBar)).controller!;
+
+      expect(controller().length, 2);
+      await tester.ensureVisible(find.text('Group 2'));
+      await tester.tap(find.text('Group 2'));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(controller().index, 1);
+
+      details = groupedDetails(3);
+      background.complete(Res(details));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(controller().length, 3);
+      expect(controller().index, 1);
+      expect(find.text('Chapter 2'), findsOneWidget);
+
+      await tester.ensureVisible(find.text('Group 3'));
+      await tester.tap(find.text('Group 3'));
+      await tester.pump(const Duration(milliseconds: 40));
+      expect(controller().indexIsChanging, isTrue);
+      details = groupedDetails(1);
+      page.reloadDetails();
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(controller().length, 1);
+      expect(controller().index, 0);
+      expect(find.text('Chapter 1'), findsOneWidget);
+
+      details = groupedDetails(0);
+      page.reloadDetails();
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.byType(AppTabBar), findsNothing);
+
+      details = groupedDetails(2);
+      page.reloadDetails();
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(controller().length, 2);
+      expect(controller().index, 0);
+      await tester.ensureVisible(find.text('Group 2'));
+      await tester.tap(find.text('Group 2'));
+      await tester.pump(const Duration(milliseconds: 40));
+      expect(controller().indexIsChanging, isTrue);
+      expect(find.text('Chapter 2'), findsOneWidget);
+      expect(requests, 4);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    },
+    variant: TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.windows,
+    }),
   );
 
   for (final grouped in [false, true]) {
