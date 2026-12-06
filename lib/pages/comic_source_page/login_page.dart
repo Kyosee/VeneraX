@@ -172,10 +172,16 @@ class _LoginPageState extends State<_LoginPage> {
     var url = widget.config.loginWebsite!;
     var title = '';
     bool success = false;
+    bool checking = false;
+    late final AppPageRoute<void> webviewRoute;
 
     void validate(InAppWebViewController c) async {
-      if (widget.config.checkLoginStatus != null &&
-          widget.config.checkLoginStatus!(url, title)) {
+      // Navigation and title events keep firing while a check awaits; run one
+      // check at a time and stop after the first success.
+      if (success || checking) return;
+      if (widget.config.checkLoginStatus?.call(url, title) != true) return;
+      checking = true;
+      try {
         var cookies = (await c.getCookies(url)) ?? [];
         var localStorageItems = await c.webStorage.localStorage.getItems();
         var mappedLocalStorage = <String, dynamic>{};
@@ -194,13 +200,21 @@ class _LoginPageState extends State<_LoginPage> {
           ),
         );
         success = true;
-        widget.config.onLoginWithWebviewSuccess?.call();
-        App.mainNavigatorKey?.currentContext?.pop();
+      } finally {
+        checking = false;
+      }
+      widget.config.onLoginWithWebviewSuccess?.call();
+      // Close this webview only; it may already be gone, or sit in a nested
+      // navigator rather than the main one.
+      if (webviewRoute.isCurrent) {
+        webviewRoute.navigator!.pop();
+      } else if (webviewRoute.isActive) {
+        webviewRoute.navigator!.removeRoute(webviewRoute);
       }
     }
 
-    await context.to(
-      () => AppWebview(
+    webviewRoute = AppPageRoute(
+      builder: (context) => AppWebview(
         initialUrl: widget.config.loginWebsite!,
         onNavigation: (u, c) {
           url = u;
@@ -213,6 +227,7 @@ class _LoginPageState extends State<_LoginPage> {
         },
       ),
     );
+    await Navigator.of(context).push(webviewRoute);
     if (success) {
       widget.source.data['account'] = 'ok';
       widget.source.saveData();
