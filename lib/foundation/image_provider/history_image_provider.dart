@@ -21,14 +21,22 @@ class HistoryImageProvider
   @override
   Future<Uint8List> load(chunkEvents, checkStop) async {
     var url = history.cover;
-    // A local cover is relative to the comic directory and may sit inside a
-    // chapter folder (`ch1/01.jpg`), so the type decides, not the slash.
-    if (history.type == ComicType.local || !url.contains('/')) {
-      var localComic =
-          LocalManager().find(history.id, history.type) ??
-          (history.type == ComicType.local
-              ? LocalManager().findSyncedCopy(history.id, history.title)
-              : null);
+    final relativeCover = isRelativeComicCover(url);
+    final localComic =
+        LocalManager().isInitialized &&
+            (history.type == ComicType.local || relativeCover || url.isEmpty)
+        ? LocalManager().find(history.id, history.type) ??
+              (history.type == ComicType.local
+                  ? LocalManager().findSyncedCopy(history.id, history.title)
+                  : null)
+        : null;
+    // A later repair can replace the registered cover without rewriting history.
+    if (history.type == ComicType.local ||
+        url.isEmpty ||
+        (relativeCover &&
+            (!url.contains('/') ||
+                isRepairedComicCover(url) ||
+                url == localComic?.cover))) {
       if (localComic != null) {
         // Delegate to the local provider so a missing/renamed cover file falls
         // back to scanning the comic directory (issue #38) instead of throwing

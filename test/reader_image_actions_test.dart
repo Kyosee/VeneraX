@@ -82,6 +82,8 @@ void main() {
       ],
   };
   final chapterRequests = <String?>[];
+  String? failedChapter;
+  String? chapterFailure;
   late Directory temp;
   late ComicSource source;
   late _PageCache cache;
@@ -130,6 +132,11 @@ void main() {
       null,
       (id, chapter) async {
         chapterRequests.add(chapter);
+        if (chapter == failedChapter) {
+          return chapterFailure == 'empty'
+              ? const Res(<String>[])
+              : const Res.error('Invalid Status Code: 500');
+        }
         return Res(List<String>.of(chapterImages[chapter]!));
       },
       (image, cid, eid) async {
@@ -141,7 +148,7 @@ void main() {
       '1.0.0',
       null,
       null,
-      null,
+      (comic, ep, page, reply) async => const Res(<Comment>[], subData: 1),
       null,
       null,
       null,
@@ -269,8 +276,10 @@ void main() {
     WidgetTester tester, {
     ReaderMode mode = ReaderMode.galleryLeftToRight,
     int initialPage = 1,
+    int initialChapter = 1,
     int perScreen = 1,
     bool seamless = false,
+    bool showComments = false,
     String longPressAction = 'menu',
     String quickCollectImage = 'No',
     bool expectLoadError = false,
@@ -284,7 +293,7 @@ void main() {
       'readerScreenPicNumberForPortrait': perScreen,
       'showSingleImageOnFirstPage': false,
       'splitWidePages': 'off',
-      'showChapterComments': false,
+      'showChapterComments': showComments,
       'enableContinuousChapterReading': seamless,
       'enableClockAndBatteryInfoInReader': false,
       'enableTurnPageByVolumeKey': false,
@@ -329,7 +338,7 @@ void main() {
       'id': comicId,
       'type': comicType?.value ?? source.intKey,
       'title': 'Image actions test',
-      'ep': 1,
+      'ep': initialChapter,
       'page': initialPage,
     });
     App.mainNavigatorKey = App.rootNavigatorKey;
@@ -345,7 +354,7 @@ void main() {
             name: 'Image actions test',
             chapters: chapters,
             history: history,
-            initialChapter: 1,
+            initialChapter: initialChapter,
             initialPage: initialPage,
             author: '',
             tags: const [],
@@ -614,6 +623,141 @@ void main() {
         (widget.image as ReaderImageProvider).eid == chapter &&
         (widget.image as ReaderImageProvider).page == page,
     skipOffstage: false,
+  );
+
+  for (final comments in [false, true]) {
+    for (final failure in ['empty', '500']) {
+      testWidgets(
+        'continuous chapter $failure can retry (comments: $comments)',
+        (tester) async {
+          tester.view.physicalSize = const Size(430, 900);
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.reset);
+          failedChapter = 'second';
+          chapterFailure = failure;
+          final opened = await openReader(
+            tester,
+            mode: ReaderMode.continuousTopToBottom,
+            seamless: true,
+            showComments: comments,
+            initialPage: 4,
+          );
+          try {
+            final message = failure == 'empty'
+                ? 'No images were returned for this chapter'
+                : 'The service is temporarily unable to process the request. Please try again later.';
+            expect(find.text(message), findsOneWidget);
+            expect(opened.reader.chapter, 1);
+            expect(opened.reader.page, 4);
+            expect(chapterRequests.where((c) => c == 'second'), hasLength(1));
+            await tester.pumpAndSettle();
+            expect(
+              chapterRequests.where((c) => c == 'second'),
+              hasLength(1),
+              reason: 'Failed preloads must wait for an explicit retry',
+            );
+            failedChapter = null;
+            final retry = find.text('Tap to retry');
+            await tester.ensureVisible(retry);
+            await tester.pumpAndSettle();
+            await tester.tap(retry);
+            for (var i = 0; i < 50; i++) {
+              await pumpIo(tester);
+            }
+            await tester.pumpAndSettle();
+            expect(chapterRequests.where((c) => c == 'second'), hasLength(2));
+            expect(find.text(message), findsNothing);
+            expect(imageFinder('second', 1), findsWidgets);
+            expect(tester.takeException(), isNull);
+          } finally {
+            failedChapter = null;
+            chapterFailure = null;
+            await closeReader(tester, opened.history);
+          }
+        },
+        variant: TargetPlatformVariant.only(TargetPlatform.android),
+      );
+    }
+  }
+
+  for (final failure in ['empty', '500']) {
+    testWidgets('automatic page turns stop at a failed $failure chapter', (tester) async {
+      tester.view.physicalSize = const Size(430, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      failedChapter = 'second';
+      chapterFailure = failure;
+      appdata.settings['autoPageTurningMode'] = 'page';
+      appdata.settings['autoPageTurningInterval'] = 1;
+      final opened = await openReader(tester, mode: ReaderMode.continuousTopToBottom,
+          seamless: true, initialPage: 4);
+      try {
+        expect(chapterRequests.where((c) => c == 'second'), hasLength(1));
+        opened.reader.toggleAutoPageTurning();
+        for (var i = 0; i < 12 && opened.reader.autoPageTurning; i++) {
+          await tester.pump(const Duration(seconds: 2));
+          await pumpIo(tester);
+        }
+        expect(opened.reader.autoPageTurning, isFalse);
+        await tester.pump(const Duration(seconds: 10));
+        expect(chapterRequests.where((c) => c == 'second'), hasLength(1));
+        expect(opened.reader.chapter, 1);
+        expect(tester.takeException(), isNull);
+      } finally {
+        failedChapter = null;
+        chapterFailure = null;
+        await closeReader(tester, opened.history);
+      }
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+  }
+
+  testWidgets(
+    'empty previous chapter can be retried without skipping it',
+    (tester) async {
+      tester.view.physicalSize = const Size(430, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      failedChapter = 'first';
+      chapterFailure = 'empty';
+      final opened = await openReader(
+        tester,
+        mode: ReaderMode.continuousTopToBottom,
+        seamless: true,
+        initialChapter: 2,
+      );
+      try {
+        expect(chapterRequests.where((c) => c == 'first'), hasLength(1));
+        await tester.drag(find.byType(Reader), const Offset(0, 650));
+        await tester.pumpAndSettle();
+        expect(
+          find.text('No images were returned for this chapter'),
+          findsOneWidget,
+        );
+        expect(opened.reader.chapter, 2);
+        expect(opened.reader.page, 1);
+        failedChapter = null;
+        final retry = find.text('Tap to retry');
+        await tester.ensureVisible(retry);
+        await tester.pumpAndSettle();
+        await tester.tap(retry);
+        for (var i = 0; i < 50; i++) {
+          await pumpIo(tester);
+        }
+        await tester.pumpAndSettle();
+        expect(chapterRequests.where((c) => c == 'first'), hasLength(2));
+        expect(
+          find.text('No images were returned for this chapter'),
+          findsNothing,
+        );
+        expect(imageFinder('first', 4), findsWidgets);
+        expect(tester.takeException(), isNull);
+      } finally {
+        failedChapter = null;
+        chapterFailure = null;
+        await closeReader(tester, opened.history);
+      }
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
 
   Rect imageRect(WidgetTester tester, String chapter, int page) {

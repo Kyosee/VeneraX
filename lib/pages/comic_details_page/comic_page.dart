@@ -2124,7 +2124,7 @@ class _ComicPageLoadingPlaceHolder extends StatelessWidget {
           sourceKey: sourceKey,
           id: cid,
           cover: cover!,
-          localComic: LocalManager().find(cid, ComicType.local),
+          localComic: LocalManager().find(cid, ComicType.fromKey(sourceKey)),
         ),
         width: double.infinity,
         height: double.infinity,

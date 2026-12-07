@@ -8,6 +8,7 @@ import 'package:venera/network/images.dart';
 import 'package:venera/utils/io.dart';
 import 'base_image_provider.dart';
 import 'avif_fallback.dart';
+import 'local_comic_image.dart';
 import 'cached_image.dart' as image_provider;
 
 class CachedImageProvider
@@ -62,6 +63,31 @@ class CachedImageProvider
       if (url.startsWith("file://")) {
         var file = File(url.substring(7));
         return await file.readAsBytes();
+      }
+      if (sourceKey != null &&
+          cid != null &&
+          LocalManager().isInitialized &&
+          isRelativeComicCover(url)) {
+        final localComic = LocalManager().find(
+          cid!,
+          ComicType.fromKey(sourceKey!),
+        );
+        if (localComic != null &&
+            (url == localComic.cover || isRepairedComicCover(url))) {
+          try {
+            return await LocalComicImageProvider(
+              localComic,
+            ).load(chunkEvents, checkStop);
+          } catch (_) {
+            checkStop();
+            // Keep the existing source refresh for an unavailable legacy cover.
+            if (!url.startsWith('cover.') ||
+                ComicType.fromKey(sourceKey!).comicSource?.loadComicInfo ==
+                    null) {
+              rethrow;
+            }
+          }
+        }
       }
       await for (var progress in ImageDownloader.loadThumbnail(
         url,

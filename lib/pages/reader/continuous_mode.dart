@@ -377,16 +377,21 @@ class _ContinuousModeState extends State<_ContinuousMode>
     return _entries.isEmpty ? 0 : 0;
   }
 
-  Future<void> _ensureContinuousChapterLoaded(int chapter) {
+  Future<void> _ensureContinuousChapterLoaded(
+    int chapter, {
+    bool retry = false,
+  }) {
     if (chapter < 1 ||
         chapter > reader.maxChapter ||
-        _continuousChapterImages.containsKey(chapter)) {
+        _continuousChapterImages.containsKey(chapter) ||
+        (!retry && _continuousChapterErrors.containsKey(chapter))) {
       return Future.value();
     }
     final existing = _continuousChapterLoads[chapter];
     if (existing != null) {
       return existing;
     }
+    _continuousChapterErrors.remove(chapter);
     // With the center-keyed CustomScrollView, an earlier chapter is prepended
     // into the reverse sliver that grows *away* from the pivot, so inserting it
     // does not move the pivot or any currently-visible content. No scroll
@@ -463,6 +468,7 @@ class _ContinuousModeState extends State<_ContinuousMode>
     if (res.error) {
       throw res.errorMessage ?? 'Failed to load next chapter';
     }
+    if (res.data.isEmpty) throw 'No images were returned for this chapter'.tl;
     return res.data;
   }
 
@@ -1083,54 +1089,71 @@ class _ContinuousModeState extends State<_ContinuousMode>
                       _continuousChapterErrors.remove(entry.nextChapter);
                       _rebuildEntries();
                     });
-                    _ensureContinuousChapterLoaded(entry.nextChapter!);
+                    _ensureContinuousChapterLoaded(
+                      entry.nextChapter!,
+                      retry: true,
+                    );
                   }
                 : null,
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 28),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    !entry.hasNext
-                        ? Icons.done_all_rounded
-                        : isPrevChapterSeparator
-                        ? Icons.keyboard_arrow_up_rounded
-                        : Icons.keyboard_arrow_down_rounded,
-                    size: 42,
-                    color: context.colorScheme.primary,
-                  ),
-                  const SizedBox(height: 12),
-                  Text(title, style: ts.s18.bold, textAlign: TextAlign.center),
-                  const SizedBox(height: 8),
-                  Text(
-                    subtitle,
-                    style: ts.s14.withColor(context.colorScheme.outline),
-                    textAlign: TextAlign.center,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  if (status != null) ...[
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      !entry.hasNext
+                          ? Icons.done_all_rounded
+                          : isPrevChapterSeparator
+                          ? Icons.keyboard_arrow_up_rounded
+                          : Icons.keyboard_arrow_down_rounded,
+                      size: 42,
+                      color: context.colorScheme.primary,
+                    ),
                     const SizedBox(height: 12),
                     Text(
-                      status,
-                      style: ts.s12.withColor(
-                        entry.error != null
-                            ? context.colorScheme.error
-                            : context.colorScheme.outline,
-                      ),
+                      title,
+                      style: ts.s18.bold,
+                      textAlign: TextAlign.center,
                     ),
+                    const SizedBox(height: 8),
+                    Text(
+                      subtitle,
+                      style: ts.s14.withColor(context.colorScheme.outline),
+                      textAlign: TextAlign.center,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    if (entry.error != null) ...[
+                      const SizedBox(height: 12),
+                      Text(
+                        userFacingErrorMessage(entry.error!),
+                        style: ts.s12.withColor(context.colorScheme.error),
+                        textAlign: TextAlign.center,
+                      ),
+                    ],
+                    if (status != null) ...[
+                      const SizedBox(height: 12),
+                      Text(
+                        status,
+                        style: ts.s12.withColor(
+                          entry.error != null
+                              ? context.colorScheme.error
+                              : context.colorScheme.outline,
+                        ),
+                      ),
+                    ],
+                    if (entry.error != null && entry.nextChapter != null)
+                      if (_redownloadChapterAction(
+                            context,
+                            chapterId: reader.widget.chapters!.ids.elementAt(
+                              entry.nextChapter! - 1,
+                            ),
+                          )
+                          case final action?)
+                        action,
                   ],
-                  if (entry.error != null && entry.nextChapter != null)
-                    if (_redownloadChapterAction(
-                          context,
-                          chapterId: reader.widget.chapters!.ids.elementAt(
-                            entry.nextChapter! - 1,
-                          ),
-                        )
-                        case final action?)
-                      action,
-                ],
+                ),
               ),
             ),
           ),
@@ -1150,7 +1173,7 @@ class _ContinuousModeState extends State<_ContinuousMode>
                 ? () async {
                     final next = entry.nextChapter!;
                     if (seamlessChapterReading) {
-                      await _ensureContinuousChapterLoaded(next);
+                      await _ensureContinuousChapterLoaded(next, retry: true);
                       if (!mounted ||
                           !_continuousChapterImages.containsKey(next)) {
                         return;
@@ -1174,6 +1197,12 @@ class _ContinuousModeState extends State<_ContinuousMode>
                   : 'No next chapter'.tl,
             ),
           ),
+          if (entry.error != null)
+            Text(
+              userFacingErrorMessage(entry.error!),
+              style: ts.s12.withColor(context.colorScheme.error),
+              textAlign: TextAlign.center,
+            ),
           if (entry.nextChapter != null)
             Text(
               _chapterTitle(entry.nextChapter!),
@@ -1916,7 +1945,7 @@ class _ContinuousModeState extends State<_ContinuousMode>
     _boundaryTurnChapter = chapter;
     final generation = _turnInteractionGeneration;
     unawaited(
-      _ensureContinuousChapterLoaded(chapter)
+      _ensureContinuousChapterLoaded(chapter, retry: !reader.autoPageTurning)
           .then((_) {
             if (!mounted ||
                 generation != _turnInteractionGeneration ||
@@ -1924,7 +1953,10 @@ class _ContinuousModeState extends State<_ContinuousMode>
               return;
             }
             final images = _continuousChapterImages[chapter];
-            if (images == null || images.isEmpty) return;
+            if (images == null || images.isEmpty) {
+              reader._onChapterLoadFailed();
+              return;
+            }
             final targetPage = forward ? 1 : images.length;
             final targets = _entries.where(
               (entry) =>

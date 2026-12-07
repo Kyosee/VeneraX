@@ -37,6 +37,7 @@ class _ReaderImagesState extends State<_ReaderImages> {
   bool _probingLayout = false;
 
   Future<void> _prepareImages(List<String> images) async {
+    if (images.isEmpty) throw 'No images were returned for this chapter'.tl;
     reader.images = images;
     reader._syncLayoutChapter();
     if (reader.effectiveSetting('adaptiveReading') == true &&
@@ -181,13 +182,14 @@ class _ReaderImagesState extends State<_ReaderImages> {
             });
           });
         }
-      } catch (e) {
+      } catch (e, s) {
         if (!mounted) return;
         setState(() {
           error = e.toString();
           reader.isLoading = false;
           inProgress = false;
         });
+        Log.error('Reader', e, s);
       }
     }
     if (!mounted) return;

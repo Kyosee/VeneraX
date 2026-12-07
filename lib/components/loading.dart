@@ -1,5 +1,34 @@
 part of 'components.dart';
 
+String userFacingErrorMessage(String message) {
+  if (RegExp(
+    r'\bstatus code\s*(?::|of)?\s*5\d{2}\b',
+    caseSensitive: false,
+  ).hasMatch(message)) {
+    return 'The service is temporarily unable to process the request. Please try again later.'
+        .tl;
+  }
+  if (RegExp(r'^(?:Error: )?Invalid argument\(s\):').hasMatch(message)) {
+    return 'The page could not be displayed. Please go back and try again.'.tl;
+  }
+  return message;
+}
+
+Widget buildAppErrorWidget(FlutterErrorDetails details) {
+  Log.error('Unhandled Exception', details.exception, details.stack);
+  return Material(
+    child: Center(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Text(
+          'The page could not be displayed. Please go back and try again.'.tl,
+          textAlign: TextAlign.center,
+        ),
+      ),
+    ),
+  );
+}
+
 class NetworkError extends StatelessWidget {
   const NetworkError({
     super.key,
@@ -60,9 +89,10 @@ class NetworkError extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             Text(
-              cfe == null ? message : "Cloudflare verification required".tl,
+              cfe == null
+                  ? userFacingErrorMessage(message)
+                  : "Cloudflare verification required".tl,
               textAlign: TextAlign.center,
-              maxLines: 3,
             ),
             // 显示已关联的源
             if (relatedLinks.isNotEmpty) ...[

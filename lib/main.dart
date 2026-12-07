@@ -356,15 +356,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
           Locale('en'),
         ],
         builder: (context, widget) {
-          ErrorWidget.builder = (details) {
-            Log.error("Unhandled Exception",
-                "${details.exception}\n${details.stack}");
-            return Material(
-              child: Center(
-                child: Text(details.exception.toString()),
-              ),
-            );
-          };
+          ErrorWidget.builder = buildAppErrorWidget;
           if (widget != null) {
             /// 如果无法检测到状态栏高度设定指定高度
             /// https://github.com/flutter/flutter/issues/161086

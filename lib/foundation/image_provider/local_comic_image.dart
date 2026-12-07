@@ -7,6 +7,19 @@ import 'package:venera/utils/local_comic_scanner.dart';
 import 'base_image_provider.dart';
 import 'local_comic_image.dart' as image_provider;
 
+bool isRepairedComicCover(String cover) =>
+    RegExp(r'^\.redownload-\d+[/\\]cover\.[a-zA-Z0-9]+$').hasMatch(cover);
+
+bool isRelativeComicCover(String cover) {
+  final uri = Uri.tryParse(cover);
+  return cover.isNotEmpty &&
+      uri != null &&
+      !uri.hasScheme &&
+      !uri.hasAuthority &&
+      !cover.startsWith('/') &&
+      !cover.startsWith('\\');
+}
+
 class LocalComicImageProvider
     extends BaseImageProvider<image_provider.LocalComicImageProvider> {
   /// Image provider for normal image.
