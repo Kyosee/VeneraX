@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:venera/foundation/app.dart';
 import 'package:venera/foundation/appdata.dart';
@@ -48,7 +49,8 @@ class _PageCache implements CacheManager {
 }
 
 void main() {
-  TestWidgetsFlutterBinding.ensureInitialized();
+  final binding = TestWidgetsFlutterBinding.ensureInitialized();
+  const memoryChannel = MethodChannel('flutter_memory_info');
   const sourceKey = 'reader_empty_chapter_test';
   const comicId = 'four-page-strip';
   const chapterId = 'chapter';
@@ -132,6 +134,21 @@ void main() {
     }, _CachedPage(bytes!.buffer.asUint8List()));
   });
 
+  setUp(() {
+    binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      memoryChannel,
+      (call) async =>
+          call.method == 'getFreePhysicalMemorySize' ? 4 << 30 : null,
+    );
+  });
+
+  tearDown(() {
+    binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      memoryChannel,
+      null,
+    );
+  });
+
   tearDownAll(() async {
     ImageDownloader.cancelAllLoadingImages();
     ComicSourceManager().remove(sourceKey);
@@ -184,11 +201,6 @@ void main() {
             await tester.pump(const Duration(milliseconds: 20));
           }
 
-          final previousHandler = FlutterError.onError;
-          final errors = <FlutterErrorDetails>[];
-          FlutterError.onError = (details) {
-            errors.add(details);
-          };
           try {
             await tester.pumpWidget(
               MaterialApp(
@@ -220,20 +232,12 @@ void main() {
             await tester.pump();
             expect(chapterRequests, 1);
             expect(reader.isLoading, isFalse);
-            final clampErrors = errors.where(
-              (e) =>
-                  e.exception.toString() == 'Invalid argument(s): 1' &&
-                  e.stack.toString().contains(
-                    '_ReaderScaffoldState.buildBottom',
-                  ),
-            );
             if (scenario == 'empty') {
               expect(reader.images, isNull);
               expect(
                 find.text('No images were returned for this chapter'),
                 findsOneWidget,
               );
-              expect(clampErrors, isEmpty);
               expect(history.page, 2);
               input = 'healthy';
               await tester.tap(find.text('Retry'));
@@ -262,19 +266,12 @@ void main() {
                 findsOneWidget,
               );
               expect(find.text('Invalid Status Code: 500'), findsNothing);
-              expect(clampErrors, isEmpty);
             } else {
               expect(reader.maxPage, 4);
               expect(reader.page, 2);
-              expect(clampErrors, isEmpty);
             }
-            expect(
-              errors,
-              isEmpty,
-              reason: 'Reader must not report other framework errors',
-            );
+            expect(tester.takeException(), isNull);
           } finally {
-            FlutterError.onError = previousHandler;
             await tester.pumpWidget(const SizedBox());
             var saved = false;
             unawaited(
