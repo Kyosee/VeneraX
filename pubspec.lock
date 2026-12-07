@@ -514,8 +514,8 @@ packages:
     dependency: "direct main"
     description:
       path: "."
-      ref: 4dc2b6e871ced2780f9756491ae60063e9b18ca3
-      resolved-ref: 4dc2b6e871ced2780f9756491ae60063e9b18ca3
+      ref: "4dc2b6e871ced2780f9756491ae60063e9b18ca3"
+      resolved-ref: "4dc2b6e871ced2780f9756491ae60063e9b18ca3"
       url: "https://github.com/Kyosee/flutter_saf"
     source: git
     version: "0.0.1"
@@ -1226,10 +1226,10 @@ packages:
     dependency: "direct main"
     description:
       name: unorm_dart
-      sha256: b4f4d2aff27d65a5fc37f400d4c09e55d7535359315acbe3b895a9add4de3a23
+      sha256: aed23e9145c2998dfeafc2a0aa6d8d4a44e97427a826db80b587a2d6688f69a8
       url: "https://pub.dev"
     source: hosted
-    version: "0.3.3"
+    version: "0.3.4"
   upower:
     dependency: transitive
     description:

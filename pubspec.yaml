@@ -96,7 +96,7 @@ dependencies:
     git:
       url: https://github.com/Kyosee/flutter_onnxruntime
       ref: 2c79916b1a1a182280fec00def15b9cf3b0ee831
-  unorm_dart: ^0.3.3
+  unorm_dart: ^0.3.4
   ffi: ^2.2.0
   pdfrx_engine: ^0.5.0
   # Supplies PDFium on all native platforms, including the Apple XCFramework.

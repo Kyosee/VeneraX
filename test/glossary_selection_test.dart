@@ -43,6 +43,14 @@ void main() {
     },
   );
 
+  test('characters outside Hangul syllables do not match unrelated Jamo', () {
+    const terms = {'\uD7A4': 'boundary', '\u1113\u1161': 'jamo'};
+    expect(GlossarySelection.select(terms, ['\uD7A4']), {'\uD7A4': 'boundary'});
+    expect(GlossarySelection.select(terms, ['\u1113\u1161']), {
+      '\u1113\u1161': 'jamo',
+    });
+  });
+
   test(
     'word boundaries reject embedded names but allow punctuation and CJK suffixes',
     () {
