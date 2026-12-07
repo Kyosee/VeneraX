@@ -248,7 +248,7 @@ class _TranslatedComicsPageState extends State<TranslatedComicsPage>
       context: context,
       title: 'Delete these translations for this comic?'.tl,
       content:
-          'This deletes this comic’s translated text and rendered pages for the selected languages and text scope, and resets its glossary.'
+          'This deletes this comic’s translated text and rendered pages for the selected languages and text scope. The glossary is kept.'
               .tl,
       btnColor: context.colorScheme.error,
       onConfirm: () async {

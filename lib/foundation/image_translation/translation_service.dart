@@ -5,6 +5,7 @@ import 'package:flutter/painting.dart';
 import 'package:venera/foundation/appdata.dart';
 import 'package:venera/foundation/cache_manager.dart';
 import 'package:venera/foundation/image_translation/llm_translator.dart';
+import 'package:venera/foundation/image_translation/comic_glossary.dart';
 import 'package:venera/foundation/image_translation/translation_config.dart';
 import 'package:venera/foundation/image_translation/translation_models.dart';
 import 'package:venera/foundation/image_translation/translation_pipeline.dart';
@@ -245,8 +246,7 @@ class ImageTranslationService with ChangeNotifier {
   static const syncedPrefKeys = [
     _enabledComicsKey,
     _comicLangsKey,
-    _comicGlossaryKey,
-    _blockedTermsKey,
+    ...ComicGlossaries.keys,
   ];
 
   /// Drops the lazy in-memory caches of the per-comic preference maps so the
@@ -256,7 +256,6 @@ class ImageTranslationService with ChangeNotifier {
   void reloadSyncedPrefs() {
     _comicLangs = null;
     _glossaries = null;
-    _blockedTerms = null;
     notifyListeners();
   }
 
@@ -497,9 +496,8 @@ class ImageTranslationService with ChangeNotifier {
   static const _pageKeyPrefix = 'pageTranslation@';
 
   /// Re-translates a whole comic: drops every stored page + rendered image for
-  /// the current language pair AND the comic's learned glossary, so the next
-  /// read / pre-translate starts clean. [eid] limits it to one chapter, in
-  /// which case the glossary is kept (other chapters still rely on it).
+  /// the current language pair, keeping imported/shared terms for the new run.
+  /// [eid] limits it to one chapter.
   Future<void> retranslate(
     String cid,
     String sourceKey, {
@@ -512,7 +510,6 @@ class ImageTranslationService with ChangeNotifier {
       );
     } else {
       await invalidateScope(comicScopePrefix(sourceKey, cid, config: config));
-      _clearGlossary('$cid@$sourceKey');
     }
     notifyListeners();
   }
@@ -695,7 +692,7 @@ class ImageTranslationService with ChangeNotifier {
           sourceLang: _effectiveSourceFor(comicKey, config),
           targetLang: config.targetLang,
           dialogueOnly: config.dialogueOnly,
-          glossary: _glossaryFor(comicKey),
+          glossary: _glossaryForTranslation(comicKey, config),
         );
         if (!analysis.regions.any((region) => region.text.trim().isNotEmpty)) {
           return false;
@@ -727,7 +724,7 @@ class ImageTranslationService with ChangeNotifier {
         _completed.add(writeKey);
         _noContent.remove(cacheKey);
         _updateLanguageLock(comicKey, analysis.languageVotes, config);
-        _mergeGlossary(comicKey, analysis.newGlossary);
+        await _mergeGlossary(comicKey, analysis.newGlossary, config);
         DataSync().onTranslationsChanged();
         return true;
       });
@@ -770,10 +767,10 @@ class ImageTranslationService with ChangeNotifier {
         targetLang: config.targetLang,
         dialogueOnly: config.dialogueOnly,
         previous: _otherScopeRegions(config, cacheKey, legacyCacheKey),
-        glossary: _glossaryFor(comicKey),
+        glossary: _glossaryForTranslation(comicKey, config),
       );
       _updateLanguageLock(comicKey, analysis.languageVotes, config);
-      _mergeGlossary(comicKey, analysis.newGlossary);
+      await _mergeGlossary(comicKey, analysis.newGlossary, config);
       TranslationStore().put(cacheKey, analysis.regions, chapter: chapter);
       regions = analysis.regions;
     }
@@ -952,10 +949,10 @@ class ImageTranslationService with ChangeNotifier {
             var result = await LlmTranslator.translateBatch(
               texts,
               config.targetLang,
-              glossary: _glossaryFor(comicKey),
+              glossary: _glossaryForTranslation(comicKey, config),
               sourceLang: _effectiveSourceFor(comicKey, config),
             );
-            _mergeGlossary(comicKey, result.glossary);
+            await _mergeGlossary(comicKey, result.glossary, config);
             translated = result.texts;
           } catch (e, s) {
             Log.warning('Image Translation', 'Batch translate failed: $e\n$s');
@@ -1229,224 +1226,351 @@ class ImageTranslationService with ChangeNotifier {
     );
   }
 
-  // ---------------------------------------------------------------------
-  // Per-comic glossary
-  // ---------------------------------------------------------------------
+  ComicGlossaries? _glossaries;
+  Future<void> _glossaryWrites = Future.value();
 
-  /// Agreed name/proper-noun translations per comic ('cid@sourceKey' ->
-  /// {source term -> translation}). Sent to the LLM on every page so a
-  /// character's name renders identically across pages and chapters, and
-  /// grown with the terms the model reports back. Persisted so a later
-  /// reading session — or the pre-translation of a different chapter —
-  /// inherits the same names.
-  static const _comicGlossaryKey = 'imageTranslationComicGlossary';
+  ComicGlossaries get _glossaryStore =>
+      _glossaries ??= ComicGlossaries.fromData(appdata.implicitData);
 
-  /// Cap per comic. The glossary is sent verbatim with every page request, so
-  /// an oversized one both wastes tokens and risks overflowing the model's
-  /// context. It only holds short proper nouns, so a modest cap is plenty;
-  /// once full, the oldest entries are dropped.
-  static const _maxGlossaryEntries = 80;
-  Map<String, Map<String, String>>? _glossaries;
+  Map<String, String> _glossaryFor(String comicKey) =>
+      _glossaryStore.termsFor(comicKey);
 
-  Map<String, Map<String, String>> get _allGlossaries {
-    if (_glossaries == null) {
-      var stored = appdata.implicitData[_comicGlossaryKey];
-      _glossaries = <String, Map<String, String>>{};
-      var cleaned = false;
-      if (stored is Map) {
-        stored.forEach((k, v) {
-          if (v is! Map) return;
-          var glossary = <String, String>{};
-          v.forEach((ik, iv) {
-            var source = ik.toString();
-            var translation = iv.toString();
-            // Drop entries an earlier version stored before the term filter
-            // existed (whole sentences, URLs, numbers) so they stop being fed
-            // back to the model and inflating the prompt.
-            if (LlmTranslator.isValidGlossaryTerm(source, translation)) {
-              glossary[source] = translation;
-            } else {
-              cleaned = true;
-            }
-          });
-          if (glossary.length > _maxGlossaryEntries) {
-            var keys = glossary.keys.toList();
-            for (var key in keys.take(glossary.length - _maxGlossaryEntries)) {
-              glossary.remove(key);
-            }
-            cleaned = true;
-          }
-          _glossaries![k.toString()] = glossary;
-        });
-      }
-      // Persist the cleaned form once so the cost is paid a single time.
-      if (cleaned) {
-        appdata.implicitData[_comicGlossaryKey] = _glossaries;
-        appdata.writeImplicitData();
-      }
+  Map<String, String> glossaryOf(String cid, String sourceKey) =>
+      _glossaryFor('$cid@$sourceKey');
+
+  Set<String> get glossaryComicKeys => _glossaryStore.comicKeys;
+
+  Set<String> glossaryMembers(String cid, String sourceKey) =>
+      _glossaryStore.membersOf('$cid@$sourceKey');
+
+  ({String source, String target}) glossaryLanguages(
+    String cid,
+    String sourceKey,
+  ) {
+    final saved = _glossaryStore.languagesFor('$cid@$sourceKey');
+    final current = TranslationConfig.of(cid, sourceKey);
+    return (
+      source: saved.source ?? current.sourceLang,
+      target: saved.target ?? current.targetLang,
+    );
+  }
+
+  List<String> blockedTermsOf(String cid, String sourceKey) =>
+      _glossaryStore.blockedFor('$cid@$sourceKey').toList();
+
+  bool isGlossaryLanguageCompatible(
+    String cid,
+    String sourceKey, {
+    TranslationConfig? config,
+  }) {
+    final key = '$cid@$sourceKey';
+    if (_glossaryStore.membersOf(key).length < 2) return true;
+    final languages = _glossaryStore.languagesFor(key);
+    final current = config ?? TranslationConfig.of(cid, sourceKey);
+    if (languages.target != null && languages.target != current.targetLang) {
+      return false;
     }
-    return _glossaries!;
+    final sources =
+        languages.source != null && languages.source != 'auto'
+              ? {languages.source!}
+              : {
+                  for (final member in _glossaryStore.membersOf(key))
+                    _effectiveSourceFor(member, _configForComicKey(member)),
+                }
+          ..remove('auto');
+    final source = _effectiveSourceFor(key, current);
+    return sources.length <= 1 &&
+        (sources.isEmpty || source == 'auto' || sources.contains(source));
   }
 
-  Map<String, String> _glossaryFor(String comicKey) {
-    return _allGlossaries[comicKey] ?? const {};
+  TranslationConfig _configForComicKey(String key) {
+    final split = key.lastIndexOf('@');
+    if (split < 1) throw const FormatException('Choose another glossary');
+    return TranslationConfig.of(
+      key.substring(0, split),
+      key.substring(split + 1),
+    );
   }
 
-  /// The learned glossary of a comic ('cid@sourceKey'), as an unmodifiable copy
-  /// for the per-comic glossary editor.
-  Map<String, String> glossaryOf(String cid, String sourceKey) {
-    return Map.unmodifiable(_glossaryFor('$cid@$sourceKey'));
+  ({String source, String target}) _sharedLanguages(
+    ComicGlossaries store,
+    String key, {
+    String? fromComic,
+    String? sourceLang,
+    String? targetLang,
+  }) {
+    final sources = <String>{if (sourceLang != null) sourceLang};
+    final targets = <String>{if (targetLang != null) targetLang};
+    for (final member in {key, ...store.membersOf(fromComic ?? key)}) {
+      final config = _configForComicKey(member);
+      final saved = store.languagesFor(member);
+      sources.add(_effectiveSourceFor(member, config));
+      targets.add(config.targetLang);
+      if (saved.source != null) sources.add(saved.source!);
+      if (saved.target != null) targets.add(saved.target!);
+    }
+    sources.remove('auto');
+    if (sources.length > 1 || targets.length != 1) {
+      throw const FormatException(
+        'Shared glossaries need matching translation languages',
+      );
+    }
+    return (source: sources.firstOrNull ?? 'auto', target: targets.single);
   }
 
-  /// Adds or updates one glossary entry for a comic, correcting or seeding a
-  /// name translation by hand. Takes effect on the next page/chapter without a
-  /// re-translate. Returns false if the term is rejected (too long / URL /
-  /// sentence) or the cap is reached for a new key.
-  bool setGlossaryEntry(
+  bool canShareGlossary(
+    String cid,
+    String sourceKey, {
+    String? fromComic,
+    String? sourceLang,
+    String? targetLang,
+  }) {
+    try {
+      _sharedLanguages(
+        _glossaryStore,
+        '$cid@$sourceKey',
+        fromComic: fromComic,
+        sourceLang: sourceLang,
+        targetLang: targetLang,
+      );
+      return true;
+    } on FormatException {
+      return false;
+    }
+  }
+
+  void _checkGlossaryLanguage(String cid, String sourceKey) {
+    if (!isGlossaryLanguageCompatible(cid, sourceKey)) {
+      throw const FormatException(
+        'Shared glossaries need matching translation languages',
+      );
+    }
+  }
+
+  Map<String, String> _glossaryForTranslation(
+    String key,
+    TranslationConfig config,
+  ) {
+    final split = key.lastIndexOf('@');
+    if (split < 1) return const {};
+    final cid = key.substring(0, split);
+    final source = key.substring(split + 1);
+    // Do not send a shared table until this comic's auto-detected language is known.
+    if (_glossaryStore.membersOf(key).length > 1 &&
+        _effectiveSourceFor(key, config) == 'auto') {
+      return const {};
+    }
+    return isGlossaryLanguageCompatible(cid, source, config: config) &&
+            isGlossaryLanguageCompatible(cid, source)
+        ? _glossaryFor(key)
+        : const {};
+  }
+
+  Future<T> _serializeGlossaryWrite<T>(Future<T> Function() action) {
+    final result = _glossaryWrites.then((_) => action());
+    _glossaryWrites = result.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace _) {},
+    );
+    return result;
+  }
+
+  Future<void> _saveGlossaryPreferences(Map<String, dynamic> values) async {
+    final previous = {
+      for (final key in values.keys)
+        if (appdata.implicitData.containsKey(key))
+          key: appdata.implicitData[key],
+    };
+    appdata.implicitData.addAll(values);
+    try {
+      await appdata.writeImplicitData();
+    } catch (_) {
+      for (final key in values.keys) {
+        appdata.implicitData.remove(key);
+      }
+      appdata.implicitData.addAll(previous);
+      _glossaries = null;
+      _comicLangs = null;
+      rethrow;
+    }
+  }
+
+  // Restore and edits use the same queue so neither can save a stale table.
+  Future<void> restoreSyncedPrefs(Map prefs, {required bool replace}) =>
+      _serializeGlossaryWrite(() async {
+        if (ComicGlossaries.keys.any(
+          (key) => prefs.containsKey(key) && prefs[key] is! Map,
+        )) {
+          throw const FormatException('Invalid glossary file format');
+        }
+        final values = <String, dynamic>{};
+        for (final key in syncedPrefKeys) {
+          if (ComicGlossaries.keys.contains(key) || prefs[key] is! Map) {
+            continue;
+          }
+          final incoming = Map<String, dynamic>.from(prefs[key] as Map);
+          final local = appdata.implicitData[key];
+          values[key] = replace || local is! Map
+              ? incoming
+              : {...incoming, ...local};
+        }
+        if (ComicGlossaries.keys.any(prefs.containsKey)) {
+          values.addAll(
+            ComicGlossaries.mergePreferences(
+              appdata.implicitData,
+              prefs,
+              replace: replace,
+            ),
+          );
+        }
+        await _saveGlossaryPreferences(values);
+        reloadSyncedPrefs();
+      });
+
+  Future<T> _editGlossaries<T>(T Function(ComicGlossaries store) edit) =>
+      _serializeGlossaryWrite(() async {
+        final next = ComicGlossaries.fromData(_glossaryStore.toData());
+        final value = edit(next);
+        if (value is bool && !value) return value;
+        await _saveGlossaryPreferences(next.toData());
+        _glossaries = next;
+        notifyListeners();
+        DataSync().onTranslationsChanged();
+        return value;
+      });
+
+  Future<bool> setGlossaryEntry(
     String cid,
     String sourceKey,
     String source,
     String translation,
-  ) {
-    source = source.trim();
-    translation = translation.trim();
-    if (!LlmTranslator.isValidGlossaryTerm(source, translation)) {
-      return false;
-    }
-    var comicKey = '$cid@$sourceKey';
-    var all = _allGlossaries;
-    var glossary = all.putIfAbsent(comicKey, () => <String, String>{});
-    if (!glossary.containsKey(source) &&
-        glossary.length >= _maxGlossaryEntries) {
-      return false;
-    }
-    glossary[source] = translation;
-    // Adding a term by hand means the user wants it, so lift any prior block.
-    _allBlockedTerms[comicKey]?.remove(source);
-    _persistBlockedTerms();
-    appdata.implicitData[_comicGlossaryKey] = all;
-    appdata.writeImplicitData();
-    notifyListeners();
-    return true;
-  }
+  ) => _editGlossaries((store) {
+    _checkGlossaryLanguage(cid, sourceKey);
+    return store.setTerm('$cid@$sourceKey', source, translation);
+  });
 
-  /// Removes one glossary entry for a comic. When [block] is true the source
-  /// term is also added to the comic's block list so it will not be re-learned
-  /// on later pages (a plain delete would just reappear next time the model
-  /// reports it).
-  void removeGlossaryEntry(
+  Future<void> removeGlossaryEntry(
     String cid,
     String sourceKey,
     String source, {
     bool block = false,
-  }) {
-    var comicKey = '$cid@$sourceKey';
-    var glossary = _allGlossaries[comicKey];
-    var removed = glossary != null && glossary.remove(source) != null;
-    if (removed) {
-      appdata.implicitData[_comicGlossaryKey] = _allGlossaries;
+  }) => _editGlossaries((store) {
+    _checkGlossaryLanguage(cid, sourceKey);
+    store.removeTerm('$cid@$sourceKey', source, block: block);
+  });
+
+  Future<void> unblockTerm(String cid, String sourceKey, String source) =>
+      _editGlossaries((store) {
+        _checkGlossaryLanguage(cid, sourceKey);
+        store.unblock('$cid@$sourceKey', source);
+      });
+
+  Future<void> importGlossary(
+    String cid,
+    String sourceKey,
+    Map<String, String> terms, {
+    required bool replace,
+    required bool preferImported,
+    String? fromComic,
+    bool shared = false,
+    String? sourceLang,
+    String? targetLang,
+    Map<String, String>? expectedCurrent,
+    Map<String, String>? expectedIncoming,
+    Set<String>? expectedMembers,
+  }) => _editGlossaries((store) {
+    if (shared &&
+        expectedMembers != null &&
+        !setEquals(
+          expectedMembers,
+          store.membersOf(fromComic ?? '$cid@$sourceKey'),
+        )) {
+      throw const FormatException(
+        'Glossary changed. Review the preview and import again.',
+      );
     }
-    if (block) {
-      _addBlockedTerm(comicKey, source);
+    if ((expectedCurrent != null &&
+            !mapEquals(expectedCurrent, store.termsFor('$cid@$sourceKey'))) ||
+        (fromComic != null &&
+            expectedIncoming != null &&
+            !mapEquals(expectedIncoming, store.termsFor(fromComic)))) {
+      throw const FormatException(
+        'Glossary changed. Review the preview and import again.',
+      );
     }
-    if (removed || block) {
-      appdata.writeImplicitData();
-      notifyListeners();
-    }
-  }
-
-  // ---------------------------------------------------------------------
-  // Per-comic blocked terms
-  // ---------------------------------------------------------------------
-
-  /// Source terms the user banned from a comic's glossary. Kept separate from
-  /// the glossary so a deleted-and-blocked name is not silently re-learned the
-  /// next time the model reports it.
-  static const _blockedTermsKey = 'imageTranslationBlockedTerms';
-  Map<String, Set<String>>? _blockedTerms;
-
-  Map<String, Set<String>> get _allBlockedTerms {
-    if (_blockedTerms == null) {
-      var stored = appdata.implicitData[_blockedTermsKey];
-      _blockedTerms = <String, Set<String>>{};
-      if (stored is Map) {
-        stored.forEach((k, v) {
-          if (v is List) {
-            _blockedTerms![k.toString()] = v.map((e) => e.toString()).toSet();
-          }
-        });
-      }
-    }
-    return _blockedTerms!;
-  }
-
-  void _addBlockedTerm(String comicKey, String source) {
-    if (source.isEmpty) return;
-    var set = _allBlockedTerms.putIfAbsent(comicKey, () => <String>{});
-    set.add(source);
-    _persistBlockedTerms();
-  }
-
-  void _persistBlockedTerms() {
-    appdata.implicitData[_blockedTermsKey] = _allBlockedTerms.map(
-      (k, v) => MapEntry(k, v.toList()),
+    final target = TranslationConfig.of(cid, sourceKey);
+    final languages = shared
+        ? _sharedLanguages(
+            store,
+            '$cid@$sourceKey',
+            fromComic: fromComic,
+            sourceLang: sourceLang,
+            targetLang: targetLang,
+          )
+        : (source: target.sourceLang, target: target.targetLang);
+    store.importTerms(
+      '$cid@$sourceKey',
+      fromComic == null ? terms : store.termsFor(fromComic),
+      replace: replace,
+      preferImported: preferImported,
+      shareWith: shared ? fromComic : null,
+      independent: !shared,
+      sourceLang: languages.source,
+      targetLang: languages.target,
     );
-  }
+  });
 
-  /// The blocked source terms of a comic, for the glossary editor.
-  List<String> blockedTermsOf(String cid, String sourceKey) {
-    return _allBlockedTerms['$cid@$sourceKey']?.toList() ?? const [];
-  }
+  Future<void> detachGlossary(String cid, String sourceKey) =>
+      _editGlossaries((store) => store.detach('$cid@$sourceKey'));
 
-  /// Lifts the block on a term so it can be learned/added again.
-  void unblockTerm(String cid, String sourceKey, String source) {
-    var comicKey = '$cid@$sourceKey';
-    var set = _allBlockedTerms[comicKey];
-    if (set == null || !set.remove(source)) return;
-    _persistBlockedTerms();
-    appdata.writeImplicitData();
-    notifyListeners();
-  }
-
-  bool _isBlocked(String comicKey, String source) {
-    return _allBlockedTerms[comicKey]?.contains(source) ?? false;
-  }
-
-  void _mergeGlossary(String comicKey, Map<String, String> discovered) {
-    if (discovered.isEmpty) return;
-    var all = _allGlossaries;
-    var glossary = all.putIfAbsent(comicKey, () => <String, String>{});
-    var changed = false;
-    discovered.forEach((source, translation) {
-      // First agreed translation wins: an established name is not overwritten
-      // by a later page's rephrasing, which keeps it stable.
-      // Validate here too: the parse-time filter is the primary guard, but a
-      // future caller of _mergeGlossary must not be able to insert bloat.
-      if (!LlmTranslator.isValidGlossaryTerm(source, translation)) return;
-      // Blocked terms must never be re-learned, even if the model keeps
-      // reporting them.
-      if (_isBlocked(comicKey, source)) return;
-      if (!glossary.containsKey(source)) {
-        glossary[source] = translation;
-        changed = true;
-      }
-    });
-    if (!changed) return;
-    while (glossary.length > _maxGlossaryEntries) {
-      glossary.remove(glossary.keys.first);
+  Future<void> clearGlossary(
+    String cid,
+    String sourceKey, {
+    Set<String>? expectedMembers,
+  }) => _editGlossaries((store) {
+    _checkGlossaryLanguage(cid, sourceKey);
+    if (expectedMembers != null &&
+        !setEquals(expectedMembers, store.membersOf('$cid@$sourceKey'))) {
+      throw const FormatException(
+        'Glossary changed. Review the affected comics and try again.',
+      );
     }
-    appdata.implicitData[_comicGlossaryKey] = all;
-    appdata.writeImplicitData();
-  }
+    store.clear('$cid@$sourceKey');
+  });
 
-  /// Drops a comic's learned glossary. Called on re-translate so a wrong name
-  /// established on an earlier run does not get re-fed to the model and
-  /// perpetuated.
-  void _clearGlossary(String comicKey) {
-    var all = _allGlossaries;
-    if (all.remove(comicKey) == null) return;
-    appdata.implicitData[_comicGlossaryKey] = all;
-    appdata.writeImplicitData();
+  Future<void> _mergeGlossary(
+    String comicKey,
+    Map<String, String> discovered,
+    TranslationConfig config,
+  ) async {
+    if (discovered.isEmpty && _glossaryStore.membersOf(comicKey).length < 2) {
+      return;
+    }
+    try {
+      await _editGlossaries((store) {
+        final split = comicKey.lastIndexOf('@');
+        if (split < 1) return false;
+        final cid = comicKey.substring(0, split);
+        final source = comicKey.substring(split + 1);
+        if (!isGlossaryLanguageCompatible(cid, source, config: config) ||
+            !isGlossaryLanguageCompatible(cid, source)) {
+          return false;
+        }
+        var bound = false;
+        if (store.membersOf(comicKey).length > 1) {
+          final detected = _effectiveSourceFor(comicKey, config);
+          if (detected == 'auto') return false;
+          bound = store.bindLanguages(comicKey, detected, config.targetLang);
+        }
+        return store.learn(comicKey, discovered) || bound;
+      });
+    } catch (error, stack) {
+      // A failed optional glossary save must not discard a paid page translation.
+      Log.warning(
+        'Image Translation',
+        'Could not save learned glossary terms: $error\n$stack',
+      );
+    }
   }
 
   void _notifyDone(_TranslationTask task) {

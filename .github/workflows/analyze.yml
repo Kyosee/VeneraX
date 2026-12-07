@@ -93,6 +93,10 @@ jobs:
           test/favorites_dialog_test.dart
           test/favorites_scroll_position_test.dart
           test/translation_guide_test.dart
+          test/glossary_file_test.dart
+          test/comic_glossary_test.dart
+          test/glossary_service_test.dart
+          test/glossary_editor_test.dart
           test/reader_rotation_transition_test.dart
           test/reader_settings_search_test.dart
           test/reader_image_actions_test.dart

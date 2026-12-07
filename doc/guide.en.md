@@ -237,14 +237,89 @@ Pages are then translated as they are reached, showing the original until each f
 
 Long-press the "Pre-translate" button on the detail page to open:
 
-- **Glossary**: review and correct the names and proper nouns learned for this comic. Later translations follow the corrections.
-- **Re-translate**: clear this comic's translations and glossary, then translate again.
+- **Glossary**: review, correct, import or share names and proper nouns for later translations. Enable AI translation for the comic to use it; running pre-translation first is unnecessary. The public Google Translate service does not use glossaries.
+- **Re-translate**: clear translations for the selected languages and text scope, then translate again. The glossary and its sharing links are kept.
 
 Other options:
 
 - To redo one page: long-press the original/translated image toggle in the reader's top bar, or open the top-bar "…" menu, then choose "Re-translate this page". Both original and translated views support this action. If several images share the screen, select the image before confirming the request. Only the selected page is replaced.
 - To redo only some chapters: select them in the chapter picker and use "Re-translate selected".
 - If the original lettering leaves smudges, open Settings → AI Translation → Advanced translation settings → Text removal. Smart erase uses nearby pixels to restore the background and screentone. Color patch fills the original strokes with a nearby background color.
+
+#### Importing and sharing a glossary
+
+Open **Glossary**, tap the import button in the top bar, and choose **From another comic** or **From a file**. The list shows each comic's cover, title, source, identifier, and **AI translation on** or **AI translation off · glossary kept** status. Search by title, source or identifier. A placeholder appears if the cover cannot load.
+
+The import list offers every eligible nonempty glossary; the source comic does not need an active pre-translation task. Terms kept after turning AI translation off or deleting translated pages are still available to import. **Translation Library** shows saved translations for each comic's current source language, target language and text scope, together with comics that have AI translation enabled, grouped into translated and untranslated sections. The two lists can therefore differ.
+
+Expand **How to import** in the import dialog for an explanation of merging, replacement, conflicting translations, independent copies, sharing, and updating a shared glossary from a file. Before importing, check the preview's new, conflicting, removed and total terms, invalid entries, and affected comics. Your existing data stays unchanged until you confirm. Saved page translations use the new terms only after retranslation.
+
+If background translation changes a relevant glossary while the import is being confirmed, the import stops and asks you to review the preview again. Check the updated contents and confirm again to avoid overwriting newly learned terms.
+
+| Option | Effect |
+| --- | --- |
+| Merge terms | Keep existing terms and add new ones. If one source term has different translations, choose **Keep current translations** or **Use imported translations** |
+| Replace terms | Replace the destination glossary's terms with the imported terms. The preview counts terms that will be removed |
+| Independent copy | Make a separate copy for this comic. Later edits are independent. If the comic already shares a glossary, it leaves that shared glossary |
+| Share one glossary | Link this comic to the source comic's glossary. Edits, automatic learning, deletion, blocking and unblocking affect linked comics. This import's merge or replacement can also affect other comics already linked to the source |
+| Update shared glossary | When importing a file into an already shared glossary, update the shared contents. Choose **Independent copy** to change only this comic instead |
+
+Sharing requires the same target language and no conflict between explicitly selected source languages. Automatic source-language detection can be paired with an explicit source language. Language information supplied in a file is checked too; incompatible languages prevent updating a shared glossary. An independent copy shows a language warning and can still be imported after you check its translations.
+
+The shared glossary keeps its explicitly selected or detected source language. Until automatic detection identifies a comic's language, its shared terms are not sent to the translation service. Use and learning start once the language is known to match.
+
+If translation languages become incompatible after sharing is established, that comic stops using, learning and manually editing the shared glossary. Restore compatible language settings, or detach the glossary and maintain a separate copy.
+
+The top of a shared glossary lists its comics. **More → Detach shared glossary** keeps a copy of the terms and blocked terms for this comic and leaves the others unchanged. **More → Clear glossary** lists affected comics and asks for confirmation; it removes terms while keeping blocked terms and saved page translations.
+
+Importing or editing terms does not automatically change saved page translations. New translations use the current glossary; retranslate the relevant pages or chapters to update older results. Retranslating the whole comic or deleting its translation results also keeps the glossary.
+
+#### External file formats and export
+
+Import UTF-8 `.json`, `.csv`, `.tsv` or `.txt` files, with or without a UTF-8 BOM. The file limit is **1 MiB (1,048,576 bytes)**. A glossary holds at most **80 terms**, with at most **16 characters** in each source term and translation. Empty entries, sentence-like text, URLs, control characters and numeric-only source terms are marked invalid and skipped in the preview. If the resulting glossary exceeds 80 terms, reduce the entries first; the import does not silently truncate them.
+
+JSON accepts a simple object such as `{"まひろ":"真寻","みはり":"美波里"}`, or the versioned format below with optional language fields. `version` must be the integer `1`, and every key and value in `terms` must be a string. Omit an optional language field entirely when it is unknown.
+
+```json
+{
+  "version": 1,
+  "sourceLang": "ja",
+  "targetLang": "zh",
+  "terms": {
+    "まひろ": "真寻",
+    "みはり": "美波里"
+  }
+}
+```
+
+CSV requires the `source,translation` header and exactly two columns per row. Double quotes can wrap fields; write a literal double quote as two double quotes.
+
+```csv
+source,translation
+まひろ,真寻
+みはり,美波里
+```
+
+TSV uses the same two header names, separated by a real Tab character. Each pair in this example is separated by a Tab.
+
+```text
+source	translation
+まひろ	真寻
+みはり	美波里
+```
+
+TXT has no header. Put one `source=translation` or `source<Tab>translation` pair on each line; `<Tab>` means a real Tab character, not those five characters. Blank lines are ignored. With equals signs, the first equals sign separates the source from its translation.
+
+```text
+まひろ = 真寻
+みはり = 美波里
+```
+
+Identical repeated pairs in a file are deduplicated. If the same source term has different translations within the file, correct the file before importing. Conflicts between the file and your existing glossary follow the choice in the import dialog.
+
+**More → Glossary file formats** provides copyable examples. **More → Export glossary** exports any of these four formats. JSON includes the glossary's translation languages; CSV, TSV and TXT contain terms only, and TXT exports use Tabs. External exports omit blocked terms and sharing links; full backups preserve them.
+
+A translation package for selected comics includes only those comics. Sharing is preserved between selected members of a group when at least two are selected. Selecting just one exports an independent copy, without links to unselected comics.
 
 <!--anchor:translation-performance-->
 ### Performance and usage

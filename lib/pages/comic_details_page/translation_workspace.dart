@@ -596,7 +596,7 @@ class _SelectPreTranslateChapterState extends State<_SelectPreTranslateChapter>
       context: _contentContext,
       title: 'Delete these translations for this comic?'.tl,
       content:
-          'This deletes this comic’s translated text and rendered pages for the selected languages and text scope, and resets its glossary.'
+          'This deletes this comic’s translated text and rendered pages for the selected languages and text scope. The glossary is kept.'
               .tl,
       destructive: true,
       onConfirm: () async {

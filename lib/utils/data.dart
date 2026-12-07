@@ -16,6 +16,7 @@ import 'package:venera/foundation/domain_database.dart';
 import 'package:venera/foundation/favorites.dart';
 import 'package:venera/foundation/follow_update_scope.dart';
 import 'package:venera/foundation/history.dart';
+import 'package:venera/foundation/image_translation/comic_glossary.dart';
 import 'package:venera/foundation/image_translation/translation_performance_config.dart';
 import 'package:venera/foundation/image_translation/translation_service.dart';
 import 'package:venera/foundation/image_translation/translation_store.dart';
@@ -553,10 +554,16 @@ Set<String> _keptDomainComicIds() {
 Uint8List? _translationPrefsBytes({List<(String, String)>? comics}) {
   final keys = comics?.map((comic) => '${comic.$2}@${comic.$1}').toSet();
   final prefs = <String, dynamic>{};
+  final glossaries = ComicGlossaries.fromData(appdata.implicitData);
+  final glossaryPrefs = keys == null
+      ? glossaries.toData()
+      : glossaries.forComics(keys);
   for (final key in ImageTranslationService.syncedPrefKeys) {
-    final value = appdata.implicitData[key];
+    final value = ComicGlossaries.keys.contains(key)
+        ? glossaryPrefs[key]
+        : appdata.implicitData[key];
     if (value is Map && value.isNotEmpty) {
-      final filtered = keys == null
+      final filtered = keys == null || ComicGlossaries.keys.contains(key)
           ? value
           : {
               for (final entry in value.entries)
@@ -822,17 +829,10 @@ Future<void> _importTranslationPrefs(File file, {required bool replace}) async {
   try {
     var prefs = jsonDecode(await file.readAsString());
     if (prefs is! Map) return;
-    for (final key in ImageTranslationService.syncedPrefKeys) {
-      final incoming = prefs[key];
-      if (incoming is! Map) continue;
-      appdata.implicitData[key] = mergeTranslationPrefs(
-        appdata.implicitData[key],
-        incoming,
-        replace: replace,
-      );
-    }
-    appdata.writeImplicitData();
-    ImageTranslationService.instance.reloadSyncedPrefs();
+    await ImageTranslationService.instance.restoreSyncedPrefs(
+      prefs,
+      replace: replace,
+    );
   } catch (e, s) {
     Log.warning('Import Data', 'Failed to import translation prefs: $e\n$s');
   }

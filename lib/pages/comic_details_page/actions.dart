@@ -314,7 +314,7 @@ abstract mixin class _ComicPageActions {
       context: App.rootContext,
       title: "Re-translate this comic?".tl,
       content:
-          "This clears translations for the selected languages and text scope, resets the comic’s glossary, and lets you translate again."
+          "This clears translations for the selected languages and text scope, keeps the glossary, and lets you translate again."
               .tl,
       onConfirm: () async {
         await ImageTranslationService.instance.retranslate(

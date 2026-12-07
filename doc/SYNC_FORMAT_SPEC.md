@@ -86,10 +86,31 @@ follow_update_task_history
 - 命中即嵌字：reader / 预翻译发现某页在库中已有译文，直接渲染，跳过 OCR 与 LLM 请求（0 token）
 - 渲染图仍在 `CacheManager`（可由 regions 重算，可被 LRU 清理），不进备份
 
-**每漫画翻译偏好 → `image_translation_prefs.json`（整体替换）:**
-- 序列化 implicitData 中的 `imageTranslationEnabledComics`（每漫画开关）、`imageTranslationComicLangs`（语言锁）、`imageTranslationComicGlossary`（术语表）、`imageTranslationBlockedTerms`（屏蔽词），即 `ImageTranslationService.syncedPrefKeys`
-- 导入时 **整体替换**（最新备份优先，与 searchHistory 同策略），并调用 `reloadSyncedPrefs()` 丢弃服务的懒加载缓存
-- 在 `implicitData.json` 恢复之后应用，避免外来备份同时携带两者时相互覆盖
+**每漫画翻译偏好 → `image_translation_prefs.json`:**
+- 序列化 implicitData 中的 `imageTranslationEnabledComics`（每漫画开关）、`imageTranslationComicLangs`（语言锁）、`imageTranslationComicGlossary`（各漫画词条快照）、`imageTranslationBlockedTerms`（各漫画屏蔽列表快照）及 `imageTranslationGlossaryGroups`（共用术语表），即 `ImageTranslationService.syncedPrefKeys`。
+- `imageTranslationGlossaryGroups` 以组 ID 为键；每组包含 `members`（`cid@sourceKey` 列表）、`terms`（原文到译文的映射）、`blocked`（屏蔽原文列表），以及可选的 `sourceLang`、`targetLang`。创建共用关系时优先记录明确配置或检测锁中的原文语言；全员自动检测且尚无检测锁时，待首次确定语言再固定。语言未确定的漫画暂不发送共享词条；后续语言不兼容时暂停该漫画使用、学习和手动修改共用词条。有效共用组至少有两个成员，同一漫画不能同时属于多个组；组中的词条和屏蔽列表是成员共用的数据。
+- 同时保留旧版的两份平面快照，每个共用成员都有一份对应词条和屏蔽列表，供旧版本读取。没有组数据的旧备份按独立术语表恢复，不凭相同词条推断共用关系。
+- 完整备份恢复时 **整体采用导入方的词条、屏蔽列表和组关系**（最新备份优先，与 searchHistory 同策略）；导入旧版平面快照时也会清除本机旧共用关系，避免恢复后的词条仍被原组覆盖。
+- 仅翻译包导入时，**只补入本机缺失的漫画**；保留已存在漫画的词条、屏蔽列表和共用关系。导入的新漫画若属于本机已有的同 ID 共用组，沿用本机该组内容；否则保留新增漫画之间的导入方共用关系，不把已存在的漫画重新关联。
+- 导出选中漫画时，通过 `forComics` 将平面快照和每组 `members` 与选择集合取交集；交集至少两本才保留该共用组及语言字段，单本只导出独立快照。不携带未选漫画的成员关系或其他术语表。
+- 在 `implicitData.json` 恢复之后应用，避免外来备份同时携带两者时相互覆盖；保存后调用 `reloadSyncedPrefs()` 丢弃服务的懒加载缓存。
+- 重译或删除页面翻译结果保留术语表及其关系。单独导出的 JSON/CSV/TSV/TXT 只传递词条（JSON 可附语言），不传递屏蔽列表或共用关系。
+
+共用组示例（下方组 ID 仅作示意）：
+
+```json
+{
+  "imageTranslationGlossaryGroups": {
+    "example-group-id": {
+      "members": ["part1@source", "part2@source"],
+      "sourceLang": "ja",
+      "targetLang": "zh",
+      "terms": {"まひろ": "真寻"},
+      "blocked": ["不要学习的原文"]
+    }
+  }
+}
+```
 
 ### 3.3 searchHistory 同步规则
 
