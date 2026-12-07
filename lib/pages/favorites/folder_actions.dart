@@ -15,7 +15,7 @@ class _FolderLocationPicker extends StatelessWidget {
   Widget build(BuildContext context) {
     var tree = LocalFavoritesManager().folderTree;
     String label(String? folder) =>
-        folder == null ? "Top level".tl : tree.pathLabel(folder);
+        folder == null ? "None (top-level folder)".tl : tree.pathLabel(folder);
     return InkWell(
       borderRadius: BorderRadius.circular(8),
       onTap: () async {
@@ -49,24 +49,93 @@ class _FolderLocationPicker extends StatelessWidget {
         );
         if (picked != null) onChanged(options[picked]);
       },
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 12),
-        child: Row(
-          children: [
-            Text("Location".tl),
-            const SizedBox(width: 16),
-            Expanded(
-              child: Text(
-                label(value),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.end,
-                style: TextStyle(color: context.colorScheme.primary),
+      child: _FolderPickerLabel(title: "Parent folder".tl, value: label(value)),
+    );
+  }
+}
+
+class _FolderPositionPicker extends StatelessWidget {
+  const _FolderPositionPicker({
+    required this.value,
+    required this.currentFolder,
+    required this.onChanged,
+  });
+
+  final _NewFolderPosition value;
+  final String? currentFolder;
+  final ValueChanged<_NewFolderPosition> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    String label(_NewFolderPosition position) => switch (position) {
+      _NewFolderPosition.first => "First at this level".tl,
+      _NewFolderPosition.last => "Last at this level".tl,
+      _NewFolderPosition.afterCurrent => 'After "@f"'.tlParams({
+        'f': currentFolder ?? '',
+      }),
+    };
+
+    return PopupMenuButton<_NewFolderPosition>(
+      tooltip: "Folder position".tl,
+      initialValue: value,
+      useRootNavigator: true,
+      onSelected: onChanged,
+      itemBuilder: (context) => [
+        for (var position in _NewFolderPosition.values)
+          if (position != _NewFolderPosition.afterCurrent ||
+              currentFolder != null)
+            PopupMenuItem(value: position, child: Text(label(position))),
+      ],
+      child: _FolderPickerLabel(
+        title: "Folder position".tl,
+        value: label(value),
+      ),
+    );
+  }
+}
+
+class _FolderPickerLabel extends StatelessWidget {
+  const _FolderPickerLabel({required this.title, required this.value});
+
+  final String title;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final stacked =
+              constraints.maxWidth < 260 ||
+              MediaQuery.textScalerOf(context).scale(14) > 20;
+          final selection = Row(
+            children: [
+              Expanded(
+                child: Text(
+                  value,
+                  maxLines: stacked ? 2 : 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: stacked ? TextAlign.start : TextAlign.end,
+                  style: TextStyle(color: context.colorScheme.primary),
+                ),
               ),
-            ),
-            Icon(Icons.arrow_drop_down, color: context.colorScheme.primary),
-          ],
-        ),
+              Icon(Icons.arrow_drop_down, color: context.colorScheme.primary),
+            ],
+          );
+          return stacked
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [Text(title), const SizedBox(height: 4), selection],
+                )
+              : Row(
+                  children: [
+                    Expanded(child: Text(title)),
+                    const SizedBox(width: 16),
+                    Expanded(flex: 2, child: selection),
+                  ],
+                );
+        },
       ),
     );
   }
@@ -99,10 +168,10 @@ Future<bool> _showMoveFolderDialog(String folder) async {
                   end: 16,
                 ),
                 leading: Icon(
-                  target == null ? Icons.vertical_align_top : Icons.folder,
+                  target == null ? Icons.folder_outlined : Icons.folder,
                 ),
                 title: Text(
-                  target ?? "Top level".tl,
+                  target ?? "None (top-level folder)".tl,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),

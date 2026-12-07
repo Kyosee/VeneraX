@@ -184,7 +184,10 @@ class _FavoritesPageState extends State<FavoritesPage> {
   /// Creates a folder under [parent] (null for the top level) and shows it in
   /// the folder list without opening it.
   Future<void> createFolder(String? parent) async {
-    var created = await newFolder(parent: parent);
+    var created = await newFolder(
+      parent: parent,
+      currentFolder: isNetwork ? null : folder,
+    );
     if (created == null || !mounted) return;
     setState(() => _revealFolder(created));
     _saveLayout();

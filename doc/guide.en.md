@@ -17,6 +17,7 @@ This document covers the setup steps and controls for each feature. If a setting
   - [Performance and usage](#performance-and-usage)
   - [Things to know](#things-to-know)
 - [Comic cache directory](#comic-cache-directory)
+- [Favorite folders](#favorite-folders)
 - [Collections](#collections)
   - [Creating](#creating)
   - [Chapter layout](#chapter-layout)
@@ -380,6 +381,15 @@ Enter the parent directory; the app appends `venera-cache/cache`, so do not appe
 - **Startup fallback**: if the custom path is unavailable at startup, the app shows an error and uses the default cache directory for that session. The saved custom path is kept. Fix the path or permissions and restart to try it again.
 - **Image cache only**: downloaded comics, translation recognition models and other app data are not moved. Downloaded comics have a separate local comic storage path setting.
 - **Device-local setting**: cache paths do not sync between devices; configure each device separately.
+
+<!--anchor:favorite-folders-->
+## Favorite folders
+
+When creating a folder, "Parent folder" determines its level. "None (top-level folder)" means it is not inside another folder; it does not determine its position in the list.
+
+"Folder position" defaults to "First at this level"; you can also choose "Last at this level". When creating from local favorites, "After ‘folder name’" is available if the selected folder has the same parent. The new folder appears after that folder and all its subfolders. Changing the parent resets this choice to "First at this level" if the reference folder is no longer at the same level.
+
+"New Subfolder" uses the corresponding folder as its parent. "Import from file" in the creation dialog also uses the selected parent and position. Existing folders keep their relative order, and their comics are unchanged.
 
 <!--anchor:collections-->
 ## Collections

@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:venera/components/components.dart' show MenuButton;
 import 'package:venera/foundation/app.dart';
 import 'package:venera/foundation/appdata.dart';
 import 'package:venera/foundation/favorites.dart';
@@ -180,6 +181,39 @@ void main() {
     await settleWrites(tester);
   });
 
+  testWidgets(
+    'creating after the selected folder keeps its subtree and selection',
+    (tester) async {
+      nest();
+      manager.createFolder('Other');
+      appdata.implicitData['favoriteFolder'] = selected('Parent');
+      await openPage(tester, 1200);
+      final localHeader = find
+          .ancestor(
+            of: find.text('Local').hitTestable(),
+            matching: find.byType(Row),
+          )
+          .first;
+      await tester.tap(
+        find.descendant(of: localHeader, matching: find.byType(MenuButton)),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Create Folder'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Folder position'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('After "Parent"'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'Sibling');
+      await tester.tap(find.text('Create'));
+      await tester.pumpAndSettle();
+      expect(manager.folderNames, ['Parent', 'Child', 'Sibling', 'Other']);
+      expect(appdata.implicitData['favoriteFolder'], selected('Parent'));
+      expect(tester.takeException(), isNull);
+      await settleWrites(tester);
+    },
+  );
+
   testWidgets('moving a folder closes the dialog and its barrier', (
     tester,
   ) async {
@@ -192,7 +226,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Move Folder'));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(ListTile, 'Top level'));
+    await tester.tap(find.widgetWithText(ListTile, 'None (top-level folder)'));
     await tester.pumpAndSettle();
 
     expect(manager.folderTree.parentOf('Child'), isNull);

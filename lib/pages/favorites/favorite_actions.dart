@@ -1,8 +1,10 @@
 part of 'favorites_page.dart';
 
+enum _NewFolderPosition { first, last, afterCurrent }
+
 /// Open a dialog to create a new favorite folder under [parent] (null for the
 /// top level). Returns the created folder's name.
-Future<String?> newFolder({String? parent}) async {
+Future<String?> newFolder({String? parent, String? currentFolder}) async {
   String? created;
   await showDialog(
     context: App.rootContext,
@@ -11,12 +13,39 @@ Future<String?> newFolder({String? parent}) async {
       String? error;
       var manager = LocalFavoritesManager();
       var location = parent;
+      var position = _NewFolderPosition.first;
       var canNest =
           manager.supportsFolderNesting &&
           manager.folderTree.ordered.isNotEmpty;
 
+      bool hasCurrentSibling() {
+        var tree = manager.folderTree;
+        return currentFolder != null &&
+            tree.contains(currentFolder) &&
+            tree.parentOf(currentFolder) == location;
+      }
+
+      void placeCreatedFolder() {
+        if (position == _NewFolderPosition.last) return;
+        var tree = manager.folderTree;
+        var actualParent = tree.parentOf(created!);
+        var siblings = [...tree.childrenOf(actualParent)]..remove(created);
+        var index = 0;
+        if (position == _NewFolderPosition.afterCurrent &&
+            actualParent == location &&
+            hasCurrentSibling()) {
+          index = siblings.indexOf(currentFolder!) + 1;
+        }
+        siblings.insert(index, created!);
+        manager.reorderFolders(actualParent, siblings);
+      }
+
       return StatefulBuilder(
         builder: (context, setState) {
+          if (position == _NewFolderPosition.afterCurrent &&
+              !hasCurrentSibling()) {
+            position = _NewFolderPosition.first;
+          }
           return ContentDialog(
             title: "New Folder".tl,
             content: Column(
@@ -40,20 +69,37 @@ Future<String?> newFolder({String? parent}) async {
                     value: location,
                     onChanged: (v) => setState(() => location = v),
                   ),
+                _FolderPositionPicker(
+                  value: position,
+                  currentFolder: hasCurrentSibling() ? currentFolder : null,
+                  onChanged: (v) => setState(() => position = v),
+                ),
               ],
             ).paddingHorizontal(16),
             actions: [
               OutlinedButton(
                 child: Text("Import from file".tl),
                 onPressed: () async {
-                  var file = await selectFile(ext: ['json']);
-                  if (file == null) return;
-                  var data = await file.readAsBytes();
                   try {
-                    created = manager.fromJson(utf8.decode(data), parent: location);
+                    var file = await selectFile(ext: ['json']);
+                    if (file == null || !context.mounted) return;
+                    var data = await file.readAsBytes();
+                    if (!context.mounted) return;
+                    created = manager.fromJson(
+                      utf8.decode(data),
+                      parent: location,
+                    );
+                    placeCreatedFolder();
                   } catch (e) {
-                    context.showMessage(message: "Failed to import".tl);
-                    return;
+                    Log.error("Import Folder", e.toString());
+                    if (!context.mounted) return;
+                    context.showMessage(
+                      message: created == null
+                          ? "Failed to import".tl
+                          : "Folder created, but its placement could not be applied."
+                                .tl,
+                    );
+                    if (created == null) return;
                   }
                   context.pop();
                 },
@@ -72,14 +118,18 @@ Future<String?> newFolder({String? parent}) async {
                         manager.existsFolder(location!)) {
                       manager.moveFolder(created!, location);
                     }
+                    placeCreatedFolder();
                   } catch (err) {
                     Log.error("Create Folder", err.toString());
-                    // A folder created but not moved stays at the top level,
-                    // so the dialog closes as usual; a failed create stays.
                     if (created == null) {
                       setState(() => error = err.toString());
                       return;
                     }
+                    context.showMessage(
+                      message:
+                          "Folder created, but its placement could not be applied."
+                              .tl,
+                    );
                   }
                   context.pop();
                 },

@@ -208,6 +208,7 @@ void main() {
     });
     await tester.pumpAndSettle();
 
+    expect(manager.folderTree.childrenOf(null), ['Gamma', 'Alpha', 'Beta']);
     await tapFolder(tester, 'Gamma');
     expect(manager.find(_comic.id, comicType), ['Gamma']);
     expect(find.text('Done').hitTestable(), findsOneWidget);

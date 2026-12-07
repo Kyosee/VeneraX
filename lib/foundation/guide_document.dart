@@ -26,6 +26,7 @@ enum GuideAnchor {
   translationPerformance('translation-performance'),
   translationLimits('translation-limits'),
   cacheDirectory('cache-directory'),
+  favoriteFolders('favorite-folders'),
   collections('collections'),
   collectionCreate('collection-create'),
   collectionLayout('collection-layout'),

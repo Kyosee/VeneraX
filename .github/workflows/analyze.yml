@@ -91,6 +91,10 @@ jobs:
           test/history_single_delete_test.dart
           test/message_dialog_test.dart
           test/favorites_dialog_test.dart
+          test/favorite_folder_creation_test.dart
+          test/favorite_folder_nesting_test.dart
+          test/favorite_folder_tree_test.dart
+          test/favorites_page_layout_test.dart
           test/favorites_scroll_position_test.dart
           test/translation_guide_test.dart
           test/glossary_file_test.dart
