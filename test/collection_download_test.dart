@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -12,6 +13,60 @@ import 'package:venera/foundation/local.dart';
 import 'package:venera/foundation/res.dart';
 import 'package:venera/network/download.dart';
 import 'package:venera/utils/translations.dart';
+
+final class _HeldTaskWrite extends IOOverrides {
+  _HeldTaskWrite({this.fail = false});
+  bool fail;
+  final started = Completer<void>();
+  final release = Completer<void>();
+  final snapshots = <String>[];
+
+  @override
+  File createFile(String path) {
+    final file = super.createFile(path);
+    return path.endsWith('downloading_tasks.json.tmp')
+        ? _TaskFile(file, this)
+        : file;
+  }
+}
+
+class _TaskFile implements File {
+  _TaskFile(this.file, this.writes);
+  final File file;
+  final _HeldTaskWrite writes;
+
+  @override
+  Future<File> writeAsString(
+    String contents, {
+    FileMode mode = FileMode.write,
+    Encoding encoding = utf8,
+    bool flush = false,
+  }) async {
+    writes.snapshots.add(contents);
+    if (!writes.started.isCompleted) {
+      writes.started.complete();
+      await writes.release.future;
+    }
+    if (writes.fail) throw const FileSystemException('Simulated write failure');
+    return file.writeAsString(
+      contents,
+      mode: mode,
+      encoding: encoding,
+      flush: flush,
+    );
+  }
+
+  @override
+  File renameSync(String newPath) => file.renameSync(newPath);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _SavedTask extends Fake implements DownloadTask {
+  @override
+  Map<String, dynamic> toJson() => {'id': 'latest-task'};
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -42,6 +97,67 @@ void main() {
     ComicSourceManager().remove(sourceKey);
     ComicSourceManager().remove('comic_collection_$collectionId');
   });
+
+  for (final fail in [false, true]) {
+    test(
+      'overlapping saves settle together and retain the latest snapshot (failed write: $fail)',
+      () async {
+        final manager = LocalManager();
+        await manager.saveCurrentDownloadingTasks();
+        final writes = _HeldTaskWrite(fail: fail);
+        await IOOverrides.runWithIOOverrides(() async {
+          final first = manager.saveCurrentDownloadingTasks();
+          try {
+            await writes.started.future;
+            manager.downloadingTasks.add(_SavedTask());
+            var returned = false;
+            final second = manager.saveCurrentDownloadingTasks().then((_) {
+              returned = true;
+            });
+            await Future<void>.delayed(Duration.zero);
+            final returnedBeforeWrite = returned;
+            writes.release.complete();
+            await Future.wait([first, second]);
+            expect(returnedBeforeWrite, isFalse);
+            if (fail) {
+              expect(
+                jsonDecode(
+                  await File(
+                    '${directory.path}/downloading_tasks.json',
+                  ).readAsString(),
+                ),
+                isEmpty,
+              );
+              writes.fail = false;
+              await manager.saveCurrentDownloadingTasks();
+            }
+            expect(writes.snapshots.map(jsonDecode).toList(), [
+              [],
+              [
+                {'id': 'latest-task'},
+              ],
+            ]);
+            expect(
+              jsonDecode(
+                await File(
+                  '${directory.path}/downloading_tasks.json',
+                ).readAsString(),
+              ),
+              [
+                {'id': 'latest-task'},
+              ],
+            );
+          } finally {
+            if (!writes.release.isCompleted) writes.release.complete();
+            await first;
+            writes.fail = false;
+            manager.downloadingTasks.clear();
+            await manager.saveCurrentDownloadingTasks();
+          }
+        }, writes);
+      },
+    );
+  }
 
   Future<void> expectRecoveredMember({
     Map<String, String>? memberChapters = const {'missing-chapter': 'Chapter'},

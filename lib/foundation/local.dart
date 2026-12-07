@@ -1257,7 +1257,7 @@ class LocalManager with ChangeNotifier {
   }
 
   Timer? _saveDebounce;
-  bool _isSavingTasks = false;
+  Completer<void>? _savingTasks;
   bool _saveTasksAgain = false;
 
   /// Debounced, low-priority persistence for the high-frequency per-image
@@ -1284,11 +1284,13 @@ class LocalManager with ChangeNotifier {
   /// concurrent `writeAsString` calls can never interleave and corrupt
   /// downloading_tasks.json — see B4. Writes to a temp file then renames.
   Future<void> _flushDownloadingTasks() async {
-    if (_isSavingTasks) {
+    final pending = _savingTasks;
+    if (pending != null) {
       _saveTasksAgain = true;
-      return;
+      return pending.future;
     }
-    _isSavingTasks = true;
+    final finished = Completer<void>();
+    _savingTasks = finished;
     try {
       final path = FilePath.join(App.dataPath, 'downloading_tasks.json');
       final tmp = '$path.tmp';
@@ -1312,7 +1314,8 @@ class LocalManager with ChangeNotifier {
     } catch (e) {
       Log.error("LocalManager", "Failed to save downloading tasks: $e");
     } finally {
-      _isSavingTasks = false;
+      _savingTasks = null;
+      finished.complete();
     }
   }
 
