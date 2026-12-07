@@ -19,7 +19,7 @@ class GlossaryFileData {
 
 class GlossaryFile {
   static const extensions = ['json', 'csv', 'tsv', 'txt'];
-  static const maxBytes = 1024 * 1024;
+  static const maxBytes = 2 * 1024 * 1024;
   static final _controls = RegExp(r'[\x00-\x1f\x7f-\x9f]');
 
   static GlossaryFileData decode(List<int> bytes, String extension) {

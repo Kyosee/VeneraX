@@ -387,6 +387,56 @@ void main() {
     expect(service.glossaryOf('b', 'src'), {'まひろ': '真寻'});
   });
 
+  test(
+    'malformed nested backup structures cannot replace healthy shared data',
+    () async {
+      await share();
+      final before = jsonEncode(appdata.implicitData);
+      final saved = await File('${temp.path}/implicitData.json').readAsString();
+      for (final prefs in [
+        {
+          ComicGlossaries.termsKey: {'a@src': 'broken'},
+        },
+        {
+          ComicGlossaries.termsKey: {
+            'a@src': {'name': 42},
+          },
+        },
+        {
+          ComicGlossaries.blockedKey: {'a@src': 'broken'},
+        },
+        {
+          ComicGlossaries.groupsKey: {
+            'group': {
+              'members': ['a@src', 'b@src'],
+              'terms': 'broken',
+              'blocked': <String>[],
+            },
+          },
+        },
+        {
+          ComicGlossaries.groupsKey: {
+            'group': {
+              'members': ['a@src', 'bad@'],
+              'terms': {'name': '译名'},
+              'blocked': <String>[],
+            },
+          },
+        },
+      ]) {
+        await expectLater(
+          service.restoreSyncedPrefs(prefs, replace: true),
+          throwsFormatException,
+        );
+        expect(jsonEncode(appdata.implicitData), before);
+        expect(
+          await File('${temp.path}/implicitData.json').readAsString(),
+          saved,
+        );
+      }
+    },
+  );
+
   test('a new shared member invalidates an earlier import preview', () async {
     final expected = service.glossaryMembers('a', 'src');
     await service.importGlossary(

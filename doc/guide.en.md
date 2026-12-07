@@ -168,7 +168,7 @@ The function receives an object containing:
 | `texts` | An array of input strings, possibly from one or several pages |
 | `sourceLang` | Source language code, such as `en`, `ja` or `zh`. `auto` means the app has not determined the language yet; your script or service must detect it, or map it to the API's auto-detection parameter |
 | `targetLang` | Target language code, such as `zh`, `zh-TW` or `en`, or the code of a custom target language; map language codes as required by your service |
-| `glossary` | This comic's existing glossary as `{source: translation}`. The script must pass it to the service or apply it itself to keep names consistent |
+| `glossary` | Up to 80 terms from this comic's glossary that match the current request's original text, as `{source: translation}`. The same selection rules apply to built-in AI translation. The script must pass them to the service or apply them itself to keep names consistent |
 | `provider` | The provider dialog's `{url, key, model}`, all strings. The app does not append URL paths or add authentication headers for your script |
 
 Return `{texts: [...], glossary: {...}}`, with `glossary` optional, or return a plain array of strings. There must be exactly one string per input, in the same order. Glossary keys and values must also be strings; returned terms are used in later translations of the comic. Entries that are too long or resemble sentences, URLs or numbers are filtered out. Return a JavaScript object or array directly, without wrapping the result in `JSON.stringify`.
@@ -248,11 +248,13 @@ Other options:
 
 #### Importing and sharing a glossary
 
+Each independent or shared glossary can store up to **10,000 terms**. The editor shows the current count and limit, supports searches by source term or translation, and loads long lists as you scroll.
+
 Open **Glossary**, tap the import button in the top bar, and choose **From another comic** or **From a file**. The list shows each comic's cover, title, source, identifier, and **AI translation on** or **AI translation off · glossary kept** status. Search by title, source or identifier. A placeholder appears if the cover cannot load.
 
 The import list offers every eligible nonempty glossary; the source comic does not need an active pre-translation task. Terms kept after turning AI translation off or deleting translated pages are still available to import. **Translation Library** shows saved translations for each comic's current source language, target language and text scope, together with comics that have AI translation enabled, grouped into translated and untranslated sections. The two lists can therefore differ.
 
-Expand **How to import** in the import dialog for an explanation of merging, replacement, conflicting translations, independent copies, sharing, and updating a shared glossary from a file. Before importing, check the preview's new, conflicting, removed and total terms, invalid entries, and affected comics. Your existing data stays unchanged until you confirm. Saved page translations use the new terms only after retranslation.
+Expand **How to import** in the import dialog for an explanation of merging, replacement, conflicting translations, independent copies, sharing, and updating a shared glossary from a file. Before importing, check the preview's new, conflicting, removed and total terms, invalid entries, and affected comics. Expand **Terms after import** to scroll through all final terms. Your existing data stays unchanged until you confirm. Saved page translations use the new terms only after retranslation.
 
 If background translation changes a relevant glossary while the import is being confirmed, the import stops and asks you to review the preview again. Check the updated contents and confirm again to avoid overwriting newly learned terms.
 
@@ -274,9 +276,13 @@ The top of a shared glossary lists its comics. **More → Detach shared glossary
 
 Importing or editing terms does not automatically change saved page translations. New translations use the current glossary; retranslate the relevant pages or chapters to update older results. Retranslating the whole comic or deleting its translation results also keeps the glossary.
 
+Each actual AI request, whether for one page or a group of pages, sends only terms matching that request's original text, up to **80 terms**. Longer terms take priority; among terms of the same length, more frequent matches come first. Unmatched terms and matches outside the selection stay saved in full. Custom translation scripts receive the same filtered `glossary`; public Google Translate does not use it.
+
+Matching handles case differences and equivalent Unicode forms such as fullwidth characters (NFKC), and ignores whitespace between Chinese, Japanese or Korean characters. Latin and similar alphabetic text uses word boundaries to avoid matching a short term inside a longer word. Each OCR text block is matched separately; text is not joined across blocks to form a term.
+
 #### External file formats and export
 
-Import UTF-8 `.json`, `.csv`, `.tsv` or `.txt` files, with or without a UTF-8 BOM. The file limit is **1 MiB (1,048,576 bytes)**. A glossary holds at most **80 terms**, with at most **16 characters** in each source term and translation. Empty entries, sentence-like text, URLs, control characters and numeric-only source terms are marked invalid and skipped in the preview. If the resulting glossary exceeds 80 terms, reduce the entries first; the import does not silently truncate them.
+Import UTF-8 `.json`, `.csv`, `.tsv` or `.txt` files, with or without a UTF-8 BOM. The file limit is **2 MiB (2,097,152 bytes)**. Each independent or shared glossary holds at most **10,000 terms**, with at most **16 characters** in each source term and translation. Empty entries, sentence-like text, URLs, control characters and numeric-only source terms are marked invalid and skipped in the preview. If the resulting glossary exceeds 10,000 terms, reduce the entries first; the import does not silently truncate them.
 
 JSON accepts a simple object such as `{"まひろ":"真寻","みはり":"美波里"}`, or the versioned format below with optional language fields. `version` must be the integer `1`, and every key and value in `terms` must be a string. Omit an optional language field entirely when it is unknown.
 
@@ -320,6 +326,8 @@ Identical repeated pairs in a file are deduplicated. If the same source term has
 **More → Glossary file formats** provides copyable examples. **More → Export glossary** exports any of these four formats. JSON includes the glossary's translation languages; CSV, TSV and TXT contain terms only, and TXT exports use Tabs. External exports omit blocked terms and sharing links; full backups preserve them.
 
 A translation package for selected comics includes only those comics. Sharing is preserved between selected members of a group when at least two are selected. Selecting just one exports an independent copy, without links to unselected comics.
+
+Older versions still limit each glossary to 80 terms and may truncate larger glossaries restored after a downgrade. Keep a backup from the newer version before downgrading.
 
 <!--anchor:translation-performance-->
 ### Performance and usage

@@ -158,7 +158,10 @@ void main() {
     expect(
       () => store.importTerms(
         'b@source',
-        {for (var i = 0; i < 81; i++) 'Name$i': '译名$i'},
+        {
+          for (var i = 0; i <= ComicGlossaries.maxEntries; i++)
+            'Name$i': '译名$i',
+        },
         replace: true,
         preferImported: true,
       ),
@@ -178,11 +181,45 @@ void main() {
 
   test('learning at the limit never evicts imported or corrected names', () {
     final store = seed();
-    final terms = {for (var i = 0; i < 80; i++) 'Name$i': '译名$i'};
+    final terms = {
+      for (var i = 0; i < ComicGlossaries.maxEntries; i++) 'Name$i': '译名$i',
+    };
     store.importTerms('a@source', terms, replace: true, preferImported: true);
     expect(store.learn('a@source', {'New': '新名'}), isFalse);
     expect(store.termsFor('a@source'), terms);
+    expect(store.setTerm('a@source', 'New', '新名'), isFalse);
+    expect(store.setTerm('a@source', 'Name0', '修正'), isTrue);
   });
+
+  test(
+    'large shared tables survive import backup restore export and detach',
+    () {
+      final store = seed();
+      final terms = {for (var i = 0; i < 2000; i++) 'Name$i': '译名$i'};
+      store.importTerms('a@source', terms, replace: true, preferImported: true);
+      store.importTerms(
+        'b@source',
+        {},
+        shareWith: 'a@source',
+        replace: false,
+        preferImported: true,
+      );
+      final restored = ComicGlossaries.fromData(
+        jsonDecode(jsonEncode(store.toData())),
+      );
+      expect(restored.termsFor('b@source').length, 2002);
+      expect(restored.termsFor('b@source')['Name1999'], '译名1999');
+      expect(restored.membersOf('b@source'), {'a@source', 'b@source'});
+      final exported = ComicGlossaries.fromData(
+        restored.forComics({'b@source'}),
+      );
+      expect(exported.termsFor('b@source'), restored.termsFor('b@source'));
+      expect(exported.membersOf('b@source'), {'b@source'});
+      restored.detach('b@source');
+      restored.removeTerm('b@source', 'Name1999', block: true);
+      expect(restored.termsFor('a@source')['Name1999'], '译名1999');
+    },
+  );
 
   test(
     'legacy restore clears newer sharing while keeping the restored names',

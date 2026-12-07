@@ -1398,11 +1398,7 @@ class ImageTranslationService with ChangeNotifier {
   // Restore and edits use the same queue so neither can save a stale table.
   Future<void> restoreSyncedPrefs(Map prefs, {required bool replace}) =>
       _serializeGlossaryWrite(() async {
-        if (ComicGlossaries.keys.any(
-          (key) => prefs.containsKey(key) && prefs[key] is! Map,
-        )) {
-          throw const FormatException('Invalid glossary file format');
-        }
+        ComicGlossaries.validateBackup(prefs);
         final values = <String, dynamic>{};
         for (final key in syncedPrefKeys) {
           if (ComicGlossaries.keys.contains(key) || prefs[key] is! Map) {

@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:venera/foundation/image_translation/comic_glossary.dart';
 import 'package:venera/foundation/image_translation/glossary_file.dart';
 
 void main() {
@@ -14,6 +15,27 @@ void main() {
   );
 
   group('GlossaryFile', () {
+    test(
+      'full-capacity long CJK exports fit and round-trip in every format',
+      () {
+        final full = {
+          for (var i = 0; i < ComicGlossaries.maxEntries; i++)
+            '${String.fromCharCode(0x4e00 + i)}${'名' * 15}': '译' * 16,
+        };
+        for (final extension in GlossaryFile.extensions) {
+          final encoded = utf8.encode(
+            GlossaryFile.encode(
+              full,
+              extension,
+              sourceLang: 'ja',
+              targetLang: 'zh',
+            ),
+          );
+          expect(encoded.length, lessThanOrEqualTo(GlossaryFile.maxBytes));
+          expect(GlossaryFile.decode(encoded, extension).terms, full);
+        }
+      },
+    );
     for (final extension in GlossaryFile.extensions) {
       test('$extension round-trips glossary entries', () {
         final encoded = GlossaryFile.encode(

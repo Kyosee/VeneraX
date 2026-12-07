@@ -166,6 +166,34 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  Future<void> apply(WidgetTester tester) async {
+    await tester.ensureVisible(find.widgetWithText(FilledButton, 'Import'));
+    await tester.pumpAndSettle();
+    await tester.runAsync(() async {
+      await tester.tap(find.widgetWithText(FilledButton, 'Import'));
+      for (var i = 0; i < 100; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        await tester.pump();
+        if (find.widgetWithText(FilledButton, 'Import').evaluate().isEmpty) {
+          break;
+        }
+      }
+    });
+    await tester.pumpAndSettle();
+    expect(find.text('Import preview'), findsNothing);
+    expect(tester.takeException(), isNull);
+  }
+
+  Map<String, String> largeGlossary(int count) => {
+    for (var i = 0; i < count; i++) 'Name$i': '译名$i',
+  };
+
+  void setCurrentTerms(Map<String, String> terms) {
+    (appdata.implicitData[ComicGlossaries.termsKey] as Map)['current@src'] =
+        terms;
+    service.reloadSyncedPrefs();
+  }
+
   Future<void> settleCovers(WidgetTester tester) async {
     final elements = find.byType(Image).evaluate().toList();
     await tester.runAsync(() async {
@@ -195,7 +223,7 @@ void main() {
       unawaited(done.then((_) => complete = true));
       for (var frame = 0; frame < 100 && !complete; frame++) {
         await Future<void>.delayed(const Duration(milliseconds: 10));
-        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 20));
       }
       expect(complete, isTrue, reason: 'Local covers did not finish loading');
     });
@@ -228,12 +256,16 @@ void main() {
     await tester.scrollUntilVisible(
       find.text('Available cover'),
       200,
-      scrollable: find.byWidgetPredicate(
-        (widget) =>
-            widget is Scrollable && widget.axisDirection == AxisDirection.down,
-      ).last,
+      scrollable: find
+          .byWidgetPredicate(
+            (widget) =>
+                widget is Scrollable &&
+                widget.axisDirection == AxisDirection.down,
+          )
+          .last,
     );
     await settleCovers(tester);
+    await saveScreenshot(tester, 'issue-405-glossary-short-large-text');
     await tester.tap(find.text('Available cover'));
     await tester.pumpAndSettle();
     expect(find.text('Import preview'), findsOneWidget);
@@ -285,18 +317,165 @@ void main() {
     await showEditor(tester);
     await showComicPicker(tester);
     await settleCovers(tester);
+    final search = find.descendant(
+      of: find.byType(Dialog),
+      matching: find.byType(TextField),
+    );
     for (final query in ['FIRST TITLE', 'NICONICO', 'alpha-17']) {
-      await tester.enterText(find.byType(TextField), query);
+      await tester.enterText(search, query);
       await tester.pumpAndSettle();
       expect(find.text('First title'), findsOneWidget);
       expect(find.text('Second title'), findsNothing);
     }
-    await tester.enterText(find.byType(TextField), 'beta-24');
+    await tester.enterText(search, 'beta-24');
     await tester.pumpAndSettle();
     expect(find.text('Second title'), findsOneWidget);
     expect(find.text('First title'), findsNothing);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('large glossary searches the last saved source and translation', (
+    tester,
+  ) async {
+    setCurrentTerms(largeGlossary(10000));
+    await showEditor(tester, width: 360);
+    expect(service.glossaryOf('current', 'src'), hasLength(10000));
+    expect(find.text('10000 / 10000 terms'), findsOneWidget);
+    expect(find.text('Name9999'), findsNothing);
+
+    for (final query in [' NAME9999 ', '译名9999']) {
+      await tester.enterText(find.byType(TextField), query);
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(ListTile, 'Name9999'), findsOneWidget);
+      expect(find.widgetWithText(ListTile, '译名9999'), findsOneWidget);
+      expect(find.text('Name0'), findsNothing);
+    }
+    await saveScreenshot(tester, 'issue-405-glossary-large-search');
+    await tester.enterText(find.byType(TextField), '');
+    await tester.pumpAndSettle();
+    expect(find.text('Name0'), findsOneWidget);
+    expect(find.text('Name9999'), findsNothing);
+    expect(service.glossaryOf('current', 'src'), hasLength(10000));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'comic picker keeps its search after scrolling and resets on reopen',
+    (tester) async {
+      addComic('excluded', 'Excluded comic');
+      for (var i = 0; i < 31; i++) {
+        addComic('book$i', 'Match manga $i');
+      }
+      await showEditor(tester, width: 360);
+      await showComicPicker(tester);
+      final search = find.descendant(
+        of: find.byType(Dialog),
+        matching: find.byType(TextField),
+      );
+      final list = find.descendant(
+        of: find.byType(Dialog),
+        matching: find.byType(ListView),
+      );
+      await tester.enterText(search, 'Match');
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+      await settleCovers(tester);
+      expect(find.text('Excluded comic'), findsNothing);
+
+      await tester.drag(list, const Offset(0, -1600));
+      await tester.pumpAndSettle();
+      await settleCovers(tester);
+      expect(search, findsNothing);
+      await tester.scrollUntilVisible(
+        search,
+        -400,
+        scrollable: find.descendant(
+          of: list,
+          matching: find.byType(Scrollable),
+        ),
+        maxScrolls: 30,
+      );
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(search).controller!.text, 'Match');
+      expect(find.text('Excluded comic'), findsNothing);
+
+      final cancel = find.widgetWithText(TextButton, 'Cancel');
+      await tester.ensureVisible(cancel);
+      await tester.pumpAndSettle();
+      await tester.tap(cancel);
+      await tester.pumpAndSettle();
+      await showComicPicker(tester);
+      await settleCovers(tester);
+      expect(tester.widget<TextField>(search).controller!.text, isEmpty);
+      expect(find.text('Excluded comic'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('large glossary builds only nearby rows as the editor scrolls', (
+    tester,
+  ) async {
+    setCurrentTerms(largeGlossary(10000));
+    await showEditor(tester, width: 320);
+    expect(find.text('Name0'), findsOneWidget);
+    expect(find.text('Name80'), findsNothing);
+    expect(find.byType(ListTile).evaluate().length, lessThan(100));
+
+    await tester.scrollUntilVisible(
+      find.text('Name80'),
+      400,
+      scrollable: find.descendant(
+        of: find.byType(ListView),
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is Scrollable &&
+              widget.axisDirection == AxisDirection.down,
+        ),
+      ),
+      maxScrolls: 30,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Name80'), findsOneWidget);
+    expect(find.text('Name0'), findsNothing);
+    expect(find.byType(ListTile).evaluate().length, lessThan(100));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'search survives header recycling and clearing restores all terms',
+    (tester) async {
+      setCurrentTerms(largeGlossary(10000));
+      await showEditor(tester, width: 360);
+      await tester.enterText(find.byType(TextField), 'Name1');
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+      expect(find.text('Name0'), findsNothing);
+
+      await tester.drag(find.byType(ListView), const Offset(0, -1800));
+      await tester.pumpAndSettle();
+      expect(find.byType(TextField), findsNothing);
+      await tester.scrollUntilVisible(
+        find.byType(TextField),
+        -400,
+        scrollable: find.descendant(
+          of: find.byType(ListView),
+          matching: find.byType(Scrollable),
+        ),
+        maxScrolls: 30,
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        'Name1',
+      );
+      expect(find.text('Name0'), findsNothing);
+      await tester.enterText(find.byType(TextField), '');
+      await tester.pumpAndSettle();
+      expect(find.text('Name0'), findsOneWidget);
+      expect(find.text('译名0'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('narrow comic picker constrains long titles and source labels', (
     tester,
@@ -427,6 +606,53 @@ void main() {
   }
 
   testWidgets(
+    'import preview scrolls through final terms beyond the first 80',
+    (tester) async {
+      addComic('large', 'Large source comic');
+      (appdata.implicitData[ComicGlossaries.termsKey] as Map)['large@onimai'] =
+          largeGlossary(120);
+      service.reloadSyncedPrefs();
+      await showEditor(tester, width: 360);
+      await showComicPicker(tester);
+      await settleCovers(tester);
+      await tester.tap(find.text('Large source comic'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('120 new · 0 conflicts · 0 removed · 121 total'),
+        findsOneWidget,
+      );
+
+      final terms = find.widgetWithText(ExpansionTile, 'Terms after import');
+      await tester.ensureVisible(terms);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Terms after import'));
+      await tester.pumpAndSettle();
+      final list = find.descendant(of: terms, matching: find.byType(ListView));
+      await tester.ensureVisible(list);
+      await tester.pumpAndSettle();
+      expect(find.text('Name119'), findsNothing);
+      await tester.scrollUntilVisible(
+        find.text('Name119'),
+        200,
+        scrollable: find.descendant(
+          of: list,
+          matching: find.byType(Scrollable),
+        ),
+        maxScrolls: 50,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Name119'), findsOneWidget);
+      expect(find.text('译名119'), findsOneWidget);
+      await saveScreenshot(tester, 'issue-405-glossary-large-preview');
+      expect(service.glossaryOf('current', 'src'), {'まひろ': '真寻'});
+      await apply(tester);
+      expect(service.glossaryOf('current', 'src'), hasLength(121));
+      expect(service.glossaryOf('current', 'src')['Name119'], '译名119');
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'saved glossaries remain selectable with clear translation status',
     (tester) async {
       addComic('on', 'Enabled comic');
@@ -496,24 +722,6 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text(value).last);
     await tester.pumpAndSettle();
-  }
-
-  Future<void> apply(WidgetTester tester) async {
-    await tester.ensureVisible(find.widgetWithText(FilledButton, 'Import'));
-    await tester.pumpAndSettle();
-    await tester.runAsync(() async {
-      await tester.tap(find.widgetWithText(FilledButton, 'Import'));
-      for (var i = 0; i < 100; i++) {
-        await Future<void>.delayed(const Duration(milliseconds: 10));
-        await tester.pump();
-        if (find.widgetWithText(FilledButton, 'Import').evaluate().isEmpty) {
-          break;
-        }
-      }
-    });
-    await tester.pumpAndSettle();
-    expect(find.text('Import preview'), findsNothing);
-    expect(tester.takeException(), isNull);
   }
 
   testWidgets('cancelled import leaves both original glossaries untouched', (

@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:uuid/uuid.dart';
 import 'package:venera/foundation/appdata.dart';
+import 'package:venera/foundation/image_translation/glossary_selection.dart';
 import 'package:venera/foundation/image_translation/public_translator.dart';
 import 'package:venera/foundation/image_translation/script_translator.dart';
 import 'package:venera/foundation/image_translation/rate_limiter.dart';
@@ -489,10 +490,12 @@ abstract class LlmTranslator {
     String targetLang, {
     Map<String, String> glossary = const {},
     String sourceLang = 'auto',
+    Dio? client,
   }) async {
     if (texts.isEmpty) {
       return const LlmTranslationResult([], {});
     }
+    glossary = GlossarySelection.select(glossary, texts);
     final provider = LlmProviderStore.active;
     if (provider?.isCustomScript ?? false) {
       await _gate.acquire(provider!.id, maxWait: _slotWaitBackstop);
@@ -503,6 +506,7 @@ abstract class LlmTranslator {
           sourceLang,
           targetLang,
           glossary: glossary,
+          client: client,
         );
       } finally {
         _gate.release(provider.id);
@@ -520,22 +524,24 @@ abstract class LlmTranslator {
       ],
     });
 
-    var dio = AppDio(
-      BaseOptions(
-        connectTimeout: const Duration(seconds: 20),
-        receiveTimeout: requestTimeout,
-        headers: {
-          'Content-Type': 'application/json',
-          if (_apiKey.isNotEmpty) 'Authorization': 'Bearer $_apiKey',
-        },
-        validateStatus: (status) => status != null && status < 500,
-      ),
-      // Hard transport-level bound. Without it a stalled endpoint holds the
-      // request open forever; because the request is made while holding a slot
-      // of [_gate], two such requests starve every later page and background
-      // pre-translation stops reporting progress entirely (#176).
-      requestTimeout,
-    );
+    var dio =
+        client ??
+        AppDio(
+          BaseOptions(
+            connectTimeout: const Duration(seconds: 20),
+            receiveTimeout: requestTimeout,
+            headers: {
+              'Content-Type': 'application/json',
+              if (_apiKey.isNotEmpty) 'Authorization': 'Bearer $_apiKey',
+            },
+            validateStatus: (status) => status != null && status < 500,
+          ),
+          // Hard transport-level bound. Without it a stalled endpoint holds the
+          // request open forever; because the request is made while holding a slot
+          // of [_gate], two such requests starve every later page and background
+          // pre-translation stops reporting progress entirely (#176).
+          requestTimeout,
+        );
     var bucket = LlmProviderStore.active?.id ?? 'default';
     // Backstop for a leaked slot, NOT a congestion limit. Queueing behind other
     // pages is normal and must be allowed to wait: with the limit backed off to

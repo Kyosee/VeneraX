@@ -25,9 +25,71 @@ class ComicGlossaries {
   static const blockedKey = 'imageTranslationBlockedTerms';
   static const groupsKey = 'imageTranslationGlossaryGroups';
   static const keys = [termsKey, blockedKey, groupsKey];
-  static const maxEntries = 80;
+  static const maxEntries = 10000;
 
   final _comics = <String, _Glossary>{};
+
+  /// Reject malformed backups before replacing any healthy local table.
+  static void validateBackup(Map data) {
+    Never invalid() =>
+        throw const FormatException('Invalid glossary file format');
+    bool identity(Object? key) =>
+        key is String && key.lastIndexOf('@') > 0 && !key.endsWith('@');
+    bool terms(Object? value) =>
+        value is Map &&
+        value.length <= maxEntries &&
+        value.entries.every(
+          (entry) => entry.key is String && entry.value is String,
+        );
+    bool blocked(Object? value) =>
+        value is List && value.every((term) => term is String);
+    for (final key in keys) {
+      if (data.containsKey(key) && data[key] is! Map) invalid();
+    }
+    final flat = data[termsKey];
+    if (flat is Map &&
+        flat.entries.any(
+          (entry) => !identity(entry.key) || !terms(entry.value),
+        )) {
+      invalid();
+    }
+    final exclusions = data[blockedKey];
+    if (exclusions is Map &&
+        exclusions.entries.any(
+          (entry) => !identity(entry.key) || !blocked(entry.value),
+        )) {
+      invalid();
+    }
+    final groups = data[groupsKey];
+    final linked = <String>{};
+    if (groups is Map) {
+      for (final entry in groups.entries) {
+        final group = entry.value;
+        if (entry.key is! String ||
+            group is! Map ||
+            !terms(group['terms']) ||
+            !blocked(group['blocked']) ||
+            group['members'] is! List) {
+          invalid();
+        }
+        final members = group['members'] as List;
+        if (members.length < 2 ||
+            !members.every(identity) ||
+            members.toSet().length != members.length ||
+            members.any(linked.contains)) {
+          invalid();
+        }
+        for (final language in ['sourceLang', 'targetLang']) {
+          if (group.containsKey(language) &&
+              (group[language] is! String ||
+                  (group[language] as String).isEmpty)) {
+            invalid();
+          }
+        }
+        linked.addAll(members.cast<String>());
+      }
+    }
+  }
 
   ComicGlossaries.fromData(Map data) {
     final terms = data[termsKey];
@@ -179,7 +241,9 @@ class ComicGlossaries {
       preferImported: preferImported,
     );
     if (merged.length > maxEntries) {
-      throw const FormatException('The resulting glossary exceeds 80 terms');
+      throw const FormatException(
+        'The resulting glossary exceeds 10,000 terms',
+      );
     }
     if (shareWith != null) {
       final source = _table(shareWith);

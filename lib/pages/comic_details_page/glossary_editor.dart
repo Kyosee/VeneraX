@@ -48,6 +48,9 @@ class _GlossaryEditorPageState extends State<GlossaryEditorPage> {
   final _titles = <String, String>{};
   final _covers = <String, ({String cover, LocalComic? localComic})>{};
   bool _busy = false;
+  String _search = '';
+  final _searchController = TextEditingController();
+  final _importSearchController = TextEditingController();
   String get _comicKey => '${widget.cid}@${widget.sourceKey}';
 
   @override
@@ -62,6 +65,8 @@ class _GlossaryEditorPageState extends State<GlossaryEditorPage> {
   @override
   void dispose() {
     _service.removeListener(_onUpdate);
+    _searchController.dispose();
+    _importSearchController.dispose();
     super.dispose();
   }
 
@@ -179,6 +184,7 @@ class _GlossaryEditorPageState extends State<GlossaryEditorPage> {
     }
     comics.sort((a, b) => a.title.compareTo(b.title));
     var query = '';
+    _importSearchController.clear();
     final selected = await showDialog<_GlossaryComic>(
       context: context,
       builder: (context) => StatefulBuilder(
@@ -197,6 +203,7 @@ class _GlossaryEditorPageState extends State<GlossaryEditorPage> {
                 ),
                 const SizedBox(height: 8),
                 TextField(
+                  controller: _importSearchController,
                   decoration: InputDecoration(labelText: 'Search'.tl),
                   onChanged: (value) =>
                       update(() => query = value.toLowerCase()),
@@ -389,7 +396,7 @@ class _GlossaryEditorPageState extends State<GlossaryEditorPage> {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                'Use UTF-8 JSON, CSV, TSV or TXT, up to 1 MiB. A glossary holds up to 80 short terms; each source and translation is at most 16 characters. Sentences, URLs, control characters and numeric-only source terms are rejected.'
+                'Use UTF-8 JSON, CSV, TSV or TXT, up to 2 MiB. A glossary holds up to 10,000 short terms; each source and translation is at most 16 characters. Sentences, URLs, control characters and numeric-only source terms are rejected.'
                     .tl,
               ),
               const SizedBox(height: 12),
@@ -653,6 +660,15 @@ class _GlossaryEditorPageState extends State<GlossaryEditorPage> {
       widget.sourceKey,
     );
     final canEdit = !_busy && !paused;
+    final entries = _entries
+        .where(
+          (entry) =>
+              '${entry.key} ${entry.value}'.toLowerCase().contains(_search),
+        )
+        .toList();
+    final blocked = _blocked
+        .where((term) => term.toLowerCase().contains(_search))
+        .toList();
     return Scaffold(
       appBar: Appbar(
         title: Text("Glossary".tl),
@@ -711,112 +727,159 @@ class _GlossaryEditorPageState extends State<GlossaryEditorPage> {
           ),
         ],
       ),
-      body: ListView(
-        children: [
-          if (paused)
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: Text(
-                'This comic uses different translation languages. Its shared glossary is paused until the languages match or you detach it.'
-                    .tl,
-                style: TextStyle(color: context.colorScheme.error),
-              ),
-            ),
-          if (_service.glossaryMembers(widget.cid, widget.sourceKey).length > 1)
-            ExpansionTile(
-              title: Text(
-                'Shared by @count comics'.tlParams({
-                  'count': _service
-                      .glossaryMembers(widget.cid, widget.sourceKey)
-                      .length,
-                }),
-              ),
-              subtitle: Text(
-                'Edits, learned terms and blocked terms apply to every linked comic.'
-                    .tl,
-              ),
+      body: ListView.builder(
+        itemCount:
+            1 + entries.length + (blocked.isEmpty ? 0 : blocked.length + 1),
+        itemBuilder: (context, index) {
+          if (index == 0) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                for (final key in _service.glossaryMembers(
-                  widget.cid,
-                  widget.sourceKey,
-                ))
-                  ListTile(title: Text(_titleFor(key))),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '@count / @limit terms'.tlParams({
+                          'count': _entries.length,
+                          'limit': ComicGlossaries.maxEntries,
+                        }),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Each translation request sends only matching terms from its original text, up to 80. Longer and more frequent matches take priority; all other terms stay saved.'
+                            .tl,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                      TextField(
+                        controller: _searchController,
+                        decoration: InputDecoration(
+                          labelText: 'Search'.tl,
+                          prefixIcon: const Icon(Icons.search),
+                        ),
+                        onChanged: (value) => setState(
+                          () => _search = value.trim().toLowerCase(),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (paused)
+                  Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Text(
+                      'This comic uses different translation languages. Its shared glossary is paused until the languages match or you detach it.'
+                          .tl,
+                      style: TextStyle(color: context.colorScheme.error),
+                    ),
+                  ),
+                if (_service
+                        .glossaryMembers(widget.cid, widget.sourceKey)
+                        .length >
+                    1)
+                  ExpansionTile(
+                    title: Text(
+                      'Shared by @count comics'.tlParams({
+                        'count': _service
+                            .glossaryMembers(widget.cid, widget.sourceKey)
+                            .length,
+                      }),
+                    ),
+                    subtitle: Text(
+                      'Edits, learned terms and blocked terms apply to every linked comic.'
+                          .tl,
+                    ),
+                    children: [
+                      for (final key in _service.glossaryMembers(
+                        widget.cid,
+                        widget.sourceKey,
+                      ))
+                        ListTile(title: Text(_titleFor(key))),
+                    ],
+                  ),
+                if (_entries.isEmpty && _blocked.isEmpty)
+                  Center(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 32),
+                      child: Text(
+                        LlmTranslator.activeIsPublicFree
+                            ? "Google Translate does not use the glossary. Switch to an AI model to keep names consistent."
+                                  .tl
+                            : "No glossary terms yet".tl,
+                        style: ts.s16.withColor(context.colorScheme.outline),
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  )
+                else if (LlmTranslator.activeIsPublicFree)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                    child: Text(
+                      "Google Translate does not use the glossary. Switch to an AI model to keep names consistent."
+                          .tl,
+                      style: ts.s14.withColor(context.colorScheme.outline),
+                    ),
+                  ),
               ],
+            );
+          }
+          index--;
+          if (index < entries.length) {
+            final entry = entries[index];
+            return ListTile(
+              title: Text(entry.key),
+              subtitle: Text(entry.value),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    icon: const Icon(Icons.edit_outlined),
+                    onPressed: canEdit
+                        ? () => _editEntry(
+                            source: entry.key,
+                            translation: entry.value,
+                          )
+                        : null,
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.delete_outline),
+                    onPressed: canEdit ? () => _confirmRemove(entry.key) : null,
+                  ),
+                ],
+              ),
+            );
+          }
+          index -= entries.length;
+          if (index == 0) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Divider(),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                  child: Text(
+                    "Blocked terms".tl,
+                    style: ts.s14.withColor(context.colorScheme.outline),
+                  ),
+                ),
+              ],
+            );
+          }
+          final term = blocked[index - 1];
+          return ListTile(
+            leading: Icon(
+              Icons.block,
+              size: 20,
+              color: context.colorScheme.outline,
             ),
-          if (_entries.isEmpty && _blocked.isEmpty)
-            Center(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 32),
-                child: Text(
-                  LlmTranslator.activeIsPublicFree
-                      ? "Google Translate does not use the glossary. Switch to an AI model to keep names consistent."
-                            .tl
-                      : "No glossary terms yet".tl,
-                  style: ts.s16.withColor(context.colorScheme.outline),
-                  textAlign: TextAlign.center,
-                ),
-              ),
-            )
-          else ...[
-            if (LlmTranslator.activeIsPublicFree)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-                child: Text(
-                  "Google Translate does not use the glossary. Switch to an AI model to keep names consistent."
-                      .tl,
-                  style: ts.s14.withColor(context.colorScheme.outline),
-                ),
-              ),
-            for (var entry in _entries)
-              ListTile(
-                title: Text(entry.key),
-                subtitle: Text(entry.value),
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    IconButton(
-                      icon: const Icon(Icons.edit_outlined),
-                      onPressed: canEdit
-                          ? () => _editEntry(
-                              source: entry.key,
-                              translation: entry.value,
-                            )
-                          : null,
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.delete_outline),
-                      onPressed: canEdit
-                          ? () => _confirmRemove(entry.key)
-                          : null,
-                    ),
-                  ],
-                ),
-              ),
-            if (_blocked.isNotEmpty) ...[
-              const Divider(),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-                child: Text(
-                  "Blocked terms".tl,
-                  style: ts.s14.withColor(context.colorScheme.outline),
-                ),
-              ),
-              for (var term in _blocked)
-                ListTile(
-                  leading: Icon(
-                    Icons.block,
-                    size: 20,
-                    color: context.colorScheme.outline,
-                  ),
-                  title: Text(term),
-                  trailing: TextButton(
-                    onPressed: canEdit ? () => _unblock(term) : null,
-                    child: Text("Unblock".tl),
-                  ),
-                ),
-            ],
-          ],
-        ],
+            title: Text(term),
+            trailing: TextButton(
+              onPressed: canEdit ? () => _unblock(term) : null,
+              child: Text("Unblock".tl),
+            ),
+          );
+        },
       ),
     );
   }

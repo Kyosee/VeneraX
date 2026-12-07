@@ -183,6 +183,7 @@ class _GlossaryImportDialogState extends State<_GlossaryImportDialog> {
                         ? 'Independent copy changes only this comic. Share one glossary links this comic to the source; edits, learning and blocked terms then affect every linked comic.'
                         : 'For a file import, Update shared glossary changes every linked comic. Independent copy detaches this comic and keeps the others unchanged.',
                     'Check the preview and affected comics before importing. Saved page translations only change after retranslation.',
+                    'Each translation request sends only matching terms from its original text, up to 80. Longer and more frequent matches take priority; all other terms stay saved.',
                   ])
                     Padding(
                       padding: const EdgeInsets.only(bottom: 8),
@@ -315,7 +316,7 @@ class _GlossaryImportDialogState extends State<_GlossaryImportDialog> {
               ),
               if (merged.length > ComicGlossaries.maxEntries)
                 Text(
-                  'The resulting glossary exceeds 80 terms'.tl,
+                  'The resulting glossary exceeds 10,000 terms'.tl,
                   style: TextStyle(color: context.colorScheme.error),
                 ),
               if (incoming.isEmpty)
@@ -325,18 +326,26 @@ class _GlossaryImportDialogState extends State<_GlossaryImportDialog> {
                   tilePadding: EdgeInsets.zero,
                   title: Text('Conflicting translations'.tl),
                   children: [
-                    for (final entry in conflicts)
-                      ListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        title: Text(entry.key),
-                        subtitle: Text(
-                          '@current → @imported'.tlParams({
-                            'current': current[entry.key]!,
-                            'imported': entry.value,
-                          }),
-                        ),
+                    SizedBox(
+                      height: math.min(240, conflicts.length * 72.0),
+                      child: ListView.builder(
+                        itemCount: conflicts.length,
+                        itemBuilder: (_, index) {
+                          final entry = conflicts[index];
+                          return ListTile(
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            title: Text(entry.key),
+                            subtitle: Text(
+                              '@current → @imported'.tlParams({
+                                'current': current[entry.key]!,
+                                'imported': entry.value,
+                              }),
+                            ),
+                          );
+                        },
                       ),
+                    ),
                   ],
                 ),
               if (invalid.isNotEmpty)
@@ -348,6 +357,12 @@ class _GlossaryImportDialogState extends State<_GlossaryImportDialog> {
                     }),
                   ),
                   children: [
+                    if (invalid.length > 30)
+                      Text(
+                        'Only the first @count entries are shown'.tlParams({
+                          'count': 30,
+                        }),
+                      ),
                     for (final entry in invalid.take(30))
                       ListTile(
                         dense: true,
@@ -369,13 +384,26 @@ class _GlossaryImportDialogState extends State<_GlossaryImportDialog> {
                 tilePadding: EdgeInsets.zero,
                 title: Text('Terms after import'.tl),
                 children: [
-                  for (final entry in merged.entries.take(80))
-                    ListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(entry.key),
-                      subtitle: Text(entry.value),
+                  SizedBox(
+                    height: math.min(240, merged.length * 72.0),
+                    child: Builder(
+                      builder: (context) {
+                        final entries = merged.entries.toList();
+                        return ListView.builder(
+                          itemCount: entries.length,
+                          itemBuilder: (_, index) {
+                            final entry = entries[index];
+                            return ListTile(
+                              dense: true,
+                              contentPadding: EdgeInsets.zero,
+                              title: Text(entry.key),
+                              subtitle: Text(entry.value),
+                            );
+                          },
+                        );
+                      },
                     ),
+                  ),
                 ],
               ),
               Text(

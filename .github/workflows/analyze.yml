@@ -94,6 +94,8 @@ jobs:
           test/favorites_scroll_position_test.dart
           test/translation_guide_test.dart
           test/glossary_file_test.dart
+          test/glossary_selection_test.dart
+          test/glossary_request_test.dart
           test/comic_glossary_test.dart
           test/glossary_service_test.dart
           test/glossary_editor_test.dart
