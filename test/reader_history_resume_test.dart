@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:venera/components/components.dart' show OverlayWidget;
 import 'package:venera/foundation/app.dart';
@@ -27,7 +28,8 @@ import 'package:venera/pages/reader/reader.dart';
 import 'package:venera/utils/translations.dart';
 
 void main() {
-  TestWidgetsFlutterBinding.ensureInitialized();
+  final binding = TestWidgetsFlutterBinding.ensureInitialized();
+  const memoryChannel = MethodChannel('flutter_memory_info');
   const sourceKey = 'reader_resume_test';
   const comicId = 'synthetic-comic';
   const original = ComicChapters({
@@ -147,6 +149,11 @@ void main() {
   });
 
   setUp(() {
+    binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      memoryChannel,
+      (call) async =>
+          call.method == 'getFreePhysicalMemorySize' ? 4 << 30 : null,
+    );
     chapters = original;
     chaptersComplete = null;
     detailLoads = 0;
@@ -162,6 +169,13 @@ void main() {
     } finally {
       cacheDb.dispose();
     }
+  });
+
+  tearDown(() {
+    binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      memoryChannel,
+      null,
+    );
   });
 
   tearDownAll(() async {

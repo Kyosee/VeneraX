@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:venera/foundation/app.dart';
 import 'package:venera/foundation/appdata.dart';
@@ -25,7 +26,8 @@ import 'package:venera/pages/reader/reader.dart';
 import 'package:venera/utils/translations.dart';
 
 void main() {
-  TestWidgetsFlutterBinding.ensureInitialized();
+  final binding = TestWidgetsFlutterBinding.ensureInitialized();
+  const memoryChannel = MethodChannel('flutter_memory_info');
   const remoteKey = 'translation_history_test';
   late Directory temp;
   late ComicSource source;
@@ -135,6 +137,11 @@ void main() {
   });
 
   setUp(() {
+    binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      memoryChannel,
+      (call) async =>
+          call.method == 'getFreePhysicalMemorySize' ? 4 << 30 : null,
+    );
     comicId = 'comic-${++sequence}';
     sourceKey = remoteKey;
     chapters = null;
@@ -144,6 +151,13 @@ void main() {
     detailLoads = 0;
     requestedChapters.clear();
     TranslationStore().clearAll();
+  });
+
+  tearDown(() {
+    binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      memoryChannel,
+      null,
+    );
   });
 
   tearDownAll(() async {
