@@ -27,6 +27,18 @@ abstract mixin class _ComicPageActions {
   /// completes, so pre-translate must wait rather than treat it as chapter-less.
   bool get isDetailsLoading;
 
+  bool get hasReadableDetails;
+
+  bool get mounted;
+
+  BuildContext get context;
+
+  Future<bool> ensureDetailsForReading({bool refresh = false});
+
+  void revealChapters();
+
+  bool isOpeningReader = false;
+
   /// Whether this comic's chapter list is currently rendered with same-title
   /// repeats collapsed. Display-only: every consumer (reader, download,
   /// pre-translate) still addresses chapters by their original flat index.
@@ -347,39 +359,106 @@ abstract mixin class _ComicPageActions {
   ///
   /// [group] the chapter group number, start from 1
   void read([int? ep, int? page, int? group]) {
-    // Heal a stale history row (e.g. a reused local id whose old record kept
-    // the previous comic's title/cover, issue #135) before the reader
-    // persists it again.
-    if (history != null) {
-      history!.title = comic.title;
-      history!.subtitle = comic.subTitle ?? '';
-      history!.cover = comic.cover;
-    }
-    App.rootContext
-        .to(
-          () => Reader(
-            type: comic.comicType,
-            cid: comic.id,
-            name: comic.title,
-            chapters: comic.chapters,
-            initialChapter: ep,
-            initialPage: page,
-            initialChapterGroup: group,
-            history: history ?? History.fromModel(model: comic, ep: 0, page: 0),
-            author: comic.findAuthor() ?? '',
-            tags: comic.plainTags,
+    unawaited(_openReader(ep: ep, page: page, group: group));
+  }
+
+  Future<void> _openReader({
+    int? ep,
+    int? page,
+    int? group,
+    bool resume = false,
+  }) async {
+    if (isOpeningReader) return;
+    isOpeningReader = true;
+    update();
+    try {
+      if (!hasReadableDetails && !await ensureDetailsForReading()) return;
+      if (!mounted || ModalRoute.of(context)?.isCurrent == false) return;
+      final needsCompleteChapters = resume || ep == null;
+      while (true) {
+        if (needsCompleteChapters && comic.chaptersComplete == false) {
+          if (!await ensureDetailsForReading(refresh: true)) return;
+          if (!mounted || ModalRoute.of(context)?.isCurrent == false) return;
+          if (comic.chaptersComplete == false) {
+            context.showMessage(message: 'Loading chapters, please wait'.tl);
+            return;
+          }
+        }
+        if (!resume) break;
+        ep =
+            history?.resolveChapter(comic.chapters) ??
+            (history == null && comic.chapters?.ids.isEmpty != true ? 0 : null);
+        if (ep != null) {
+          page = history?.page;
+          group = null;
+          break;
+        }
+        if (isDetailsLoading && await ensureDetailsForReading(refresh: true)) {
+          if (!mounted || ModalRoute.of(context)?.isCurrent == false) return;
+          continue;
+        }
+        if (!mounted || ModalRoute.of(context)?.isCurrent == false) return;
+        final retry = await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => ContentDialog(
+            title: 'Continue'.tl,
+            content: Text(historyChapterUnavailableMessage.tl),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: Text('Select chapters'.tl),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: Text('Retry'.tl),
+              ),
+            ],
           ),
-        )
-        .then((_) {
-          onReadEnd();
-        });
+        );
+        if (!mounted || ModalRoute.of(context)?.isCurrent == false) return;
+        if (retry != true) {
+          if (retry == false) revealChapters();
+          return;
+        }
+        if (!await ensureDetailsForReading(refresh: true)) return;
+        if (!mounted || ModalRoute.of(context)?.isCurrent == false) return;
+      }
+      if (comic.chapters?.ids.isEmpty == true) {
+        context.showMessage(message: historyChapterUnavailableMessage.tl);
+        return;
+      }
+      final details = comic;
+      final progress =
+          history ?? History.fromModel(model: details, ep: 0, page: 0);
+      // Heal a stale history row (e.g. a reused local id whose old record kept
+      // the previous comic's title/cover, issue #135) before the reader
+      // persists it again.
+      progress.title = details.title;
+      progress.subtitle = details.subTitle ?? '';
+      progress.cover = details.cover;
+      await App.rootContext.to(
+        () => Reader(
+          type: details.comicType,
+          cid: details.id,
+          name: details.title,
+          chapters: details.chapters,
+          initialChapter: ep,
+          initialPage: page,
+          initialChapterGroup: group,
+          history: progress,
+          author: details.findAuthor() ?? '',
+          tags: details.plainTags,
+        ),
+      );
+      if (mounted) onReadEnd();
+    } finally {
+      isOpeningReader = false;
+      if (mounted) update();
+    }
   }
 
   void continueRead() {
-    var ep = history?.ep;
-    var page = history?.page;
-    var group = history?.group;
-    read(ep, page, group);
+    unawaited(_openReader(resume: true));
   }
 
   void onReadEnd();

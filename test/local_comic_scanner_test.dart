@@ -186,4 +186,47 @@ void main() {
     expect(history.page, 0);
     expect(history.readEpisode, isEmpty);
   });
+
+  for (final (name, chapterIds, resolved, readMarks)
+      in <(String, List<String>, int?, Set<String>)>[
+        ('reordered', ['chapter 2', 'chapter 3', 'chapter 1'], 1, {'1', '3'}),
+        ('saved chapter removed', ['chapter 1'], null, {'1'}),
+        ('all chapters removed', [], null, {}),
+      ]) {
+    test('keeps saved chapter identity after $name', () {
+      LocalComic comic(List<String> chapters) => LocalComic(
+        id: '42',
+        title: 'Title',
+        subtitle: 'Author',
+        tags: const [],
+        directory: root.path,
+        chapters: ComicChapters(Map.fromIterables(chapters, chapters)),
+        cover: 'cover.jpg',
+        comicType: ComicType.local,
+        downloadedChapters: chapters,
+        createdAt: DateTime(2024),
+      );
+      final previous = comic(['chapter 1', 'chapter 2', 'chapter 3']);
+      final refreshed = comic(chapterIds);
+      final history = History.fromModel(
+        model: previous,
+        ep: 3,
+        page: 5,
+        chapterId: 'chapter 2',
+        readChapters: {'1', '2'},
+        time: DateTime(2024, 1, 2),
+      );
+      final originalTime = history.time;
+
+      remapLocalComicHistory(history, previous, refreshed);
+
+      expect(history.chapterId, 'chapter 2');
+      expect(history.ep, resolved ?? 3);
+      expect(history.page, 5);
+      expect(history.group, isNull);
+      expect(history.time, originalTime);
+      expect(history.readEpisode, readMarks);
+      expect(history.resolveChapter(refreshed.chapters), resolved);
+    });
+  }
 }

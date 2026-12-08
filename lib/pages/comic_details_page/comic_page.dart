@@ -171,6 +171,47 @@ class _ComicPageState extends LoadingState<ComicPage, ComicDetails>
 
   int _coverRefreshVersion = 0;
 
+  bool _hasLoadedDetails = false;
+  final _chapterSectionKey = GlobalKey();
+
+  @override
+  bool get hasReadableDetails => _hasLoadedDetails;
+
+  @override
+  void revealChapters() {
+    final target = _chapterSectionKey.currentContext;
+    if (target != null) {
+      Scrollable.ensureVisible(
+        target,
+        duration: const Duration(milliseconds: 250),
+      );
+    }
+  }
+
+  @override
+  Future<bool> ensureDetailsForReading({bool refresh = false}) async {
+    if (!refresh && hasReadableDetails) return true;
+    final running = _detailsRefreshFuture;
+    bool success = false;
+    if (running != null) {
+      success = await running;
+    } else if (widget.sourceKey == 'local' && _localComic != null) {
+      success = await _refreshLocalDetails(_localComic!);
+    } else {
+      final source = ComicSource.find(widget.sourceKey);
+      if (source?.loadComicInfo != null) {
+        success = await _refreshNetworkDetails(source!);
+      }
+    }
+    if (!mounted) return false;
+    if (!success || !hasReadableDetails) {
+      context.showMessage(message: (detailsLoadError ?? 'Network error').tl);
+      return false;
+    }
+    _onHistoryChanged();
+    return true;
+  }
+
   String get _coverUrl =>
       comic.cover.isNotEmpty ? comic.cover : widget.cover ?? '';
 
@@ -614,6 +655,7 @@ class _ComicPageState extends LoadingState<ComicPage, ComicDetails>
 
   @override
   Future<Res<ComicDetails>> loadData() async {
+    _hasLoadedDetails = false;
     var state = _comicStateRepository.load(widget.sourceKey, _id);
     var localComic = state.localComic;
 
@@ -635,6 +677,7 @@ class _ComicPageState extends LoadingState<ComicPage, ComicDetails>
       if (comicSource != null && comicSource.loadComicInfo != null) {
         scheduleMicrotask(() => _refreshNetworkDetails(comicSource));
       }
+      _hasLoadedDetails = true;
       return Res(_localDetails(localComic, state));
     }
 
@@ -656,6 +699,7 @@ class _ComicPageState extends LoadingState<ComicPage, ComicDetails>
     // tabs) instantly; the background fetch above refreshes them.
     final cached = ComicDetailsCache().find(widget.sourceKey, _id);
     if (cached != null) {
+      _hasLoadedDetails = true;
       return Res(cached);
     }
     return Res(_fallbackDetails(state));
@@ -797,6 +841,7 @@ class _ComicPageState extends LoadingState<ComicPage, ComicDetails>
         setState(() {
           _localComic = refreshed;
           data = _localDetails(refreshed, state);
+          _hasLoadedDetails = true;
           detailsLoadError = null;
         });
         return true;
@@ -838,6 +883,7 @@ class _ComicPageState extends LoadingState<ComicPage, ComicDetails>
           detailsLoadError = null;
           setState(() {
             data = res.data;
+            _hasLoadedDetails = true;
             if (refreshCover) _coverRefreshVersion++;
           });
           ComicDetailsCache().update(widget.sourceKey, _id, res.data);
@@ -1158,7 +1204,7 @@ class _ComicPageState extends LoadingState<ComicPage, ComicDetails>
       return SizedBox(
         height: isWide && maxHeight != null ? maxHeight : 52,
         child: FilledButton.icon(
-          onPressed: read,
+          onPressed: isOpeningReader ? null : read,
           style: filledStyle,
           icon: const Icon(Icons.play_arrow_rounded),
           label: Text("Read".tl),
@@ -1169,15 +1215,21 @@ class _ComicPageState extends LoadingState<ComicPage, ComicDetails>
     // "Continue" (resume progress) below it. Continue keeps the filled/primary
     // emphasis despite being the lower button.
     final startButton = OutlinedButton.icon(
-      onPressed: read,
+      onPressed: isOpeningReader ? null : read,
       style: outlinedStyle,
       icon: const Icon(Icons.restart_alt_rounded),
       label: Text("Start".tl),
     );
     final continueButton = FilledButton.icon(
-      onPressed: continueRead,
+      onPressed: isOpeningReader ? null : continueRead,
       style: filledStyle,
-      icon: const Icon(Icons.menu_book_rounded),
+      icon: isOpeningReader
+          ? const SizedBox(
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : const Icon(Icons.menu_book_rounded),
       label: Text("Continue".tl),
     );
     // 宽屏且多按钮竖排：把封面高度均分给两个按钮，填满整列。
@@ -1309,10 +1361,29 @@ class _ComicPageState extends LoadingState<ComicPage, ComicDetails>
 
   Widget _buildHistorySummary() {
     final page = history!.page;
-    final ep = history!.ep;
-    final group = history!.group;
+    var ep = history!.ep;
+    var group = history!.group;
+    final resolved = history!.resolveChapter(comic.chapters);
+    if (history!.chapterId != null && resolved != null) {
+      ep = resolved;
+      group = null;
+      if (comic.chapters?.isGrouped == true) {
+        var remaining = resolved;
+        for (var i = 0; i < comic.chapters!.groupCount; i++) {
+          final length = comic.chapters!.getGroupByIndex(i).length;
+          if (remaining <= length) {
+            ep = remaining;
+            group = i + 1;
+            break;
+          }
+          remaining -= length;
+        }
+      }
+    }
     String text;
-    if (comic.chapters != null) {
+    if (history!.chapterId != null && resolved == null) {
+      text = '${"Last Reading".tl}: ${"Chapter unavailable".tl} P$page';
+    } else if (comic.chapters != null) {
       final groupName = group == null
           ? null
           : comic.chapters!.groupTitleAt(group);
@@ -1715,6 +1786,7 @@ class _ComicPageState extends LoadingState<ComicPage, ComicDetails>
       return const SliverPadding(padding: EdgeInsets.zero);
     }
     return _ComicChapters(
+      key: _chapterSectionKey,
       history: history,
       groupedMode: comic.chapters!.isGrouped,
     );

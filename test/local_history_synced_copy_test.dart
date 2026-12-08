@@ -14,32 +14,46 @@ import 'package:venera/foundation/local.dart';
 import 'package:venera/foundation/reading_widget.dart';
 import 'package:venera/utils/translations.dart';
 
-LocalComic _comic(String id, String title, Directory root) => LocalComic(
+LocalComic _comic(
+  String id,
+  String title,
+  Directory root, {
+  List<String>? chapterIds,
+}) => LocalComic(
   id: id,
   title: title,
   subtitle: '',
   tags: const [],
   directory: '${root.path}/$id',
-  chapters: null,
+  chapters: chapterIds == null
+      ? null
+      : ComicChapters(Map.fromIterables(chapterIds, chapterIds)),
   cover: 'cover.jpg',
   comicType: ComicType.local,
-  downloadedChapters: const [],
+  downloadedChapters: chapterIds ?? const [],
   createdAt: DateTime(2026, 11, 1),
 );
 
-History _record(String id, String title, DateTime time, {int page = 1}) =>
-    History.fromMap({
-      'type': ComicType.local.value,
-      'time': time.millisecondsSinceEpoch,
-      'title': title,
-      'subtitle': '',
-      'cover': 'cover.jpg',
-      'ep': 1,
-      'page': page,
-      'id': id,
-      'readEpisode': const <String>[],
-      'max_page': null,
-    });
+History _record(
+  String id,
+  String title,
+  DateTime time, {
+  int ep = 1,
+  int page = 1,
+  String? chapterId,
+}) => History.fromMap({
+  'type': ComicType.local.value,
+  'time': time.millisecondsSinceEpoch,
+  'title': title,
+  'subtitle': '',
+  'cover': 'cover.jpg',
+  'ep': ep,
+  'page': page,
+  'chapter_id': chapterId,
+  'id': id,
+  'readEpisode': const <String>[],
+  'max_page': null,
+});
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -71,15 +85,33 @@ void main() {
   });
 
   test('a record from another device opens and resumes this copy', () async {
-    await LocalManager().add(_comic('200', 'Synced title', root), '200');
-    HistoryManager().addHistory(
-      _record('100', 'Synced title', DateTime(2026, 11, 10), page: 82),
+    await LocalManager().add(
+      _comic(
+        '200',
+        'Synced title',
+        root,
+        chapterIds: ['chapter-A', 'chapter-C', 'chapter-B'],
+      ),
+      '200',
     );
+    HistoryManager().addHistory(
+      _record(
+        '100',
+        'Synced title',
+        DateTime(2026, 11, 10),
+        ep: 2,
+        page: 82,
+        chapterId: 'chapter-B',
+      ),
+    );
+    HistoryManager().close();
+    await HistoryManager().init();
 
     expect(LocalManager().findSyncedCopy('100', 'Synced title')?.id, '200');
     final resumed = HistoryManager().find('200', ComicType.local);
     expect(resumed?.id, '100');
     expect(resumed?.page, 82);
+    expect(resumed?.chapterId, 'chapter-B');
 
     final state = ComicStateRepository(
       localManager: LocalManager(),
@@ -88,22 +120,51 @@ void main() {
     ).load('local', '100');
     expect(state.localComic?.id, '200');
     expect(state.history?.id, '100');
+    expect(state.history?.chapterId, 'chapter-B');
+    expect(state.history!.resolveChapter(state.localComic!.chapters), 3);
+    expect(state.history?.page, 82);
   });
 
   test('the newer of the two records carries the reading state', () async {
     await LocalManager().add(_comic('201', 'Both read', root), '201');
     HistoryManager().addHistory(
-      _record('101', 'Both read', DateTime(2026, 11, 10), page: 5),
+      _record(
+        '101',
+        'Both read',
+        DateTime(2026, 11, 10),
+        page: 5,
+        chapterId: 'older-chapter',
+      ),
     );
     HistoryManager().addHistory(
-      _record('201', 'Both read', DateTime(2026, 11, 12), page: 9),
+      _record(
+        '201',
+        'Both read',
+        DateTime(2026, 11, 12),
+        page: 9,
+        chapterId: 'current-chapter',
+      ),
     );
     expect(HistoryManager().find('201', ComicType.local)?.page, 9);
+    expect(
+      HistoryManager().find('201', ComicType.local)?.chapterId,
+      'current-chapter',
+    );
 
     HistoryManager().addHistory(
-      _record('101', 'Both read', DateTime(2026, 11, 14), page: 30),
+      _record(
+        '101',
+        'Both read',
+        DateTime(2026, 11, 14),
+        page: 30,
+        chapterId: 'newest-chapter',
+      ),
     );
     expect(HistoryManager().find('201', ComicType.local)?.page, 30);
+    expect(
+      HistoryManager().find('201', ComicType.local)?.chapterId,
+      'newest-chapter',
+    );
     expect(LocalManager().getComics(LocalSortType.lastRead).first.id, '201');
   });
 

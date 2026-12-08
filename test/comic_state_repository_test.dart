@@ -392,6 +392,38 @@ void main() {
     }
   });
 
+  test(
+    'chapter progress titles follow saved ID and do not guess missing IDs',
+    () {
+      const repository = ComicStateRepository();
+      final comic = ComicDetails.fromJson({
+        'title': 'Title',
+        'cover': '',
+        'tags': <String, List<String>>{},
+        'chapters': {'C': 'Chapter C', 'A': 'Chapter A', 'B': 'Chapter B'},
+        'sourceKey': 'source_a',
+        'comicId': 'comic-id',
+      });
+      final saved = History.fromModel(
+        model: comic,
+        ep: 2,
+        page: 3,
+        chapterId: 'B',
+      );
+      expect(
+        repository.chapterProgressFromDetails(comic, saved).currentTitle,
+        'Chapter B',
+      );
+      saved.chapterId = 'removed';
+      expect(
+        repository.chapterProgressFromDetails(comic, saved).currentTitle,
+        isNull,
+      );
+      expect(saved.ep, 2);
+      expect(saved.page, 3);
+    },
+  );
+
   test('chapter progress falls back to saved latest chapter title', () async {
     final tempDir = Directory.systemTemp.createTempSync(
       'venera_domain_latest_fallback_',

@@ -10,6 +10,7 @@ import 'package:venera/foundation/comic_source/comic_source.dart';
 ComicDetails _details({
   required String id,
   Map<String, dynamic>? chapters,
+  bool? chaptersComplete,
   String title = 'Title',
 }) {
   return ComicDetails.fromJson({
@@ -21,6 +22,7 @@ ComicDetails _details({
       'Author': ['Someone'],
     },
     'chapters': chapters,
+    if (chaptersComplete != null) 'chaptersComplete': chaptersComplete,
     'sourceKey': 'test_source',
     'comicId': id,
     'thumbnails': null,
@@ -55,7 +57,9 @@ void main() {
 
   setUp(() {
     tempDir = Directory.systemTemp.createTempSync('venera_details_cache_');
-    cache = ComicDetailsCache.openForTesting('${tempDir.path}/details_cache.db');
+    cache = ComicDetailsCache.openForTesting(
+      '${tempDir.path}/details_cache.db',
+    );
   });
 
   tearDown(() {
@@ -114,6 +118,38 @@ void main() {
     expect(cache.find('test_source', 'a')!.chapters!.length, 2);
   });
 
+  for (final complete in <bool?>[false, true, null]) {
+    test(
+      'persists chapter completeness $complete when only the flag changes',
+      () {
+        const chapters = {'c1': 'Chapter 1', 'c2': 'Chapter 2'};
+        cache.update(
+          'test_source',
+          'a',
+          _details(
+            id: 'a',
+            chapters: chapters,
+            chaptersComplete: complete == null ? false : null,
+          ),
+        );
+        cache.update(
+          'test_source',
+          'a',
+          _details(id: 'a', chapters: chapters, chaptersComplete: complete),
+        );
+        cache.close();
+        cache = ComicDetailsCache.openForTesting(
+          '${tempDir.path}/details_cache.db',
+        );
+
+        final restored = cache.find('test_source', 'a')!;
+        expect(restored.chaptersComplete, complete);
+        expect(restored.chapters!.toJson(), chapters);
+        expect(restored.title, 'Title');
+      },
+    );
+  }
+
   test('does not cache local comics', () {
     cache.update('local', 'x', _details(id: 'x', chapters: {'c1': 'C1'}));
     expect(cache.find('local', 'x'), isNull);
@@ -129,7 +165,9 @@ void main() {
     ComicDetailsCache.maxEntries = 3;
     // Re-open so the cap takes effect from a clean table.
     cache.close();
-    cache = ComicDetailsCache.openForTesting('${tempDir.path}/details_cache.db');
+    cache = ComicDetailsCache.openForTesting(
+      '${tempDir.path}/details_cache.db',
+    );
 
     for (var i = 0; i < 5; i++) {
       cache.update(
@@ -140,7 +178,9 @@ void main() {
     }
     // Pruning runs on open; force it by re-opening after the writes.
     cache.close();
-    cache = ComicDetailsCache.openForTesting('${tempDir.path}/details_cache.db');
+    cache = ComicDetailsCache.openForTesting(
+      '${tempDir.path}/details_cache.db',
+    );
 
     var remaining = 0;
     for (var i = 0; i < 5; i++) {

@@ -30,6 +30,9 @@ part "image_favorites.dart";
 
 typedef HistoryType = ComicType;
 
+const historyChapterUnavailableMessage =
+    'The last chapter could not be found. Your reading progress has been kept.';
+
 abstract mixin class HistoryMixin {
   String get title;
 
@@ -94,6 +97,9 @@ class History implements Comic {
   /// If [group] is not null, [ep] is the index of chapter in the group.
   int? group;
 
+  /// Source chapter identity, independent of its position in the directory.
+  String? chapterId;
+
   @override
   String id;
 
@@ -111,6 +117,7 @@ class History implements Comic {
     required this.ep,
     required this.page,
     this.group,
+    this.chapterId,
     Set<String>? readChapters,
     DateTime? time,
   }) : type = model.historyType,
@@ -128,6 +135,7 @@ class History implements Comic {
       subtitle = map["subtitle"]?.toString() ?? '',
       cover = map["cover"]?.toString() ?? '',
       ep = _historyInt(map["ep"]),
+      chapterId = map["chapter_id"]?.toString(),
       page = _historyInt(map["page"]),
       id = map["id"]?.toString() ?? '',
       readEpisode = _readEpisodeSet(map["readEpisode"]),
@@ -155,7 +163,42 @@ class History implements Comic {
             .where((element) => element != ""),
       ),
       maxPage = row["max_page"],
-      group = row["chapter_group"];
+      group = row["chapter_group"],
+      chapterId = row.containsKey('chapter_id')
+          ? row['chapter_id'] as String?
+          : null;
+
+  bool get hasReadingProgress => chapterId != null || ep != 0 || page != 0;
+
+  /// Returns a 1-based flat chapter, 0 for a fresh start, or null if unresolved.
+  int? resolveChapter(ComicChapters? chapters) {
+    if (!hasReadingProgress) return chapters?.ids.isEmpty == true ? null : 0;
+    if (chapters == null) {
+      return chapterId == null && ep >= 0 && ep <= 1 && group == null ? 1 : null;
+    }
+    if (chapterId != null) {
+      int? match;
+      var index = 0;
+      for (final id in chapters.ids) {
+        index++;
+        if (id != chapterId) continue;
+        if (match != null) return null;
+        match = index;
+      }
+      return match;
+    }
+    if (ep < 1) return null;
+    if (chapters.isGrouped && group != null) {
+      final entries = chapters.groupAt(group!);
+      if (entries == null || ep > entries.length) return null;
+      var flat = ep;
+      for (var i = 0; i < group! - 1; i++) {
+        flat += chapters.getGroupByIndex(i).length;
+      }
+      return flat;
+    }
+    return ep <= chapters.ids.length ? ep : null;
+  }
 
   @override
   bool operator ==(Object other) {
@@ -281,15 +324,12 @@ class HistoryManager with ChangeNotifier {
           max_page int,
           chapter_group int,
           hidden int,
+          chapter_id text,
           primary key (id, type)
         );
       """);
 
-    var columns = _db.select("PRAGMA table_info(history);");
-    if (!_hasCompositePrimaryKey(columns)) {
-      _migrateToCompositePrimaryKey();
-      columns = _db.select("PRAGMA table_info(history);");
-    }
+    final columns = _db.select("PRAGMA table_info(history);");
     if (!columns.any((element) => element["name"] == "chapter_group")) {
       _db.execute("alter table history add column chapter_group int;");
     }
@@ -299,6 +339,12 @@ class HistoryManager with ChangeNotifier {
     // an `insert or replace` that resets this column to NULL, un-hiding the row.
     if (!columns.any((element) => element["name"] == "hidden")) {
       _db.execute("alter table history add column hidden int;");
+    }
+    if (!columns.any((element) => element["name"] == "chapter_id")) {
+      _db.execute("alter table history add column chapter_id text;");
+    }
+    if (!_hasCompositePrimaryKey(columns)) {
+      _migrateToCompositePrimaryKey();
     }
     _migrateLegacyLocalType();
     _readingStatistics = ReadingStatisticsStore(_db)..ensureSchema();
@@ -355,6 +401,7 @@ class HistoryManager with ChangeNotifier {
           reads.join(','),
           _historyNullableInt(winner["max_page"]),
           _historyNullableInt(winner["chapter_group"]),
+          winner["chapter_id"],
         ]);
         if (!visible) {
           _db.execute(
@@ -485,15 +532,15 @@ class HistoryManager with ChangeNotifier {
   }
 
   static const _insertHistorySql = """
-        insert or replace into history (id, title, subtitle, cover, time, type, ep, page, readEpisode, max_page, chapter_group)
-        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+        insert or replace into history (id, title, subtitle, cover, time, type, ep, page, readEpisode, max_page, chapter_group, chapter_id)
+        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
       """;
 
   /// Updates existing history without changing visibility or recreating a
   /// record whose reading progress has been deleted.
   static const _updateHistoryKeepVisibilitySql = """
         update history set id = ?, title = ?, subtitle = ?, cover = ?, time = ?,
-        type = ?, ep = ?, page = ?, readEpisode = ?, max_page = ?, chapter_group = ?
+        type = ?, ep = ?, page = ?, readEpisode = ?, max_page = ?, chapter_group = ?, chapter_id = ?
         where id == ? and type == ?;
       """;
 
@@ -508,9 +555,6 @@ class HistoryManager with ChangeNotifier {
   void _migrateToCompositePrimaryKey() {
     _db.execute('BEGIN TRANSACTION;');
     try {
-      final hasChapterGroup = _db
-          .select("PRAGMA table_info(history);")
-          .any((element) => element["name"] == "chapter_group");
       _db.execute("""
         create table if not exists history_new (
           id text,
@@ -524,32 +568,21 @@ class HistoryManager with ChangeNotifier {
           readEpisode text,
           max_page int,
           chapter_group int,
+          hidden int,
+          chapter_id text,
           primary key (id, type)
         );
       """);
-      if (hasChapterGroup) {
-        _db.execute("""
+      _db.execute("""
           insert or replace into history_new (
             id, title, subtitle, cover, time, type, ep, page,
-            readEpisode, max_page, chapter_group
+            readEpisode, max_page, chapter_group, hidden, chapter_id
           )
           select
             id, title, subtitle, cover, time, type, ep, page,
-            readEpisode, max_page, chapter_group
+            readEpisode, max_page, chapter_group, hidden, chapter_id
           from history;
         """);
-      } else {
-        _db.execute("""
-          insert or replace into history_new (
-            id, title, subtitle, cover, time, type, ep, page,
-            readEpisode, max_page
-          )
-          select
-            id, title, subtitle, cover, time, type, ep, page,
-            readEpisode, max_page
-          from history;
-        """);
-      }
       _db.execute("drop table history;");
       _db.execute("alter table history_new rename to history;");
       _db.execute('COMMIT;');
@@ -578,6 +611,7 @@ class HistoryManager with ChangeNotifier {
       newItem.readEpisode.join(','),
       newItem.maxPage,
       newItem.group,
+      newItem.chapterId,
     ];
   }
 

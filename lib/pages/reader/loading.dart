@@ -1,12 +1,5 @@
 part of 'reader.dart';
 
-int? resolveReaderInitialChapterGroup({
-  required int? initialChapter,
-  required int? historyGroup,
-}) {
-  return initialChapter == null ? historyGroup : null;
-}
-
 class ReaderWithLoading extends StatefulWidget {
   const ReaderWithLoading({
     super.key,
@@ -35,18 +28,36 @@ class _ReaderWithLoadingState
 
   @override
   Widget buildContent(BuildContext context, ReaderProps data) {
+    final chapter =
+        widget.initialEp ?? data.history.resolveChapter(data.chapters);
+    if (chapter == null ||
+        chapter < 0 ||
+        (data.chapters != null &&
+            (data.chapters!.ids.isEmpty ||
+                chapter > data.chapters!.ids.length)) ||
+        (data.chapters == null && chapter > 1) ||
+        (!data.chaptersComplete && widget.initialEp == null)) {
+      return NetworkError(
+        message: historyChapterUnavailableMessage.tl,
+        retry: retry,
+        action: TextButton(
+          onPressed: () => context.to(
+            () => ComicPage(id: data.cid, sourceKey: widget.sourceKey),
+          ),
+          child: Text('Select chapters'.tl),
+        ),
+      );
+    }
     return Reader(
       type: data.type,
       cid: data.cid,
       name: data.name,
       chapters: data.chapters,
       history: data.history,
-      initialChapter: widget.initialEp ?? data.history.ep,
-      initialPage: widget.initialPage ?? data.history.page,
-      initialChapterGroup: resolveReaderInitialChapterGroup(
-        initialChapter: widget.initialEp,
-        historyGroup: data.history.group,
-      ),
+      initialChapter: chapter,
+      initialPage:
+          widget.initialPage ??
+          (widget.initialEp == null ? data.history.page : 1),
       author: data.author,
       tags: data.tags,
     );
@@ -82,6 +93,7 @@ class _ReaderWithLoadingState
       if (comic.error) {
         return Res.fromErrorRes(comic);
       }
+      history = _comicStateRepository.load(widget.sourceKey, widget.id).history;
       _comicStateRepository.mirrorComicDetails(comic.data);
       return Res(
         ReaderProps(
@@ -89,6 +101,7 @@ class _ReaderWithLoadingState
           cid: widget.id,
           name: comic.data.title,
           chapters: comic.data.chapters,
+          chaptersComplete: comic.data.chaptersComplete != false,
           history:
               history ?? History.fromModel(model: comic.data, ep: 0, page: 0),
           author: comic.data.findAuthor() ?? "",
@@ -108,6 +121,8 @@ class ReaderProps {
 
   final ComicChapters? chapters;
 
+  final bool chaptersComplete;
+
   final History history;
 
   final String author;
@@ -119,6 +134,7 @@ class ReaderProps {
     required this.cid,
     required this.name,
     required this.chapters,
+    this.chaptersComplete = true,
     required this.history,
     required this.author,
     required this.tags,

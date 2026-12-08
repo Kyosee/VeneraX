@@ -19,6 +19,7 @@ import 'package:venera/foundation/session_guard.dart';
 import 'package:venera/foundation/sqlite_connection.dart';
 import 'package:venera/network/download.dart';
 import 'package:venera/pages/reader/reader.dart';
+import 'package:venera/pages/comic_details_page/comic_page.dart';
 import 'package:venera/utils/data_sync.dart';
 import 'package:venera/utils/io.dart';
 import 'package:venera/utils/translations.dart';
@@ -178,6 +179,13 @@ class LocalComic with HistoryMixin implements Comic {
 
   void read() {
     var history = HistoryManager().find(id, comicType);
+    final resumedChapter = history?.resolveChapter(chapters);
+    if ((history?.hasReadingProgress == true && resumedChapter == null) ||
+        chapters?.ids.isEmpty == true) {
+      App.rootContext.to(() => ComicPage(id: id, sourceKey: sourceKey));
+      App.rootContext.showMessage(message: historyChapterUnavailableMessage.tl);
+      return;
+    }
     // Local ids are reused after deletion, so a surviving history row may
     // still carry the previous comic's title/cover (issue #135). Refresh the
     // display fields from the comic itself before the reader persists it.
@@ -219,9 +227,13 @@ class LocalComic with HistoryMixin implements Comic {
         cid: id,
         name: title,
         chapters: chapters,
-        initialChapter: history?.ep ?? firstDownloadedChapter,
+        initialChapter: history?.hasReadingProgress == true
+            ? resumedChapter
+            : firstDownloadedChapter,
         initialPage: history?.page,
-        initialChapterGroup: history?.group ?? firstDownloadedChapterGroup,
+        initialChapterGroup: history?.hasReadingProgress == true
+            ? null
+            : firstDownloadedChapterGroup,
         history: history ?? History.fromModel(model: this, ep: 0, page: 0),
         author: subtitle,
         tags: tags,
@@ -312,14 +324,19 @@ void remapLocalComicHistory(
     return;
   }
   if (refreshedIds.isEmpty) {
-    history.ep = 0;
-    history.page = 0;
+    if (history.chapterId == null) {
+      history.ep = 0;
+      history.page = 0;
+    }
     history.readEpisode = <String>{};
     return;
   }
 
   final previousIndex = history.ep - 1;
-  if (previousIndex >= 0 && previousIndex < previousIds.length) {
+  if (history.chapterId != null) {
+    final position = history.resolveChapter(refreshed.chapters);
+    if (position != null) history.ep = position;
+  } else if (previousIndex >= 0 && previousIndex < previousIds.length) {
     final refreshedIndex = refreshedIds.indexOf(previousIds[previousIndex]);
     history.ep = refreshedIndex >= 0
         ? refreshedIndex + 1

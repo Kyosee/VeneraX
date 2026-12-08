@@ -1,5 +1,7 @@
 {
   "zh_CN": {
+    "The last chapter could not be found. Your reading progress has been kept.": "暂时找不到上次阅读的章节，原进度已保留。",
+    "Chapter unavailable": "暂时找不到原章节",
     "Incomplete chapter list": "章节目录不完整，已保留上次追更记录",
     "Missing or ambiguous chapter update IDs": "章节追更标识缺失或重复，已保留上次追更记录",
     "Update detection method": "追更判断方式",
@@ -2269,6 +2271,8 @@
     "This device's data will be uploaded as the latest backup. Other devices get it the next time they sync.": "本机数据会作为最新备份上传。其他设备下次同步时会拿到这份数据。"
   },
   "zh_TW": {
+    "The last chapter could not be found. Your reading progress has been kept.": "暫時找不到上次閱讀的章節，原進度已保留。",
+    "Chapter unavailable": "暫時找不到原章節",
     "Incomplete chapter list": "章節目錄不完整，已保留上次追更記錄",
     "Missing or ambiguous chapter update IDs": "章節追更識別碼缺失或重複，已保留上次追更記錄",
     "Update detection method": "追更判斷方式",

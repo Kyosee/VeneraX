@@ -1,7 +1,7 @@
 part of 'comic_page.dart';
 
 class _ComicChapters extends StatelessWidget {
-  const _ComicChapters({this.history, required this.groupedMode});
+  const _ComicChapters({super.key, this.history, required this.groupedMode});
 
   final History? history;
 

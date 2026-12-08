@@ -71,15 +71,20 @@ class _ReaderImagesState extends State<_ReaderImages> {
     reader._layout = null;
     reader.initImagesPerPage(reader._openingImage ?? 1);
     _placePageOnLoad();
+    reader._loadedChapter = reader.chapter;
   }
 
   @override
   void initState() {
     reader = context.reader;
     // Mode changes reuse the current chapter, including when offline.
-    _loadedImages = !reader.isLoading && reader._openingImage != null
+    _loadedImages =
+        !reader.isLoading &&
+            reader._loadedChapter == reader.chapter &&
+            reader._openingImage != null
         ? reader.images
         : null;
+    reader._loadedChapter = null;
     reader.isLoading = true;
     super.initState();
   }
@@ -121,7 +126,8 @@ class _ReaderImagesState extends State<_ReaderImages> {
             await LocalManager().getImages(
               reader.cid,
               reader.type,
-              reader.chapter,
+              reader.widget.chapters?.ids.elementAtOrNull(reader.chapter - 1) ??
+                  reader.chapter,
             );
         if (images.isEmpty) throw StateError('No local chapter images');
         if (!mounted) return;

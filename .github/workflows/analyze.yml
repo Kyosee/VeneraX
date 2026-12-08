@@ -89,6 +89,14 @@ jobs:
           test/webdav_custom_covers_test.dart
           test/sync_skip_test.dart
           test/history_single_delete_test.dart
+          test/history_chapter_resolution_test.dart
+          test/history_chapter_persistence_test.dart
+          test/history_keep_visibility_test.dart
+          test/reader_history_resume_test.dart
+          test/translation_workspace_history_test.dart
+          test/local_comic_scanner_test.dart
+          test/local_history_synced_copy_test.dart
+          test/comic_details_cache_test.dart
           test/message_dialog_test.dart
           test/favorites_dialog_test.dart
           test/favorite_folder_creation_test.dart

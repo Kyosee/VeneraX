@@ -141,6 +141,7 @@ class ComicDetailsCache {
       'description': details.description,
       'tags': details.tags,
       'chapters': details.chapters?.toJson(),
+      'chaptersComplete': details.chaptersComplete,
       'sourceKey': details.sourceKey,
       'comicId': details.comicId,
       'thumbnails': details.thumbnails,

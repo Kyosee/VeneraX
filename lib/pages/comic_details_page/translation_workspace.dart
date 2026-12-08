@@ -46,6 +46,7 @@ class _SelectPreTranslateChapterState extends State<_SelectPreTranslateChapter>
   Map<String, int> _saved = {};
   Map<String, int> _totals = {};
   var _fetchingPageCounts = false;
+  var _openingReader = false;
   final _taskFor = <String, PreTranslationTask>{};
   final _chapterFor = <String, PreTranslationChapter>{};
   late BuildContext _contentContext;
@@ -626,46 +627,83 @@ class _SelectPreTranslateChapterState extends State<_SelectPreTranslateChapter>
     );
   }
 
-  void _readChapter(int index) {
-    final entries = widget.entries;
-    final chapters = widget.groups == null
-        ? ComicChapters({for (final entry in entries) entry.$1: entry.$2})
-        : ComicChapters.grouped({
-            for (final group in widget.groups!)
-              group.$1: {
-                for (final i in group.$2) entries[i].$1: entries[i].$2,
-              },
-          });
-    final details =
-        ComicDetailsCache().find(widget.sourceKey, widget.cid) ??
-        ComicDetails.fromJson({
-          'title': widget.title,
-          'cover': widget.cover,
-          'comicId': widget.cid,
-          'sourceKey': widget.sourceKey,
-          'tags': <String, List<String>>{},
-        });
-    final history =
-        HistoryManager().find(widget.cid, widget.comicType) ??
-        History.fromModel(model: details, ep: 0, page: 0);
-    final group = widget.groups?.indexWhere((g) => g.$2.contains(index));
-    final chapter = group == null || group < 0
-        ? index + 1
-        : widget.groups![group].$2.indexOf(index) + 1;
-    context.to(
-      () => Reader(
-        type: widget.comicType,
-        cid: widget.cid,
-        name: widget.title,
-        chapters: chapters,
-        history: history,
-        initialChapter: chapter,
-        initialPage: 1,
-        initialChapterGroup: group == null || group < 0 ? null : group + 1,
-        author: details.findAuthor() ?? '',
-        tags: details.plainTags,
-      ),
-    );
+  Future<void> _readChapter(int index) async {
+    if (_openingReader) return;
+    _openingReader = true;
+    try {
+      final eid = widget.entries[index].$1;
+      final downloaded = LocalManager().isInitialized
+          ? LocalManager().find(widget.cid, widget.comicType)
+          : null;
+      final local =
+          downloaded != null &&
+              (widget.comicType == ComicType.local ||
+                  (downloaded.chapters == null && eid == '0') ||
+                  downloaded.downloadedChapters.contains(eid))
+          ? downloaded
+          : null;
+      var details = local == null
+          ? await _loadTranslatedComicDetails(widget.sourceKey, widget.cid)
+          : null;
+      if (!mounted || ModalRoute.of(context)?.isCurrent == false) return;
+      if (details?.chapters == null && details?.chaptersComplete == false) {
+        details = await _loadTranslatedComicDetails(
+          widget.sourceKey,
+          widget.cid,
+          refresh: true,
+        );
+        if (!mounted || ModalRoute.of(context)?.isCurrent == false) return;
+      }
+      if ((local == null && details == null) ||
+          (details?.chapters == null && details?.chaptersComplete == false)) {
+        context.showMessage(message: historyChapterUnavailableMessage.tl);
+        return;
+      }
+      // Translation entries use "0" for chapterless comics and are not a TOC.
+      final chapters = local != null ? local.chapters : details!.chapters;
+      int? chapter;
+      if (chapters == null) {
+        if (eid == '0') chapter = 1;
+      } else {
+        final ids = chapters.ids.toList();
+        if (ids.where((id) => id == eid).length == 1) {
+          chapter = ids.indexOf(eid) + 1;
+        }
+      }
+      if (chapter == null) {
+        context.showMessage(message: historyChapterUnavailableMessage.tl);
+        return;
+      }
+      final history =
+          HistoryManager().find(widget.cid, widget.comicType) ??
+          (local != null
+              ? History.fromModel(model: local, ep: 0, page: 0)
+              : History.fromModel(model: details!, ep: 0, page: 0));
+      await context.to(
+        () => Reader(
+          type: widget.comicType,
+          cid: widget.cid,
+          name: widget.title,
+          chapters: chapters,
+          history: history,
+          initialChapter: chapter,
+          initialPage: 1,
+          author: local?.subtitle ?? details?.findAuthor() ?? '',
+          tags: local?.tags ?? details!.plainTags,
+        ),
+      );
+    } catch (e, s) {
+      Log.error(
+        'Translated Comics',
+        'Failed to open translated chapter: $e',
+        s,
+      );
+      if (mounted && ModalRoute.of(context)?.isCurrent != false) {
+        context.showMessage(message: 'Network error'.tl);
+      }
+    } finally {
+      _openingReader = false;
+    }
   }
 
   String _edition(int index) =>

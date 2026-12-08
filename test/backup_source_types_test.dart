@@ -8,6 +8,7 @@ import 'package:sqlite3/sqlite3.dart';
 import 'package:venera/foundation/app.dart';
 import 'package:venera/foundation/appdata.dart';
 import 'package:venera/foundation/comic_source/comic_source.dart';
+import 'package:venera/foundation/comic_type.dart';
 import 'package:venera/foundation/favorites.dart';
 import 'package:venera/foundation/history.dart';
 import 'package:venera/foundation/image_translation/translation_service.dart';
@@ -41,6 +42,7 @@ void _insert(Database db, String file, int type, {String id = 'incoming'}) {
       'readEpisode': '1,2,4',
       'max_page': 95,
       'chapter_group': 2,
+      'chapter_id': 'chapter-$id',
       'hidden': 1,
     },
     'local_favorite.db' => {
@@ -335,6 +337,10 @@ class BackupFollowFixture extends ComicSource {
         expect(appdata.settings[modesKey], modes);
         expect(ComicSource.find(_source)?.followUpdatesMode, 'chapter');
         expect(ComicSource.find('uninstalled-source'), isNull);
+        expect(
+          HistoryManager().find('device', ComicType.local)!.chapterId,
+          'chapter-device',
+        );
         for (final item in _tables.entries) {
           expect(
             _rows('${root.path}/${item.key}', item.value),
@@ -513,6 +519,12 @@ class BackupFollowFixture extends ComicSource {
         }
         expect(appdata.searchHistory, ['incoming']);
         expect(file.readAsBytesSync(), original);
+        expect(
+          HistoryManager()
+              .find('incoming', ComicType(_source.hashCode))!
+              .chapterId,
+          'chapter-incoming',
+        );
       }
     },
   );
@@ -530,6 +542,10 @@ class BackupFollowFixture extends ComicSource {
           _source.hashCode;
       expect(_rows('${root.path}/${item.key}', item.value), expected);
     }
+    expect(
+      HistoryManager().find('incoming', ComicType(_source.hashCode))!.chapterId,
+      'chapter-incoming',
+    );
   });
 
   for (final includeMap in [false, true]) {

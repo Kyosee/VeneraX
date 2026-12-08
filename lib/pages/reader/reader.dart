@@ -51,6 +51,7 @@ import 'package:venera/foundation/wide_page_split.dart';
 import 'package:venera/network/download.dart';
 import 'package:venera/network/images.dart';
 import 'package:venera/pages/favorites/favorites_page.dart' show addFavorite;
+import 'package:venera/pages/comic_details_page/comic_page.dart';
 import 'package:venera/pages/image_favorites_page/image_favorites_page.dart';
 import 'package:venera/pages/reader/auto_page_turning_button.dart';
 import 'package:venera/pages/reader/auto_scroll_activity.dart';
@@ -260,6 +261,8 @@ class _ReaderState extends State<Reader>
 
   @override
   List<String>? images;
+
+  int? _loadedChapter;
 
   @override
   late ReaderMode mode;
@@ -747,6 +750,10 @@ class _ReaderState extends State<Reader>
   }
 
   void updateHistory() {
+    // A chapter jump changes the target before its images finish loading.
+    if (isLoading || _loadedChapter != chapter || images?.isNotEmpty != true) {
+      return;
+    }
     if (history != null) {
       // page >= maxPage handles both last image page and chapter comments page
       if (page >= maxPage) {
@@ -757,6 +764,7 @@ class _ReaderState extends State<Reader>
         history!.page = galleryLayout.imagesOf(page).$1 + 1;
       }
       history!.maxPage = images?.length ?? 1;
+      history!.chapterId = widget.chapters?.ids.elementAtOrNull(chapter - 1);
       if (widget.chapters?.isGrouped ?? false) {
         int g = 0;
         int c = chapter;
@@ -770,6 +778,7 @@ class _ReaderState extends State<Reader>
       } else {
         history!.readEpisode.add(chapter.toString());
         history!.ep = chapter;
+        history!.group = null;
       }
       history!.time = DateTime.now();
       _updateHistoryTimer?.cancel();
@@ -1214,6 +1223,8 @@ abstract mixin class _ReaderLocation {
 
   bool get isLoading;
 
+  set isLoading(bool value);
+
   String get cid;
 
   ComicType get type;
@@ -1389,6 +1400,8 @@ abstract mixin class _ReaderLocation {
           true) {
         return true;
       }
+      // Invalidate the old content before page's setter can save the new target.
+      isLoading = true;
       chapter = c;
       page = 1;
       _jumpToLastPageOnLoad = toLastPage;

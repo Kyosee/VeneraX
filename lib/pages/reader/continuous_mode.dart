@@ -445,7 +445,7 @@ class _ContinuousModeState extends State<_ContinuousMode>
         final images = await LocalManager().getImages(
           reader.cid,
           reader.type,
-          chapter,
+          reader.widget.chapters?.ids.elementAtOrNull(chapter - 1) ?? chapter,
         );
         if (images.isEmpty) throw StateError('No local chapter images');
         return images;
@@ -487,6 +487,7 @@ class _ContinuousModeState extends State<_ContinuousMode>
     if (reader.chapter != entry.chapter) {
       reader.chapter = entry.chapter;
       reader.images = images;
+      reader._loadedChapter = entry.chapter;
       reader.page = entry.page;
       context.readerScaffold.update();
     } else if (entry.page != reader.page) {
@@ -1987,6 +1988,7 @@ class _ContinuousModeState extends State<_ContinuousMode>
     final targetPage = toLastPage ? images.length : 1;
     reader.chapter = chapter;
     reader.images = images;
+    reader._loadedChapter = chapter;
     reader.page = targetPage;
     context.readerScaffold.update();
     final animate = reader.enablePageAnimation(reader.cid, reader.type);

@@ -1,5 +1,19 @@
 part of 'comic_page.dart';
 
+Future<ComicDetails?> _loadTranslatedComicDetails(
+  String sourceKey,
+  String cid, {
+  bool refresh = false,
+}) async {
+  final cached = ComicDetailsCache().find(sourceKey, cid);
+  if (cached != null && !refresh) return cached;
+  final source = ComicSource.find(sourceKey);
+  if (source?.loadComicInfo == null) return null;
+  final details = (await source!.loadComicInfo!(cid)).data;
+  ComicDetailsCache().update(sourceKey, cid, details);
+  return details;
+}
+
 void openTranslatedChaptersPage(
   BuildContext context,
   StoredTranslationComic comic,
@@ -169,23 +183,18 @@ void openTranslatedChaptersPage(
   }
 
   Future<void> hydrateAndOpen() async {
-    var cached = ComicDetailsCache().find(comic.sourceKey, comic.comicId);
-    if (cached != null) {
-      await open(details: cached);
-      return;
+    ComicDetails? details;
+    try {
+      details = await _loadTranslatedComicDetails(
+        comic.sourceKey,
+        comic.comicId,
+      );
+    } catch (e, s) {
+      Log.error('Translated Comics', 'Failed to load comic metadata: $e', s);
     }
-    var source = ComicSource.find(comic.sourceKey);
-    if (source?.loadComicInfo != null) {
-      try {
-        var details = (await source!.loadComicInfo!(comic.comicId)).data;
-        ComicDetailsCache().update(comic.sourceKey, comic.comicId, details);
-        await open(details: details);
-        return;
-      } catch (e, s) {
-        Log.error('Translated Comics', 'Failed to load comic metadata: $e', s);
-      }
+    if (context.mounted && ModalRoute.of(context)?.isCurrent != false) {
+      await open(details: details);
     }
-    await open();
   }
 
   unawaited(hydrateAndOpen());

@@ -751,7 +751,8 @@ class ComicStateRepository {
   }
 
   String? _chapterTitleAt(ComicChapters chapters, History history) {
-    return chapters.titleAt(history.ep, group: history.group);
+    final chapter = history.resolveChapter(chapters);
+    return chapter == null ? null : chapters.titleAt(chapter);
   }
 
   String? _latestChapterTitleFallbackFor(Comic comic) {
