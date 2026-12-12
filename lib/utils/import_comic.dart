@@ -60,6 +60,7 @@ class ImportComic {
     String? current,
     LoadingDialogController? dialog,
   }) {
+    if (onProgress == null && dialog == null) return;
     final progress = ImportComicProgress(
       phase.tlParams({'done': done, 'total': total}),
       done: done,
@@ -100,22 +101,30 @@ class ImportComic {
 
   /// Selects one file and routes it to the matching comic importer.
   Future<bool> files() async {
-    var file = await selectFile(
-      ext: ['cbz', 'zip', '7z', 'cb7', 'pdf', 'venera_comics'],
-    );
-    if (file == null) return false;
-    final ext = file.path.split('.').last.toLowerCase();
-    if (ext == 'pdf') return pdfFile(File(file.path));
-    if (ext == 'venera_comics') {
-      try {
-        await importVeneraComics(File(file.path));
-        return true;
-      } catch (e) {
-        App.rootContext.showMessage(message: e.toString());
-        return false;
-      }
+    _report('Preparing', 0, 0);
+    final FileSelectResult? file;
+    try {
+      file = await selectFile(
+        ext: ['cbz', 'zip', '7z', 'cb7', 'pdf', 'venera_comics'],
+      );
+    } catch (error, stack) {
+      Log.error('Import Comic', error.toString(), stack);
+      App.rootContext.showMessage(
+        message: (diskFullMessageKey(error) ?? 'Failed to read local files').tl,
+      );
+      return false;
     }
-    return cbzFile(File(file.path));
+    if (file == null) return false;
+    try {
+      final source = File(file.path);
+      return switch (file.name.split('.').last.toLowerCase()) {
+        'pdf' => await pdfFile(source),
+        'venera_comics' => await _importBundles([source]),
+        _ => await cbzFile(source),
+      };
+    } finally {
+      await file.release();
+    }
   }
 
   Future<bool> pdfFile(File file) async {
@@ -193,34 +202,50 @@ class ImportComic {
   /// Imports every .venera_comics file found directly inside [dir]. Pairs with
   /// the per-comic export (issue #54): re-importing an export folder works.
   Future<bool> multipleVeneraComicsFromDir(Directory dir) async {
-    var files = (await dir.list().toList())
+    final files = (await dir.list().toList())
         .whereType<File>()
         .where((e) => e.name.toLowerCase().endsWith('.venera_comics'))
         .toList();
-    if (files.isEmpty) {
-      App.rootContext.showMessage(message: "No valid comics found".tl);
-      return false;
-    }
-    var controller = showLoadingDialog(App.rootContext, allowCancel: false);
-    var total = 0;
-    for (var i = 0; i < files.length; i++) {
-      _report(
-        _importingPhase,
-        i,
-        files.length,
-        current: files[i].name,
-        dialog: controller,
-      );
+    return _importBundles(files);
+  }
+
+  Future<bool> _importBundles(List<File> files) async {
+    var imported = 0;
+    String? failure;
+    final timer = Stopwatch()..start();
+    for (final (index, file) in files.indexed) {
+      _report('Extracting', index, files.length > 1 ? files.length : 0,
+          current: files.length > 1 ? file.name : null);
       try {
-        total += await importVeneraComics(files[i]);
-      } catch (e, s) {
-        Log.error("Import Comic", e.toString(), s);
+        await importVeneraComics(
+          file,
+          onFileProgress: (done, total, title) {
+            if (total == 0) return;
+            if (done != 0 && done < total && timer.elapsedMilliseconds < 250) {
+              return;
+            }
+            timer.reset();
+            _report(_copyingPhase, done, total, current: title);
+          },
+          onProgress: (done, total) {
+            imported++;
+            _report(_addingPhase, done, total);
+          },
+          onTranslations: () => _report('Importing translations', 0, 0),
+        );
+      } catch (error, stack) {
+        Log.error('Import Comic', error.toString(), stack);
+        failure = diskFullMessageKey(error) ?? 'Import failed';
+        if (failure == 'Not enough storage space') break;
       }
     }
-    controller.close();
-    App.rootContext.showMessage(
-        message: "Imported @a comics".tlParams({'a': total}));
-    return true;
+    final messages = [
+      if (imported > 0) 'Imported @a comics'.tlParams({'a': imported}),
+      if (failure != null) failure.tl,
+      if (imported == 0 && failure == null) 'No valid comics found'.tl,
+    ];
+    App.rootContext.showMessage(message: messages.join('\n'));
+    return imported > 0 && failure == null;
   }
 
   Future<bool> ehViewer() async {
@@ -447,10 +472,8 @@ class ImportComic {
           current: entry.name,
           dialog: controller,
         );
-        var stat = await entry.stat();
         var result = await _checkSingleComic(
           entry,
-          createTime: stat.modified,
           useRelativePath: true,
         );
         if (result != null) {

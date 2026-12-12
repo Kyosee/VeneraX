@@ -7,9 +7,12 @@ import 'dart:ui' as ui;
 import 'package:archive/archive_io.dart';
 import 'package:ffi/ffi.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart' show MaterialApp, Scaffold;
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart';
+import 'package:venera/components/components.dart' show OverlayWidget;
 import 'package:venera/foundation/app.dart';
 import 'package:venera/foundation/appdata.dart';
 import 'package:venera/foundation/comic_cover_store.dart';
@@ -20,14 +23,18 @@ import 'package:venera/foundation/image_translation/translation_store.dart';
 import 'package:venera/foundation/image_translation/translation_types.dart';
 import 'package:venera/foundation/js_engine.dart';
 import 'package:venera/foundation/local.dart';
+import 'package:venera/utils/import_comic.dart';
+import 'package:venera/utils/local_comic_scanner.dart';
 import 'package:venera/utils/translations.dart';
 import 'package:venera/utils/venera_comics.dart';
 
 final class _SafIO extends IOOverrides {
-  _SafIO(this.safRoot, this.storageRoot);
+  _SafIO(this.safRoot, this.storageRoot, {this.keepDirectoryUri = false});
 
   final String safRoot;
   final String storageRoot;
+  final bool keepDirectoryUri;
+  String? failWriteOnce;
 
   String _resolve(String path) {
     if (!path.startsWith('android:')) return path;
@@ -39,11 +46,75 @@ final class _SafIO extends IOOverrides {
   }
 
   @override
-  File createFile(String path) => super.createFile(_resolve(path));
+  File createFile(String path) {
+    final file = super.createFile(_resolve(path));
+    if (path.startsWith('android:') && file.path == failWriteOnce) {
+      failWriteOnce = null;
+      return _FailWrite(file);
+    }
+    return file;
+  }
 
   @override
-  Directory createDirectory(String path) =>
-      super.createDirectory(_resolve(path));
+  Directory createDirectory(String path) {
+    final backing = super.createDirectory(_resolve(path));
+    return keepDirectoryUri && path.startsWith('android:')
+        ? _DocumentDirectory(path, backing)
+        : backing;
+  }
+}
+
+class _FailWrite extends Fake implements File {
+  _FailWrite(this.backing);
+  final File backing;
+
+  @override
+  Future<bool> exists() => backing.exists();
+
+  @override
+  Future<File> create({bool recursive = false, bool exclusive = false}) =>
+      backing.create(recursive: recursive, exclusive: exclusive);
+
+  @override
+  Future<FileSystemEntity> delete({bool recursive = false}) =>
+      backing.delete(recursive: recursive);
+
+  @override
+  Future<RandomAccessFile> open({FileMode mode = FileMode.read}) {
+    if (mode == FileMode.write) throw const FileSystemException('No space');
+    return backing.open(mode: mode);
+  }
+}
+
+class _DocumentDirectory extends Fake implements Directory {
+  _DocumentDirectory(this.path, this.backing);
+
+  @override
+  final String path;
+  final Directory backing;
+
+  @override
+  Future<FileStat> stat() => throw UnimplementedError();
+
+  @override
+  bool existsSync() => backing.existsSync();
+
+  @override
+  Future<bool> exists() => backing.exists();
+
+  @override
+  void createSync({bool recursive = false}) =>
+      backing.createSync(recursive: recursive);
+
+  @override
+  Future<Directory> create({bool recursive = false}) async {
+    await backing.create(recursive: recursive);
+    return this;
+  }
+
+  @override
+  Stream<FileSystemEntity> list({bool recursive = false, bool followLinks = true}) =>
+      backing.list(recursive: recursive, followLinks: followLinks);
 }
 
 void main() {
@@ -766,13 +837,138 @@ void main() {
       try {
         await IOOverrides.runWithIOOverrides(
           () => expectRestoredPages(comic, file),
-          _SafIO(safRoot, library.path),
+          _SafIO(safRoot, library.path, keepDirectoryUri: true),
         );
       } finally {
         LocalManager().path = previousPath;
       }
     },
   );
+
+  test('a failed SAF overwrite restores the original page and clears staging', () async {
+    final comic = await fixture();
+    final archive = await exportVeneraComics([comic], includeTranslations: false);
+    const safRoot = 'android://sd:Backup';
+    final storage = await root.createTemp('saf-');
+    final original = File(p.join(storage.path, '${comic.id}_0', 'cover.png'));
+    await original.create(recursive: true);
+    await original.writeAsBytes(pages.last);
+    final previousPath = LocalManager().path;
+    LocalManager().path = safRoot;
+    try {
+      final overrides = _SafIO(safRoot, storage.path, keepDirectoryUri: true)
+        ..failWriteOnce = original.path;
+      await expectLater(
+        IOOverrides.runWithIOOverrides(() => importVeneraComics(archive), overrides),
+        throwsA(isA<FileSystemException>()),
+      );
+      expect(await original.readAsBytes(), pages.last);
+      expect(original.parent.listSync(), hasLength(1));
+      expect(LocalManager().find(comic.id, comic.comicType), isNull);
+      expect(cache.listSync().map((file) => file.path), [archive.path]);
+    } finally {
+      LocalManager().path = previousPath;
+    }
+  });
+
+  test('restoring downloads tolerates SAF directories without stat', () async {
+    final comic = await fixture();
+    final dir = _DocumentDirectory(
+      'android://sd:Library/${comic.id}',
+      Directory(comic.baseDir),
+    );
+    final result = await scanLocalComicDirectory(dir, useRelativePath: true);
+    expect(result?.directory, comic.id);
+    expect(result?.cover, 'cover.png');
+  });
+
+  test('merged imports do not stage later books in the cache', () async {
+    final comics = [await fixture(), await fixture(chapters: true)];
+    final bundle = await exportVeneraComics(comics, includeTranslations: false);
+    final progress = <int>[];
+    final copies = <(int, int, String)>[];
+    final restored = await importVeneraComics(
+      bundle,
+      onFileProgress: (done, total, title) {
+        copies.add((done, total, title));
+        if (done > 0) {
+          expect(cache.listSync(recursive: true).whereType<File>().length, 1);
+        }
+      },
+      onProgress: (done, total) {
+        expect(total, 2);
+        progress.add(done);
+        expect(
+          cache.listSync(recursive: true).whereType<File>().where(
+            (file) => file.path.endsWith('.png'),
+          ),
+          isEmpty,
+        );
+      },
+    );
+    expect(restored, 2);
+    expect(progress, [1, 2]);
+    expect(copies, [
+      for (var done = 0; done <= 3; done++) (done, 3, comics.first.title),
+      for (var done = 0; done <= 2; done++) (done, 2, comics.last.title),
+    ]);
+    expect(cache.listSync().map((file) => file.path), [bundle.path]);
+  });
+
+  testWidgets('Android picker keeps the handle open and releases failed copies',
+      (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      navigatorKey: App.rootNavigatorKey,
+      builder: (_, child) => OverlayWidget(child!),
+      home: const Scaffold(),
+    ));
+    const channel = MethodChannel('venera/select_file');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final progress = <ImportComicProgress>[];
+    final importer = ImportComic(onProgress: progress.add);
+    final released = <String>[];
+    final source = File(p.join(cache.path, '42'));
+    final temporary = File(p.join(cache.path, 'temporary.venera_comics'));
+    var useCopy = false;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'releaseComicFile') {
+        released.add(call.arguments as String);
+        return null;
+      }
+      expect(call.method, 'selectComicFile');
+      return {
+        'name': 'backup.VENERA_COMICS',
+        'path': useCopy ? temporary.path : source.path,
+        if (useCopy) 'temporary': true else 'descriptor': true,
+      };
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    await tester.runAsync(() async {
+      final comic = await fixture();
+      final bundle = await exportVeneraComics([comic], includeTranslations: false);
+      await bundle.rename(source.path);
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      try {
+        expect(await importer.files(), isTrue);
+        expect(released, [source.path]);
+        expect(await source.exists(), isTrue);
+        expect(progress.any((step) => step.current == comic.title && step.value == 1), isTrue);
+        expect(LocalManager().find(comic.id, comic.comicType), isNotNull);
+        useCopy = true;
+        await temporary.writeAsString('not a zip');
+        expect(await importer.files(), isFalse);
+        expect(await temporary.exists(), isFalse);
+        expect(cache.listSync().map((file) => file.path), [source.path]);
+      } finally {
+        debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      }
+    });
+    debugDefaultTargetPlatformOverride = null;
+    addTearDown(() => debugDefaultTargetPlatformOverride = TargetPlatform.windows);
+    await tester.pump();
+    expect(find.text('Import failed'.tl), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+  });
 
   test(
     'chapterless root pages survive without replacing generated metadata',

@@ -525,12 +525,22 @@ Future<FileSelectResult?> selectFile({required List<String> ext}) async {
           mimeType = "*/*";
         }
       }
-      var filePath = await selectFileChannel.invokeMethod(
-        "selectFile",
+      final result = await selectFileChannel.invokeMethod(
+        ext.contains('venera_comics') ? 'selectComicFile' : 'selectFile',
         mimeType,
       );
-      if (filePath == null) return null;
-      file = FileSelectResult(filePath);
+      if (result == null) return null;
+      if (result case {'path': String path, 'name': String name}) {
+        file = FileSelectResult._comic(path, name, () async {
+          if (result['descriptor'] == true) {
+            await selectFileChannel.invokeMethod<void>('releaseComicFile', path);
+          } else if (result['temporary'] == true) {
+            await File(path).deleteIgnoreError();
+          }
+        });
+      } else {
+        file = FileSelectResult(result as String);
+      }
     } else {
       var xFile = await file_selector.openFile(
         acceptedTypeGroups: <file_selector.XTypeGroup>[typeGroup],
@@ -538,9 +548,10 @@ Future<FileSelectResult?> selectFile({required List<String> ext}) async {
       if (xFile == null) return null;
       file = FileSelectResult(xFile.path);
     }
-    if (!ext.contains(file.path.split(".").last.toLowerCase())) {
+    if (!ext.contains(file.name.split(".").last.toLowerCase())) {
+      await file.release();
       App.rootContext.showMessage(
-        message: "Invalid file type: ${file.path.split(".").last}",
+        message: "Invalid file type: ${file.name.split(".").last}",
       );
       return null;
     }
@@ -701,6 +712,8 @@ String? diskFullMessageKey(Object error) {
 
 class FileSelectResult {
   final String path;
+  final String name;
+  final Future<void> Function()? _release;
 
   static final _finalizer = Finalizer<String>((path) {
     if (path.startsWith(App.cachePath)) {
@@ -708,8 +721,14 @@ class FileSelectResult {
     }
   });
 
-  FileSelectResult(this.path) {
+  FileSelectResult(this.path) : name = p.basename(path), _release = null {
     _finalizer.attach(this, path);
+  }
+
+  FileSelectResult._comic(this.path, this.name, this._release);
+
+  Future<void> release() async {
+    await _release?.call();
   }
 
   Future<void> saveTo(String path) async {
@@ -719,6 +738,4 @@ class FileSelectResult {
   Future<Uint8List> readAsBytes() {
     return File(path).readAsBytes();
   }
-
-  String get name => File(path).name;
 }

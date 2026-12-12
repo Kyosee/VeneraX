@@ -118,6 +118,13 @@ Future<LocalComic?> scanLocalComicDirectory(
   final storedDirectory =
       previous?.directory ??
       (useRelativePath ? directory.name : directory.path);
+  if (useRelativePath && createTime == null && previous == null) {
+    try {
+      createTime = (await directory.stat()).modified;
+    } on UnimplementedError {
+      createTime = null;
+    }
+  }
 
   return LocalComic(
     id: id ?? previous?.id ?? '0',

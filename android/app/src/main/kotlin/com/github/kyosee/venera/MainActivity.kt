@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.os.ParcelFileDescriptor
 import android.os.PowerManager
 import android.provider.Settings
 import android.util.Log
@@ -33,12 +34,16 @@ import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugins.GeneratedPluginRegistrant
 import java.io.File
 import java.io.FileOutputStream
+import java.io.RandomAccessFile
 import java.util.concurrent.atomic.AtomicInteger
 
 class MainActivity : FlutterFragmentActivity() {
     private val rotationTransition = FlutterRotationTransition(this, { flutterEngine?.renderer })
+    private val comicFiles = mutableMapOf<String, ParcelFileDescriptor>()
 
     override fun onDestroy() {
+        comicFiles.values.forEach { runCatching { it.close() } }
+        comicFiles.clear()
         rotationTransition.dispose()
         super.onDestroy()
     }
@@ -288,8 +293,13 @@ class MainActivity : FlutterFragmentActivity() {
 
         val selectFileChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "venera/select_file")
         selectFileChannel.setMethodCallHandler { req, res ->
-            val mimeType = req.arguments<String>()
-            openFile(res, mimeType!!)
+            if (req.method == "releaseComicFile") {
+                val descriptor = comicFiles.remove(req.arguments<String>())
+                runCatching { descriptor?.close() }
+                res.success(null)
+            } else {
+                openFile(res, req.arguments<String>()!!, req.method == "selectComicFile")
+            }
         }
 
         // 下载保活：Flutter 端经此通道按需拉起/停止前台服务，并协商通知权限。
@@ -716,7 +726,7 @@ class MainActivity : FlutterFragmentActivity() {
         }
     }
 
-    private fun openFile(result: MethodChannel.Result, mimeType: String) {
+    private fun openFile(result: MethodChannel.Result, mimeType: String, comic: Boolean) {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
         intent.addCategory(Intent.CATEGORY_OPENABLE)
         intent.type = mimeType
@@ -739,6 +749,10 @@ class MainActivity : FlutterFragmentActivity() {
             val fileName = file.name
             if (fileName == null) {
                 result.success(null)
+                return@startContractForResult
+            }
+            if (comic && fileName.endsWith(".venera_comics", ignoreCase = true)) {
+                openComicArchive(uri, fileName, result)
                 return@startContractForResult
             }
             if(hasStoragePermission()) {
@@ -772,6 +786,48 @@ class MainActivity : FlutterFragmentActivity() {
                 }
             }.start()
         }
+    }
+
+    private fun openComicArchive(uri: Uri, name: String, result: MethodChannel.Result) {
+        Thread {
+            val descriptor = runCatching { contentResolver.openFileDescriptor(uri, "r") }.getOrNull()
+            if (descriptor != null) {
+                val path = "/proc/self/fd/${descriptor.fd}"
+                val readable = runCatching {
+                    descriptor.statSize > 0 && RandomAccessFile(path, "r").use {
+                        it.seek(it.length() - 1)
+                        it.read() >= 0
+                    }
+                }.getOrDefault(false)
+                if (readable) {
+                    runOnUiThread {
+                        if (isDestroyed) {
+                            runCatching { descriptor.close() }
+                        } else {
+                            comicFiles[path] = descriptor
+                            result.success(mapOf("path" to path, "name" to name, "descriptor" to true))
+                        }
+                    }
+                    return@Thread
+                }
+                runCatching { descriptor.close() }
+            }
+            var temporary: File? = null
+            try {
+                val copy = File.createTempFile("comic_", ".venera_comics", cacheDir)
+                temporary = copy
+                requireNotNull(contentResolver.openInputStream(uri)).use { input ->
+                    copy.outputStream().use { output -> input.copyTo(output, 1024 * 1024) }
+                }
+                runOnUiThread {
+                    if (isDestroyed) copy.delete()
+                    else result.success(mapOf("path" to copy.path, "name" to name, "temporary" to true))
+                }
+            } catch (error: Exception) {
+                temporary?.delete()
+                result.error("copy error", error.message, null)
+            }
+        }.start()
     }
 
     companion object {
