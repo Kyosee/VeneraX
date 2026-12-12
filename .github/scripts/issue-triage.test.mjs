@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { parseReport, managedComment, knowledge, validateAnswer, askModel, failureReason, run, READY, WAITING, MARKER } from './issue-triage.mjs';
+import { parseReport, trackingTopic, managedComment, knowledge, validateAnswer, askModel, failureReason, run, READY, WAITING, MARKER } from './issue-triage.mjs';
 
 const FIELDS = {
   '实际发生了什么？ / What happened?': '切回竖屏后图片拉伸一秒。',
@@ -55,6 +55,39 @@ function fixture(text = body()) {
   return { issue, comments, events, writes, requests, context, github, reply, touch, intakeQueries, recentIssues,
     go: (env = {}, fetchOverride = fetchImpl) => run({ github, context, env, fetchImpl: fetchOverride, now: Date.parse(issue.updated_at) }) };
 }
+
+test('route comic lettering reports without relying on a provider or user-supplied issue numbers', () => {
+  for (const title of ['AI翻译嵌字问题', '繁轉簡後氣泡裡的字體不一', 'OCR 漏字', '翻译消字残留',
+    'Translated dialogue overlaps', 'OCR misses characters', 'Reflow saved translations', '原字没有擦掉，译文重叠']) {
+    assert.equal(trackingTopic({ title }), 'translation-layout', title);
+  }
+  for (const title of ['下载 OCR 模型失败', '翻译接口超时', 'AI translation library layout', '翻译设置页字体太小',
+    '导出翻译漫画，包含嵌字和消字', 'API timeout with OCR', 'Part of #412', '同步失败', '模型下载后排版失败']) {
+    assert.equal(trackingTopic({ title }, 'translation-layout'), undefined, title);
+  }
+  assert.equal(trackingTopic({ title: '预翻译缺少翻译', body: '智能遮挡的帮助，缺少翻译。' }), undefined);
+  assert.equal(trackingTopic({ title: '识别异常', body: '### 问题分类 / Category\n图片翻译 / Image translation\n\n### 实际发生了什么？\n竖排漏字' }), 'translation-layout');
+  assert.equal(trackingTopic({ title: 'AI 翻译', body: '> 竖排漏字\n```\n消字\n```\n`嵌字`' }), undefined);
+  assert.equal(trackingTopic({ title: '翻译问题' }, undefined, '气泡内文字错位'), 'translation-layout');
+  for (const extra of [{ number: 412 }, { locked: true }, { pull_request: {} }, { user: { type: 'Bot' } },
+    { body: '### What happened?\nfirst\n### What happened?\nsecond' }, { body: '账号: alice' }]) {
+    assert.equal(trackingTopic({ title: '翻译排版', ...extra }), undefined);
+  }
+});
+
+test('the existing triage request can suggest a configured topic, never a parent number', async () => {
+  const f = fixture();
+  const result = await f.go(ENV, async () => Response.json({ choices: [{ message: {
+    content: JSON.stringify({ ...answer, tracking: 'translation-layout' }),
+  } }] }));
+  assert.equal(result, 'translation-layout');
+  assert.equal(trackingTopic({ title: '译文印在角色的脸上' }, result), 'translation-layout');
+  assert.equal(trackingTopic({ title: 'WebDAV 失败' }, result), undefined);
+  assert.throws(() => validateAnswer({ ...answer, tracking: '412' }, []));
+  assert.throws(() => validateAnswer({ ...answer, tracking: null }, []));
+  const tracker = fixture(); tracker.context.payload.issue.number = 412;
+  await tracker.go(ENV); assert.deepEqual(tracker.writes, []); assert.deepEqual(tracker.requests, []);
+});
 
 test('parses current forms, optional attachments and multiple platforms', () => {
   const p = parseReport(body({ '应用平台 / App platform': 'Android, Windows, linux' }));

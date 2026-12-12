@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { isTracker, trackers } from './issue-topics.mjs';
 
 export const MARKER = '<!-- venerax-triage:';
 export const READY = 'status: triage';
@@ -62,7 +63,7 @@ function sensitiveText(value = '') {
   return false;
 }
 
-function narrativeText(text = '') {
+export function narrativeText(text = '') {
   let fence;
   const lines = [];
   for (const line of plain(text).split('\n')) {
@@ -139,8 +140,17 @@ export function parseReport(body = '', title = '', supplements = []) {
   const missing = duplicate ? [] : required.filter(k => !fields[k] || EMPTY.test(fields[k]));
   if (!duplicate && type === 'bug' && /^(?:最新版(?:本)?|最新|latest(?: version)?|up.to.date)[.!。\s]*$/i.test(fields.version ?? '') && !missing.includes('version')) missing.push('version');
   if (conflict && !missing.includes('platform')) missing.push('platform');
-  return { type, fields, zh, languageSample: narrative.slice(0, 600), platforms: conflict || duplicate ? [] : [...new Set(platforms)], missing, duplicate,
+  return { type, fields, zh, narrative, languageSample: narrative.slice(0, 600), platforms: conflict || duplicate ? [] : [...new Set(platforms)], missing, duplicate,
     sensitive: sensitiveText(body) || sensitiveText(title) || /security|安全问题/i.test(fields.category ?? '') };
+}
+
+export function trackingTopic(issue, suggestion, supplement = '') {
+  if (isTracker(issue.number) || issue.pull_request || issue.locked || issue.user?.type === 'Bot') return;
+  const report = parseReport(issue.body ?? '', issue.title);
+  if (report.sensitive || report.duplicate || sensitiveText(supplement)) return;
+  const text = [narrativeText(issue.title), report.narrative, narrativeText(supplement)].join('\n').normalize('NFKC');
+  const matches = trackers.filter(t => t.matches(text, report.fields.category ?? '', suggestion === t.topic));
+  return matches.length === 1 ? matches[0].topic : undefined;
 }
 
 function blocks(text, path, repo, ref, splitNumbered = false) {
@@ -190,7 +200,8 @@ export async function knowledge(report, text, repo, ref, root = ROOT) {
 }
 
 export function validateAnswer(value, docs) {
-  if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(k => !['summary', 'questions', 'answer', 'sources'].includes(k))) throw new Error('Invalid AI result');
+  if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(k => !['summary', 'questions', 'answer', 'sources', 'tracking'].includes(k))) throw new Error('Invalid AI result');
+  if (value.tracking !== undefined && value.tracking !== 'none' && !trackers.some(t => t.topic === value.tracking)) throw new Error('Invalid AI result');
   const valid = (s, max) => typeof s === 'string' && s.length <= max && !/[<>@]|https?:|www\.|```|\]\s*\(|\b[\w-]+\.[a-z]{2,24}(?:[\/\s]|$)/i.test(s) && !sensitiveText(s);
   if (!valid(value.summary, 180) || !value.summary.trim() || !valid(value.answer, 450) ||
       !Array.isArray(value.questions) || value.questions.length > 2 || value.questions.some(q => !valid(q, 140)) ||
@@ -357,7 +368,7 @@ async function withinIntakeLimit(github, repo, issue, now) {
 
 export async function run({ github, context, env = process.env, root = ROOT, fetchImpl = fetch, now = Date.now() }) {
   const payload = context.payload;
-  if (payload.issue?.pull_request || !payload.issue || payload.sender?.type === 'Bot') return;
+  if (payload.issue?.pull_request || !payload.issue || isTracker(payload.issue.number) || payload.sender?.type === 'Bot') return;
   const target = { ...context.repo, issue_number: payload.issue.number };
   let issue = (await github.rest.issues.get(target)).data;
   if (issue.state !== 'open' || issue.locked) return;
@@ -468,6 +479,7 @@ export async function run({ github, context, env = process.env, root = ROOT, fet
     state.ai = ai;
     state.references = documents.documents.filter(d => ai.sources.includes(d.id)).map(({ id, url }) => ({ id, url }));
     await publish(render(report, state, ai, documents.documents));
+    return ai.tracking;
   } catch (error) {
     // Never log provider responses, report text, URLs or credentials.
     console.log(`AI triage unavailable (${failureReason(error)}); rule-based intake remains active. Check the API configuration and provider status.`);
