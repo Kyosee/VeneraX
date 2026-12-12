@@ -303,10 +303,10 @@ jobs:
     if: ${{ github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'windows' || (inputs.platform == 'mobile-preview' && inputs.preview_windows) || inputs.platform == 'android-windows-preview' }}
     steps:
       - uses: actions/checkout@v7
-      - name: install dependencies
-        run: | 
-          choco install yq -y
-          pip install httpx
+      # flutter-action extracts the stable Windows SDK with unzip.
+      - name: Install yq and unzip for Flutter
+        run: choco install yq unzip -y --no-progress
+      - run: pip install httpx
       - name: Install Inno Setup
         run: choco install innosetup --no-progress
       - name: Prepare Rust for Windows x64 OCR
@@ -323,13 +323,14 @@ jobs:
         continue-on-error: true
         run: python .github/scripts/desktop_build_timings.py --prepare-windows
       - name: build
+        id: windows_build
         run: |
           flutter pub get
           python windows/build.py
       - name: Verify OCR in the portable, installed and updated app
         run: python windows/verify_ocr_packages.py
       - name: Report native project timings
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.windows_build.outcome != 'skipped' }}
         continue-on-error: true
         run: python .github/scripts/desktop_build_timings.py
       - uses: actions/upload-artifact@v7
