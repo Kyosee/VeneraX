@@ -4,6 +4,31 @@
 
 [中文](CHANGELOG.md) | English
 
+## [v3.0.5](https://github.com/Kyosee/VeneraX/releases/tag/v3.0.5) - 2026-12-12
+
+### Added
+- Open Settings → About & help → Version and updates → Changelog to read notes for your installed version offline. Select the version at the top to browse earlier stable releases.
+- With AI translation enabled, long-press Pre-translate on the comic details page, open Glossary and tap the import button at the top to import terms from another comic or a file. Comics can also share a glossary to keep names and terminology consistent. (#405)
+- When creating a favorites folder, Folder position defaults to First at this level. You can choose Last at this level or, in local favorites, place it after the selected folder at the same level. (#407)
+
+### Changed
+- Each glossary can store and search up to 10,000 terms. Each translation uses only terms found in the original text, up to 80 at a time. (#405)
+- Android no longer unpacks an entire large comic archive to internal storage before import. You can follow extraction, copying and library progress, and importing to SD cards is more reliable. (#409)
+- On iPhone and iPad, use Local → Import → Import files to select multiple PDFs or comic archives at once. Successfully imported comics stay in your library even if other files fail. (#410)
+- Clearer messages explain how to retry when a source is temporarily unavailable or a page cannot be displayed. (#402)
+
+### Fixed
+- Fixed resuming from history opening the wrong chapter after chapters were inserted, reordered or regrouped. If the original chapter cannot be found, your progress is preserved and you can choose another chapter. (#408)
+- Fixed a blank, unresponsive screen after signing in to a comic source through its website. (#404)
+- Fixed PDF volumes being skipped when importing a ZIP or folder. Each PDF is added as a separate comic. Folder selection on iPad has also been improved. (#410)
+- Fixed the chapter list sometimes failing to display after chapter groups changed.
+- Fixed repeated loading when continuous reading reached an empty chapter. You can now retry directly.
+- Fixed some local comic covers not appearing in history or on the details page.
+- Fixed excess space below comic titles on phones that left less room for other comic details.
+- Settings → Appearance & layout now shows Layout and navigation directly, so you can find Home Page Layout and related options without searching.
+
+**Full Changelog**: https://github.com/Kyosee/VeneraX/compare/v3.0.4...v3.0.5
+
 ## [v3.0.4](https://github.com/Kyosee/VeneraX/releases/tag/v3.0.4) - 2026-12-04
 
 ### Added
