@@ -2,10 +2,13 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
-import 'package:archive/archive_io.dart' show ZipDecoder;
+import 'package:archive/archive_io.dart' show Archive, ArchiveFile, ZipDecoder, ZipEncoder;
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart' show MaterialApp, Scaffold;
+import 'package:flutter/services.dart';
 import 'package:flutter_saf/flutter_saf.dart' show AndroidFile;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:venera/components/components.dart' show OverlayWidget;
 import 'package:venera/foundation/app.dart';
 import 'package:venera/foundation/appdata.dart';
 import 'package:venera/foundation/comic_source/comic_source.dart';
@@ -13,10 +16,13 @@ import 'package:venera/foundation/comic_type.dart';
 import 'package:venera/foundation/js_engine.dart';
 import 'package:venera/foundation/local.dart';
 import 'package:venera/utils/cbz.dart';
+import 'package:venera/utils/import_comic.dart';
 import 'package:venera/utils/io.dart' show overrideIO;
+import 'package:venera/utils/translations.dart';
 import 'package:zip_flutter/zip_flutter.dart';
 
 import 'fixtures/avif_page.dart';
+import 'fixtures/pdf_fixture.dart';
 
 class _SafArchive extends Fake implements AndroidFile {
   _SafArchive(this.path, this.contents);
@@ -46,6 +52,8 @@ void main() {
     App.dataPath = root.path;
     App.cachePath = (await Directory('${root.path}/cache').create()).path;
     await appdata.init();
+    await AppTranslation.init();
+    appdata.settings['language'] = 'en-US';
     await JsEngine().init();
     await ComicSourceManager().init();
     await LocalManager().init();
@@ -59,6 +67,207 @@ void main() {
     App.dataPath = previousDataPath;
     App.cachePath = previousCachePath;
     debugDefaultTargetPlatformOverride = previousTarget;
+  });
+
+  Future<Directory> pdfVolumes(String name) async {
+    final folder = await Directory('${root.path}/$name').create();
+    for (var volume = 8; volume > 0; volume--) {
+      await File('${folder.path}/分册#$volume.PDF')
+          .writeAsBytes(pdfFixture(pageCount: 2));
+    }
+    return folder;
+  }
+
+  Future<void> showImportHost(WidgetTester tester) async {
+    addTearDown(() => debugDefaultTargetPlatformOverride = TargetPlatform.windows);
+    await tester.pumpWidget(MaterialApp(
+      navigatorKey: App.rootNavigatorKey,
+      builder: (_, child) => OverlayWidget(child!),
+      home: const Scaffold(),
+    ));
+  }
+
+  testWidgets('iOS imports eight PDF volumes from one ZIP in order', (tester) async {
+    await showImportHost(tester);
+    const channel = MethodChannel('plugins.flutter.io/file_selector');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final archive = File('${root.path}/合集.zip');
+    messenger.setMockMethodCallHandler(channel, (call) async => [archive.path]);
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    await tester.runAsync(() async {
+      final input = Archive();
+      for (var volume = 8; volume > 0; volume--) {
+        input.addFile(ArchiveFile.bytes('合集/卷#$volume.PDF', pdfFixture(pageCount: 2)));
+      }
+      input.addFile(ArchiveFile.string('__MACOSX/合集/._卷#1.PDF', 'metadata'));
+      await archive.writeAsBytes(ZipEncoder().encode(input));
+      final before = LocalManager().count;
+      final progress = <ImportComicProgress>[];
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      try {
+        expect(await ImportComic(onProgress: progress.add).files(), isTrue);
+        expect(LocalManager().count, before + 8);
+        expect(progress.where((step) => step.message == 'Converting PDF 100%')
+            .map((step) => step.current), [
+          for (var number = 1; number <= 8; number++) '卷#$number.PDF',
+        ]);
+        for (var number = 1; number <= 8; number++) {
+          final comic = LocalManager().findByName('卷#$number')!;
+          final pages = await LocalManager().getImagesForComic(comic, 1);
+          expect(pages, hasLength(2));
+          expect(pages.first, endsWith('1.png'));
+          expect(pages.last, endsWith('2.png'));
+          expect(await comic.coverFile.length(), greaterThan(0));
+        }
+        expect(Directory(App.cachePath).listSync(), isEmpty);
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+    });
+    await tester.pump();
+    expect(find.text('Imported 8 comics'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets('iOS folder access lasts through all eight PDF imports', (tester) async {
+    await showImportHost(tester);
+    const channel = MethodChannel('venera/method_channel');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final released = <String>[];
+    final progress = <ImportComicProgress>[];
+    String? picked;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getDirectoryPath') return picked;
+      expect(call.method, 'stopAccessingSecurityScopedResource');
+      released.add(call.arguments as String);
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    await tester.runAsync(() async {
+      final importer = ImportComic(onProgress: (step) {
+        expect(released, isEmpty);
+        progress.add(step);
+      });
+      final folder = await pdfVolumes('picked');
+      final before = LocalManager().count;
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      try {
+        expect(await importer.importFolder((_) async => null), isFalse);
+        expect(released, isEmpty);
+        picked = folder.path;
+        expect(await importer.importFolder((_) async => fail('unexpected prompt')), isTrue);
+        expect(released, [folder.path]);
+        expect(LocalManager().count, before + 8);
+        for (var volume = 1; volume <= 8; volume++) {
+          final comic = LocalManager().findByName('分册#$volume')!;
+          expect(await LocalManager().getImagesForComic(comic, 1), hasLength(2));
+        }
+        expect(progress.where((step) => step.message == 'Converting PDF 100%'), hasLength(8));
+        expect(folder.listSync(), hasLength(8));
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+    });
+    await tester.pump();
+    expect(find.text('Imported 8 comics'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets('iOS releases the folder after confirmation, copy or read failure', (tester) async {
+    await showImportHost(tester);
+    const channel = MethodChannel('venera/method_channel');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final released = <String>[];
+    final folder = Directory('${root.path}/picked-images');
+    var picked = folder.path;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getDirectoryPath') return picked;
+      expect(call.method, 'stopAccessingSecurityScopedResource');
+      released.add(call.arguments as String);
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    await tester.runAsync(() async {
+      final chapter = await Directory('${folder.path}/chapter').create(recursive: true);
+      final source = await File('${chapter.path}/1.jpg').writeAsBytes([1, 2, 3]);
+      const importer = ImportComic();
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      try {
+        expect(await importer.importFolder((guess) async {
+          expect(guess, isTrue);
+          expect(released, isEmpty);
+          return null;
+        }), isFalse);
+        expect(released, [folder.path]);
+        expect(await importer.importFolder((_) async => false), isTrue);
+        expect(released, [folder.path, folder.path]);
+        final comic = LocalManager().findByName('picked-images')!;
+        expect(comic.baseDir, isNot(folder.path));
+        expect(await comic.coverFile.readAsBytes(), await source.readAsBytes());
+        picked = '${root.path}/unavailable';
+        expect(await importer.importFolder((_) async => false), isFalse);
+        expect(released, [folder.path, folder.path, picked]);
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+    });
+    await tester.pump();
+    expect(find.text('Failed to read local files'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets('iOS multi-select registers good volumes and reports failures', (tester) async {
+    await showImportHost(tester);
+    const channel = MethodChannel('plugins.flutter.io/file_selector');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final selected = <String>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'openFile');
+      expect(call.arguments['multiple'], isTrue);
+      return selected;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final importer = ImportComic(onProgress: (_) {});
+    await tester.runAsync(() async {
+      final good = await File('${root.path}/good.pdf').writeAsBytes(pdfFixture(pageCount: 1));
+      final bad = await File('${root.path}/bad.zip').writeAsString('not a zip');
+      final bundle = File('${root.path}/backup.venera_comics');
+      final entry = {'id': 'mixed', 'comicType': 0, 'title': 'Restored', 'hasImages': true};
+      final input = Archive()
+        ..addFile(ArchiveFile.string('manifest.json', jsonEncode({
+          'version': 1, 'exportedAt': 0, 'comics': [entry],
+        })))
+        ..addFile(ArchiveFile.string('comics/mixed_0/meta.json', jsonEncode(entry)))
+        ..addFile(ArchiveFile.bytes('comics/mixed_0/1.avif', avifPageBytes()));
+      await bundle.writeAsBytes(ZipEncoder().encode(input));
+      selected.addAll([bad.path, good.path, bundle.path]);
+      final before = LocalManager().count;
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      try {
+        expect(await importer.files(), isTrue);
+        expect(LocalManager().count, before + 2);
+        expect(LocalManager().findByName('Restored'), isNotNull);
+        expect(LocalManager().findByName('good'), isNotNull);
+        expect(Directory(App.cachePath).listSync(), isEmpty);
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+    });
+    await tester.pump();
+    expect(find.text('Imported 2 comics\nSome files could not be imported'), findsOneWidget);
+    selected.removeRange(1, selected.length);
+    await tester.runAsync(() async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      try {
+        expect(await importer.files(), isFalse);
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+    });
+    await tester.pump();
+    expect(find.text('Imported 0 comics'), findsNothing);
+    expect(find.text('Import failed'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
   });
 
   test('imports SAF archives and clears their cache', () async {

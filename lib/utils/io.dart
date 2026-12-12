@@ -344,7 +344,7 @@ Future<void> copyDirectory(Directory source, Directory destination) async {
     } else if (content is Directory) {
       Directory newDirectory = Directory(newPath);
       newDirectory.createSync();
-      copyDirectory(content.absolute, newDirectory.absolute);
+      await copyDirectory(content.absolute, newDirectory.absolute);
     }
   }
 }
@@ -376,16 +376,26 @@ class DirectoryPicker {
   /// The directory may not be usable after the instance is GCed.
   DirectoryPicker();
 
+  String? _scopedPath;
+
   static final _finalizer = Finalizer<String>((path) {
     if (path.startsWith(App.cachePath)) {
       Directory(path).deleteIgnoreError();
     }
     if (App.isIOS || App.isMacOS) {
-      _methodChannel.invokeMethod("stopAccessingSecurityScopedResource");
+      _methodChannel.invokeMethod('stopAccessingSecurityScopedResource', path);
     }
   });
 
   static const _methodChannel = MethodChannel("venera/method_channel");
+
+  Future<void> release() async {
+    final path = _scopedPath;
+    if (path == null) return;
+    _scopedPath = null;
+    _finalizer.detach(this);
+    await _methodChannel.invokeMethod<void>('stopAccessingSecurityScopedResource', path);
+  }
 
   Future<Directory?> pickDirectory({bool directAccess = false}) async {
     IO._selectingFiles++;
@@ -412,7 +422,8 @@ class DirectoryPicker {
         );
       }
       if (directory == null) return null;
-      _finalizer.attach(this, directory);
+      if (App.isIOS || App.isMacOS) _scopedPath = directory;
+      _finalizer.attach(this, directory, detach: this);
       return Directory(directory);
     } finally {
       Future.delayed(const Duration(milliseconds: 100), () {
@@ -504,6 +515,22 @@ class IOSDirectoryPicker {
         IO._selectingFiles--;
       });
     }
+  }
+}
+
+Future<List<FileSelectResult>> selectComicFiles() async {
+  if (!App.isIOS) {
+    final selected = await selectFile(
+      ext: ['cbz', 'zip', '7z', 'cb7', 'pdf', 'venera_comics'],
+    );
+    return [if (selected != null) selected];
+  }
+  IO._selectingFiles++;
+  try {
+    final files = await file_selector.openFiles();
+    return [for (final file in files) FileSelectResult(file.path)];
+  } finally {
+    Future.delayed(const Duration(milliseconds: 100), () => IO._selectingFiles--);
   }
 }
 

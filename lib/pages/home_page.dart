@@ -1672,7 +1672,7 @@ class _ImportComicsWidgetState extends State<ImportComicsWidget> {
     try {
       result = switch (type) {
         0 => await importer.files(),
-        1 => await _importFolderWithConfirm(importer),
+        1 => await importer.importFolder(_chooseMultiple),
         2 => await importer.ehViewer(),
         3 => await importer.localDownloads(),
         int() => true,
@@ -1680,6 +1680,7 @@ class _ImportComicsWidgetState extends State<ImportComicsWidget> {
     } finally {
       BackgroundKeepAlive.instance.remove(BackgroundKeepAlive.tagComicImport);
     }
+    if (!mounted) return;
     if (result) {
       context.pop();
     } else {
@@ -1689,16 +1690,8 @@ class _ImportComicsWidgetState extends State<ImportComicsWidget> {
     }
   }
 
-  Future<bool> _importFolderWithConfirm(ImportComic importer) async {
-    final r = await importer.inspectFolder();
-    if (r == null) return false;
-    if (r.kind == 'venera_comics') {
-      return importer.multipleVeneraComicsFromDir(r.dir);
-    }
-    if (r.kind == 'cbz') {
-      return importer.multipleCbzFromDir(r.dir);
-    }
-    bool asMulti = r.guessMulti;
+  Future<bool?> _chooseMultiple(bool asMulti) async {
+    if (!mounted) return null;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
@@ -1738,8 +1731,7 @@ class _ImportComicsWidgetState extends State<ImportComicsWidget> {
         ),
       ),
     );
-    if (confirmed != true) return false;
-    return importer.directoryAt(r.dir, single: !asMulti);
+    return confirmed == true ? asMulti : null;
   }
 }
 

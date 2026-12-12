@@ -22,6 +22,7 @@ This document covers the setup steps and controls for each feature. If a setting
   - [Adjusting results](#adjusting-results)
   - [Performance and usage](#performance-and-usage)
   - [Things to know](#things-to-know)
+- [Import local comics](#import-local-comics)
 - [Comic cache directory](#comic-cache-directory)
 - [Favorite folders](#favorite-folders)
 - [Collections](#collections)
@@ -367,6 +368,12 @@ Two things must stay in the prompt or the feature stops working. First, ask the 
 - Marked experimental: recognition and translation can both fail, most visibly on long text and unusual layouts.
 - VeneraX uses Manga OCR for horizontal and vertical Japanese manga text. The initial download includes an encoder, a decoder and a vocabulary, totaling about 460 MB.
 - Inference is CPU-only, so pre-translating on mobile causes noticeable heat and battery drain. Run it while charging.
+
+## Import local comics
+
+Open **Local → Import**. For a series with one PDF per volume, choose **Import folder** and select the folder that directly contains the PDFs, or choose **Import files** and select a ZIP containing them. Each PDF becomes a separate comic named after the file. Pages are converted to images in the local comics directory. Conversion needs extra space. Password-protected PDFs are unsupported.
+
+On iPhone and iPad, **Import files** also lets you select multiple PDFs or comic archives at once. Try this if the system picker does not return the selected folder. If some files fail, successfully imported comics stay in your library.
 
 <!--anchor:cache-directory-->
 ## Comic cache directory

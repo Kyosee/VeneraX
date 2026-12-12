@@ -64,9 +64,14 @@ The name of directory will be used as comic title. And the name of chapter direc
 
 ## PDF
 
-Choose **Import Comics > Import files** and select a `.pdf` file. Each PDF is
-imported as one comic, named after the file. Pages keep their original order,
-and the first page is also used as the cover.
+Choose **Import files** for a PDF or a ZIP containing multiple PDFs. To import
+separate volumes together, choose **Import folder** and select the folder
+that directly contains the PDFs. Each PDF becomes one comic named after the
+file. Pages keep their original order, and the first page serves as the cover.
+
+On iPhone and iPad, **Import files** also lets you select multiple PDFs or
+comic archives at once. Try this if the system picker does not return the
+selected folder. If some files fail, successfully imported comics stay in your library.
 
 Pages are converted to PNG images in the app local path, even when
 **Copy to app local path** is unchecked. The source PDF is unchanged and is no longer needed
@@ -92,6 +97,7 @@ Inside the archive, any of these layouts works:
   file. Every subdirectory is then imported as its own comic.
 - Archives nested inside the archive, so a folder of `.cbz` files zipped
   together imports every comic it contains.
+- PDF volumes, each imported as a separate comic.
 
 Image extensions are matched case-insensitively, and pages are sorted in
 natural order (`2.jpg` before `10.jpg`), so archives that don't zero-pad page

@@ -80,33 +80,13 @@ class ImportComic {
     return cbzFile(File(file.path));
   }
 
-  Future<bool> cbzFile(File file) async {
-    Map<String?, List<LocalComic>> imported = {};
-    var controller = showLoadingDialog(App.rootContext, allowCancel: false);
-    try {
-      // importAll, not import: one archive may hold several comics (a folder of
-      // per-comic archives zipped together, or one subdirectory per comic).
-      var comics = await CBZ.importAll(file);
-      if (comics.isEmpty) {
-        App.rootContext.showMessage(message: "No valid comics found".tl);
-      }
-      imported[selectedFolder] = comics;
-    } catch (e, s) {
-      Log.error("Import Comic", e.toString(), s);
-      App.rootContext.showMessage(message: e.toString());
-    }
-    controller.close();
-    return registerComics(imported, false);
-  }
+  Future<bool> cbzFile(File file) => _importFiles([file]);
 
-  /// Selects one file and routes it to the matching comic importer.
   Future<bool> files() async {
     _report('Preparing', 0, 0);
-    final FileSelectResult? file;
+    final List<FileSelectResult> selected;
     try {
-      file = await selectFile(
-        ext: ['cbz', 'zip', '7z', 'cb7', 'pdf', 'venera_comics'],
-      );
+      selected = await selectComicFiles();
     } catch (error, stack) {
       Log.error('Import Comic', error.toString(), stack);
       App.rootContext.showMessage(
@@ -114,16 +94,23 @@ class ImportComic {
       );
       return false;
     }
-    if (file == null) return false;
+    if (selected.isEmpty) return false;
     try {
-      final source = File(file.path);
-      return switch (file.name.split('.').last.toLowerCase()) {
-        'pdf' => await pdfFile(source),
-        'venera_comics' => await _importBundles([source]),
-        _ => await cbzFile(source),
-      };
+      if (selected.length == 1) {
+        final source = File(selected.single.path);
+        final name = selected.single.name.toLowerCase();
+        if (name.endsWith('.pdf')) return await pdfFile(source);
+        if (name.endsWith('.venera_comics')) {
+          return await _importFiles([source], selectedName: name);
+        }
+        if (CBZ.isImportFile(source)) return await cbzFile(source);
+      }
+      final files = selected.map((item) => File(item.path)).toList();
+      return await _importFiles(files);
     } finally {
-      await file.release();
+      for (final file in selected) {
+        await file.release();
+      }
     }
   }
 
@@ -160,92 +147,86 @@ class ImportComic {
     }, false);
   }
 
-  Future<bool> multipleCbz() async {
-    var picker = DirectoryPicker();
-    var dir = await picker.pickDirectory();
-    if (dir == null) {
-      return false;
-    }
-    return multipleCbzFromDir(dir);
-  }
-
-  Future<bool> multipleCbzFromDir(Directory dir) async {
-    var files = (await dir.list().toList())
-        .whereType<File>()
-        .where((e) => CBZ.archiveExts.contains(e.extension.toLowerCase()))
-        .toList();
-    Map<String?, List<LocalComic>> imported = {};
-    var controller = showLoadingDialog(App.rootContext, allowCancel: false);
-    var comics = <LocalComic>[];
-    for (var i = 0; i < files.length; i++) {
-      _report(
-        _importingPhase,
-        i,
-        files.length,
-        current: files[i].name,
-        dialog: controller,
-      );
-      try {
-        comics.addAll(await CBZ.importAll(files[i]));
-      } catch (e, s) {
-        Log.error("Import Comic", e.toString(), s);
-      }
-    }
-    if (comics.isEmpty) {
-      App.rootContext.showMessage(message: "No valid comics found".tl);
-    }
-    imported[selectedFolder] = comics;
-    controller.close();
-    return registerComics(imported, false);
-  }
-
-  /// Imports every .venera_comics file found directly inside [dir]. Pairs with
-  /// the per-comic export (issue #54): re-importing an export folder works.
-  Future<bool> multipleVeneraComicsFromDir(Directory dir) async {
-    final files = (await dir.list().toList())
-        .whereType<File>()
-        .where((e) => e.name.toLowerCase().endsWith('.venera_comics'))
-        .toList();
-    return _importBundles(files);
-  }
-
-  Future<bool> _importBundles(List<File> files) async {
-    var imported = 0;
-    String? failure;
+  Future<bool> _importFiles(List<File> files, {String? selectedName}) async {
+    files.sort((first, second) => CBZ.naturalCompare(first.name, second.name));
+    final controller = onProgress == null
+        ? showLoadingDialog(
+            App.rootContext,
+            allowCancel: false,
+            barrierDismissible: false,
+          )
+        : null;
+    final comics = <LocalComic>[];
+    var restored = 0;
     final timer = Stopwatch()..start();
-    for (final (index, file) in files.indexed) {
-      _report('Extracting', index, files.length > 1 ? files.length : 0,
-          current: files.length > 1 ? file.name : null);
-      try {
-        await importVeneraComics(
-          file,
-          onFileProgress: (done, total, title) {
-            if (total == 0) return;
-            if (done != 0 && done < total && timer.elapsedMilliseconds < 250) {
-              return;
-            }
-            timer.reset();
-            _report(_copyingPhase, done, total, current: title);
-          },
-          onProgress: (done, total) {
-            imported++;
-            _report(_addingPhase, done, total);
-          },
-          onTranslations: () => _report('Importing translations', 0, 0),
+    String? failure;
+    void failed(Object error) {
+      failure = diskFullMessageKey(error) ?? failure ?? 'Import failed';
+    }
+
+    try {
+      for (final (index, file) in files.indexed) {
+        final name = selectedName ?? file.name;
+        final bundle = name.toLowerCase().endsWith('.venera_comics');
+        _report(
+          bundle ? 'Extracting' : _importingPhase,
+          index,
+          bundle && files.length == 1 ? 0 : files.length,
+          current: files.length > 1 ? name : null,
+          dialog: controller,
         );
-      } catch (error, stack) {
-        Log.error('Import Comic', error.toString(), stack);
-        failure = diskFullMessageKey(error) ?? 'Import failed';
+        try {
+          if (bundle) {
+            await importVeneraComics(
+              file,
+              onFileProgress: (done, total, title) {
+                if (total == 0) return;
+                if (done > 0 && done < total && timer.elapsedMilliseconds < 250) {
+                  return;
+                }
+                timer.reset();
+                _report(_copyingPhase, done, total, current: title);
+              },
+              onProgress: (done, total) {
+                restored++;
+                _report(_addingPhase, done, total);
+              },
+              onTranslations: () => _report('Importing translations', 0, 0),
+            );
+          } else if (CBZ.isImportFile(file)) {
+            comics.addAll(await CBZ.importAll(
+              file,
+              onPdfProgress: (name, progress) {
+                final percent = (progress * 100).round();
+                _report('Converting PDF @done%', percent, 100,
+                    current: name, dialog: controller);
+              },
+              onFailure: failed,
+            ));
+          } else {
+            failure ??= 'No valid comics found';
+          }
+        } catch (error, stack) {
+          Log.error('Import Comic', error.toString(), stack);
+          failed(error);
+        }
         if (failure == 'Not enough storage space') break;
       }
+    } finally {
+      controller?.close();
     }
-    final messages = [
-      if (imported > 0) 'Imported @a comics'.tlParams({'a': imported}),
-      if (failure != null) failure.tl,
-      if (imported == 0 && failure == null) 'No valid comics found'.tl,
-    ];
-    App.rootContext.showMessage(message: messages.join('\n'));
-    return imported > 0 && failure == null;
+    if (comics.isEmpty && restored == 0) {
+      App.rootContext.showMessage(message: (failure ?? 'No valid comics found').tl);
+      return false;
+    }
+    return registerComics(
+      {selectedFolder: comics},
+      false,
+      restored: restored,
+      warning: failure == null || failure == 'Not enough storage space'
+          ? failure
+          : 'Some files could not be imported',
+    );
   }
 
   Future<bool> ehViewer() async {
@@ -364,15 +345,6 @@ class ImportComic {
     return registerComics(imported, copyToLocal);
   }
 
-  Future<bool> directory(bool single) async {
-    final picker = DirectoryPicker();
-    final path = await picker.pickDirectory();
-    if (path == null) {
-      return false;
-    }
-    return directoryAt(path, single: single);
-  }
-
   Future<bool> directoryAt(Directory path, {required bool single}) async {
     Map<String?, List<LocalComic>> imported = {selectedFolder: []};
     try {
@@ -400,48 +372,54 @@ class ImportComic {
       }
     } catch (e, s) {
       Log.error("Import Comic", e.toString(), s);
-      App.rootContext.showMessage(message: e.toString());
+      App.rootContext.showMessage(message: 'Failed to read local files'.tl);
+      return false;
+    }
+    if (imported[selectedFolder]!.isEmpty) {
+      App.rootContext.showMessage(message: 'No valid comics found'.tl);
+      return false;
     }
     return registerComics(imported, copyToLocal);
   }
 
-  /// 文件夹自动判定:返回 kind('cbz'|'single'|'multi')、guessMulti、选中的 dir。
-  Future<({String kind, bool guessMulti, Directory dir})?> inspectFolder() async {
+  Future<bool> importFolder(Future<bool?> Function(bool) chooseMultiple) async {
     final picker = DirectoryPicker();
-    final path = await picker.pickDirectory();
-    if (path == null) return null;
-
-    var hasArchive = false;
-    var hasVeneraComics = false;
-    var hasSubDir = false;
-    var hasImageInRoot = false;
-    var hasMetaInRoot = false;
-    const metaFiles = ['details.json', 'comicinfo.xml', 'metadata.json'];
-
-    await for (var e in path.list()) {
-      final name = e.name.toLowerCase();
-      if (e is Directory) {
-        hasSubDir = true;
-      } else if (e is File) {
-        final ext = name.split('.').last;
-        if (ext == 'venera_comics') hasVeneraComics = true;
-        if (CBZ.archiveExts.contains(ext)) hasArchive = true;
-        if (isLocalComicImage(e)) hasImageInRoot = true;
-        if (metaFiles.contains(name)) hasMetaInRoot = true;
+    try {
+      final path = await picker.pickDirectory();
+      if (path == null) return false;
+      final files = <File>[];
+      var hasPages = false;
+      var hasMetadata = false;
+      var hasFolders = false;
+      const metadata = ['details.json', 'comicinfo.xml', 'metadata.json'];
+      await for (final entry in path.list()) {
+        final name = entry.name.toLowerCase();
+        if (name.startsWith('._') || name == '__macosx') continue;
+        if (entry is Directory) {
+          hasFolders = true;
+        } else if (entry is File) {
+          if (CBZ.isImportFile(entry) || name.endsWith('.venera_comics')) files.add(entry);
+          if (isLocalComicImage(entry)) hasPages = true;
+          if (metadata.contains(name)) hasMetadata = true;
+        }
       }
+      if (files.isNotEmpty) return await _importFiles(files);
+      if (!hasPages && !hasFolders) {
+        App.rootContext.showMessage(message: 'No valid comics found'.tl);
+        return false;
+      }
+      final multiple = await chooseMultiple(!hasMetadata && !hasPages);
+      if (multiple == null) return false;
+      return await directoryAt(path, single: !multiple);
+    } catch (error, stack) {
+      Log.error('Import Comic', error.toString(), stack);
+      App.rootContext.showMessage(
+        message: (diskFullMessageKey(error) ?? 'Failed to read local files').tl,
+      );
+      return false;
+    } finally {
+      await picker.release();
     }
-
-    if (hasVeneraComics) {
-      return (kind: 'venera_comics', guessMulti: false, dir: path);
-    }
-    if (hasArchive) return (kind: 'cbz', guessMulti: false, dir: path);
-    if (!hasSubDir && hasImageInRoot) {
-      return (kind: 'single', guessMulti: false, dir: path);
-    }
-    // 含子文件夹:根目录有元数据文件或封面图 → 倾向单本(子文件夹为章节);
-    // 否则倾向多本(每个子文件夹一本)。用户可在确认弹窗中改正。
-    final guessMulti = !(hasMetaInRoot || hasImageInRoot);
-    return (kind: guessMulti ? 'multi' : 'single', guessMulti: guessMulti, dir: path);
   }
 
   Future<bool> localDownloads() async {
@@ -589,7 +567,11 @@ class ImportComic {
   }
 
   Future<bool> registerComics(
-      Map<String?, List<LocalComic>> importedComics, bool copy) async {
+    Map<String?, List<LocalComic>> importedComics,
+    bool copy, {
+    int restored = 0,
+    String? warning,
+  }) async {
     try {
       if (copy) {
         importedComics = await _copyComicsToLocalDir(importedComics);
@@ -599,13 +581,14 @@ class ImportComic {
         0,
         (sum, list) => sum + list.length,
       );
+      if (total + restored == 0) return false;
       for (var folder in importedComics.keys) {
         for (var comic in importedComics[folder]!) {
           _report(_addingPhase, importedCount, total, current: comic.title);
           // Let the dialog repaint between comics; each add is synchronous.
           await Future<void>.delayed(Duration.zero);
           var id = LocalManager().findValidId(ComicType.local);
-          LocalManager().add(comic, id);
+          await LocalManager().add(comic, id);
           importedCount++;
           if (folder != null) {
             LocalFavoritesManager().addComic(
@@ -621,10 +604,10 @@ class ImportComic {
           }
         }
       }
+      final message = 'Imported @a comics'.tlParams({'a': importedCount + restored});
       App.rootContext.showMessage(
-          message: "Imported @a comics".tlParams({
-        'a': importedCount,
-      }));
+        message: warning == null ? message : '$message\n${warning.tl}',
+      );
     } catch (e, s) {
       App.rootContext.showMessage(message: "Failed to register comics".tl);
       Log.error("Import Comic", e.toString(), s);

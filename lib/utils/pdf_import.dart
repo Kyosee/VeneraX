@@ -2,6 +2,7 @@ import 'dart:math';
 import 'dart:ui' as ui;
 
 import 'package:flutter/services.dart';
+import 'package:flutter_saf/flutter_saf.dart' show AndroidFile;
 import 'package:pdfrx_engine/pdfrx_engine.dart';
 import 'package:venera/foundation/app.dart';
 import 'package:venera/foundation/comic_type.dart';
@@ -16,6 +17,17 @@ Future<LocalComic> importPdfComic(
   required String cachePath,
   void Function(double progress)? onProgress,
 }) async {
+  if (file is AndroidFile) {
+    final staging = await Directory(cachePath).createTemp('pdf_source_');
+    try {
+      final local = staging.joinFile(file.name);
+      await copyFileStreaming(file, local);
+      return await importPdfComic(local, localPath: localPath,
+          cachePath: cachePath, onProgress: onProgress);
+    } finally {
+      await staging.deleteIgnoreError(recursive: true);
+    }
+  }
   const ohos = MethodChannel('venera/pdf');
   PdfDocument? document;
   int? ohosId;
@@ -52,8 +64,9 @@ Future<LocalComic> importPdfComic(
           'id': ohosId,
           'index': index,
         });
-        if (bytes == null)
+        if (bytes == null) {
           throw const FormatException('PDF page render failed');
+        }
         await File(
           FilePath.join(destination.path, '${index + 1}.png'),
         ).writeAsBytes(bytes);
