@@ -14,8 +14,8 @@ import Foundation // 添加此行
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, UIDocumentPickerDelegate, FlutterImplicitEngineDelegate {
-  var flutterResult: FlutterResult?
-  var directoryPath: URL!
+  private var flutterResult: FlutterResult?
+  private var scopedDirectories: [String: [URL]] = [:]
   private var flutterRegistrar: FlutterPluginRegistrar?
   private var flutterViewController: FlutterViewController? {
     // The implicit engine attaches its controller after initialization.
@@ -70,11 +70,19 @@ import Foundation // 添加此行
         }
         result(nil)
       } else if call.method == "getDirectoryPath" {
+        guard self.flutterResult == nil else {
+          result(FlutterError(code: "picker_busy", message: "Directory picker already open", details: nil))
+          return
+        }
         self.flutterResult = result
         self.getDirectoryPath()
       } else if call.method == "stopAccessingSecurityScopedResource" {
-        self.directoryPath?.stopAccessingSecurityScopedResource()
-        self.directoryPath = nil
+        if let path = call.arguments as? String, let url = self.scopedDirectories[path]?.popLast() {
+          url.stopAccessingSecurityScopedResource()
+          if self.scopedDirectories[path]?.isEmpty == true {
+            self.scopedDirectories.removeValue(forKey: path)
+          }
+        }
         result(nil)
       } else if call.method == "selectDirectory" {
         self.directoryPicker = DirectoryPicker()
@@ -122,8 +130,8 @@ import Foundation // 添加此行
   }
 
   func getDirectoryPath() {
-    guard let presenter = flutterViewController else {
-      flutterResult?(nil)
+    guard let presenter = flutterViewController, presenter.presentedViewController == nil else {
+      flutterResult?(FlutterError(code: "picker_unavailable", message: "Cannot present directory picker", details: nil))
       flutterResult = nil
       return
     }
@@ -131,30 +139,30 @@ import Foundation // 添加此行
     let documentPicker = UIDocumentPickerViewController(forOpeningContentTypes: [UTType.folder], asCopy: false)
     documentPicker.delegate = self
     documentPicker.allowsMultipleSelection = false
-    documentPicker.directoryURL = nil
-    documentPicker.modalPresentationStyle = .formSheet
+    documentPicker.modalPresentationStyle = .fullScreen
 
     presenter.present(documentPicker, animated: true, completion: nil)
   }
 
   func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-    self.directoryPath = urls.first
-    if self.directoryPath == nil {
-      flutterResult?(nil)
+    guard let result = flutterResult else { return }
+    flutterResult = nil
+    guard let url = urls.first else {
+      result(nil)
       return
     }
-
-    let success = self.directoryPath.startAccessingSecurityScopedResource()
-
-    if success {
-      flutterResult?(self.directoryPath.path)
-    } else {
-      flutterResult?(nil)
+    if url.startAccessingSecurityScopedResource() {
+      scopedDirectories[url.path, default: []].append(url)
+    } else if !FileManager.default.isReadableFile(atPath: url.path) {
+      result(FlutterError(code: "directory_unreadable", message: "Cannot read selected directory", details: nil))
+      return
     }
+    result(url.path)
   }
 
   func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
     flutterResult?(nil)
+    flutterResult = nil
   }
 }
 
