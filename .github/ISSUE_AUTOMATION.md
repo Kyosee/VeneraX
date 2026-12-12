@@ -14,6 +14,36 @@ triage or AI badge. Intake never decides priority or resolution. A separate
 scheduled rule handles unanswered requests for information, as described below.
 The bot never locks or deletes Issues.
 
+## 长期追踪 / Tracking issues
+
+[漫画翻译排版与嵌字 #412](https://github.com/Kyosee/VeneraX/issues/412) 使用 GitHub 原生子 Issue。
+初审处理新建、编辑、重新打开及作者补充时，复用同一次模型请求的主题建议，并用本地规则核对。
+即使模型不可用，明确的排版、消字和 OCR 漏字反馈也能自动归类。接口报错、模型下载和导出问题不属于此主题。
+未命中时，维护者可以在 GitHub 手动添加子 Issue。移除父子关系会阻止自动加回，已有的其他父级会保留。
+
+关闭、重开和标签变动会刷新清单。勾选代表已关闭，重复和不计划处理单列，不能把 GitHub 进度当作修复率。
+同步仅替换 `<!-- venerax-tracking:start -->` 与 `<!-- venerax-tracking:end -->` 之间的部分。
+其余说明和版本记录由维护者编辑。新主题在 `scripts/issue-topics.mjs` 登记父帖编号、匹配规则和双语摘要，
+并在初审提示词中列出主题名。用户和模型无法指定父帖编号。
+
+每天 UTC 03:47 补查历史及遗漏事件，包括机器人关闭的反馈和人工调整的关系。也可在 Actions 手动运行
+**Tracking Issue Sync**。默认 `dry_run=true` 只预览待关联编号和当前清单差异，取消勾选后才写入。
+补查不会向模型发送历史内容。追踪流程不更改原帖正文或开关状态。
+
+[Translation layout and lettering #412](https://github.com/Kyosee/VeneraX/issues/412) uses native GitHub sub-issues.
+On creation, edits, reopening and author follow-ups, local rules check a topic suggestion from the existing triage request.
+Clear layout, erasure and missed OCR reports can also match without AI. API failures, model downloads and exports are out of scope.
+Maintainers can add missed reports manually. Removing a parent prevents automatic relinking. Other parents are preserved.
+
+Closures, reopenings and label changes refresh the checklist. Checks count closed reports, with duplicates and declined requests
+listed separately. Only the section between the tracking markers above is managed. Edit notes and release history outside it.
+Register a new parent, matcher and bilingual descriptions in `scripts/issue-topics.mjs` and add its topic to the triage prompt.
+Neither reporters nor the model can select a parent number.
+
+**Tracking Issue Sync** reconciles missed events, manual links and bot closures daily at 03:47 UTC. Manual runs default to
+`dry_run=true` to preview proposed links and current checklist differences. Disable the option to apply changes. Reconciliation
+does not send historical reports to a model. Tracking leaves report descriptions and open or closed states unchanged.
+
 ## 等待补充超时 / Information timeout
 
 每天 UTC 02:23（北京时间 10:23）检查一次，实际执行可能稍有延迟。

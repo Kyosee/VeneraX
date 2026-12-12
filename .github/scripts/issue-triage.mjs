@@ -63,7 +63,7 @@ function sensitiveText(value = '') {
   return false;
 }
 
-export function narrativeText(text = '') {
+function narrativeText(text = '') {
   let fence;
   const lines = [];
   for (const line of plain(text).split('\n')) {

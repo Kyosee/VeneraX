@@ -1,0 +1,51 @@
+name: Tracking Issue Sync
+
+on:
+  workflow_call:
+    inputs:
+      suggestion:
+        type: string
+        default: ''
+  issues:
+    types: [closed, labeled, unlabeled, deleted, transferred]
+  schedule:
+    - cron: '47 3 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Preview changes without linking issues or editing tracker text
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: tracking-issue-sync
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  sync:
+    if: github.repository == 'Kyosee/VeneraX' && !github.event.issue.pull_request
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: Reconcile sub-issues and checklists
+        uses: actions/github-script@v9
+        env:
+          SUGGESTION: ${{ inputs.suggestion }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+        with:
+          script: |
+            const { pathToFileURL } = await import('node:url');
+            const { resolve } = await import('node:path');
+            const { syncTracking } = await import(pathToFileURL(resolve('.github/scripts/issue-tracking.mjs')).href);
+            const results = await syncTracking({ github, context, suggestion: process.env.SUGGESTION, dryRun: process.env.DRY_RUN !== 'false' });
+            for (const result of results) core.info(JSON.stringify(result));

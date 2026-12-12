@@ -19,8 +19,15 @@ export const trackers = [{
   number: 412,
   topic: 'translation-layout',
   matches: translationLayout,
-  description: '漫画翻译排版与嵌字 / Comic translation layout and lettering',
-  // The maintainer identified this as a duplicate before GitHub recorded that reason.
+  describe(title) {
+    if (/消字|消除|涂抹|塗抹|残留|殘留|遮盖|遮蓋|eras|inpaint|removal/i.test(title)) return '消字与画面保护 / Text removal and artwork';
+    if (/繁|简体|簡體|traditional|simplified/i.test(title)) return '简繁转换排版 / Chinese script conversion';
+    if (/竖排|豎排|縱排|直排|vertical/i.test(title)) return '竖排文字 / Vertical lettering';
+    if (/OCR|识别|識別|漏字|recognition/i.test(title)) return '文字识别与漏字 / OCR and missed text';
+    if (/重排|reflow/i.test(title)) return '译文重排 / Translation reflow';
+    return '漫画翻译排版与嵌字 / Comic translation layout and lettering';
+  },
+  // The maintainer identified #191 as a duplicate in a comment.
   duplicates: [191],
   summaries: {
     401: '复杂标题、旁白与相邻竖列 / Titles, captions and adjacent vertical columns',

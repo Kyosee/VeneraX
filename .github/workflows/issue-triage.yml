@@ -26,12 +26,15 @@ jobs:
        contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association))
     runs-on: ubuntu-latest
     timeout-minutes: 3
+    outputs:
+      topic: ${{ steps.classify.outputs.topic }}
     steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
       - name: Classify and reply
+        id: classify
         uses: actions/github-script@v9
         env:
           ISSUE_AI_ENABLED: ${{ vars.ISSUE_AI_ENABLED }}
@@ -43,4 +46,12 @@ jobs:
             const { pathToFileURL } = await import('node:url');
             const { resolve } = await import('node:path');
             const { run } = await import(pathToFileURL(resolve('.github/scripts/issue-triage.mjs')).href);
-            await run({ github, context });
+            const topic = await run({ github, context });
+            if (topic) core.setOutput('topic', topic);
+
+  tracking:
+    needs: triage
+    if: ${{ !cancelled() && needs.triage.result != 'skipped' && github.repository == 'Kyosee/VeneraX' }}
+    uses: ./.github/workflows/issue-tracking.yml
+    with:
+      suggestion: ${{ needs.triage.outputs.topic }}

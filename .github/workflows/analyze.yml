@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Check Issue automation
-        run: node --test .github/scripts/issue-triage.test.mjs .github/scripts/issue-timeout.test.mjs
+        run: node --test .github/scripts/issue-triage.test.mjs .github/scripts/issue-timeout.test.mjs .github/scripts/issue-tracking.test.mjs
       - name: Check AppImage packaging
         run: |
           python3 -m unittest discover -s debian -p 'test_*.py'
