@@ -1,6 +1,8 @@
 # VeneraX Guide
 
-**⚠️ VeneraX has no official website.** Do not download or install the app from unknown sources.
+⚠️ **VeneraX currently has no official website**
+
+Do not download or install the app from unknown sources.
 
 **Official downloads** · [github.com/Kyosee/VeneraX/releases](https://github.com/Kyosee/VeneraX/releases)
 
