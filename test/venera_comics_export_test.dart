@@ -23,10 +23,18 @@ import 'package:venera/foundation/image_translation/translation_store.dart';
 import 'package:venera/foundation/image_translation/translation_types.dart';
 import 'package:venera/foundation/js_engine.dart';
 import 'package:venera/foundation/local.dart';
+import 'package:venera/utils/data_sync.dart';
 import 'package:venera/utils/import_comic.dart';
 import 'package:venera/utils/local_comic_scanner.dart';
 import 'package:venera/utils/translations.dart';
 import 'package:venera/utils/venera_comics.dart';
+
+final class _CoverSync extends Fake implements DataSync {
+  int uploadRequests = 0;
+
+  @override
+  void requestAutoUpload() => uploadRequests++;
+}
 
 final class _SafIO extends IOOverrides {
   _SafIO(this.safRoot, this.storageRoot, {this.keepDirectoryUri = false});
@@ -214,6 +222,10 @@ void main() {
       ZipDecoder().decodeBytes(await file.readAsBytes(), verify: true);
 
   test('selected books retain their cover after uninstalling its source', () async {
+    final previousSync = DataSync.instance;
+    final sync = _CoverSync();
+    DataSync.instance = sync;
+    addTearDown(() => DataSync.instance = previousSync);
     const sourceKey = 'uninstalled-cover-source';
     final type = ComicType.fromKey(sourceKey);
     final comic = await fixture(comicType: type);
@@ -234,7 +246,9 @@ void main() {
     await file.delete();
     await importVeneraComics(archive, importTranslations: false, importCustomCovers: false);
     expect(ComicCoverStore.reference(sourceKey, comic.id), isNull);
+    expect(sync.uploadRequests, 0);
     await importVeneraComics(archive, importTranslations: false);
+    expect(sync.uploadRequests, 1);
     expect(await file.readAsBytes(), pages.last);
     expect(ComicCoverStore.reference(sourceKey, comic.id), ref);
     expect(ComicCoverStore.reference(comic.sourceKey, comic.id), ref);
