@@ -4,10 +4,10 @@
 
 中文 | [English](harmonyos-testing.en.md)
 
-> [!WARNING]
+> [!CAUTION]
 > **VeneraX 暂无任何官方网站**
 >
-> 请勿从不明渠道下载或安装本应用。 [从 Releases 下载](https://github.com/Kyosee/VeneraX/releases)
+> 请勿从不明渠道下载。**唯一官方下载渠道**：[Releases](https://github.com/Kyosee/VeneraX/releases)
 
 从 `3.0.2-beta.2` 起，鸿蒙发布版只提供一个面向 ARM64 手机、平板的未签名 HAP，真机安装前需自行签名。
 

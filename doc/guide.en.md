@@ -1,8 +1,8 @@
 # VeneraX Guide
 
-⚠️ **VeneraX currently has no official website**
+🛑 **VeneraX currently has no official website**
 
-Avoid untrusted sources. [Download from Releases](https://github.com/Kyosee/VeneraX/releases).
+Beware of fake sites. **Only official source:** [Releases](https://github.com/Kyosee/VeneraX/releases)
 
 This document covers the setup steps and controls for each feature. If a setting is hard to find, use the search box at the top of the settings page.
 
