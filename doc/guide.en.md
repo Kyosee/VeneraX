@@ -1,5 +1,9 @@
 # VeneraX Guide
 
+**⚠️ VeneraX has no official website.** Do not download or install the app from unknown sources.
+
+**Official downloads** · [github.com/Kyosee/VeneraX/releases](https://github.com/Kyosee/VeneraX/releases)
+
 This document covers the setup steps and controls for each feature. If a setting is hard to find, use the search box at the top of the settings page.
 
 ## Contents

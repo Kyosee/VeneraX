@@ -1,5 +1,9 @@
 # VeneraX 使用说明
 
+**⚠️ VeneraX 没有官方网站。** 请勿从不明渠道下载或安装本应用。
+
+**官方下载地址** · [github.com/Kyosee/VeneraX/releases](https://github.com/Kyosee/VeneraX/releases)
+
 本文说明各功能的配置步骤与操作位置。找不到某项设置时，可在设置页顶部的搜索框中检索。
 
 ## 目录
