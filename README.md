@@ -16,7 +16,7 @@ VeneraX 是一款免费开源的多平台漫画阅读应用，基于 Venera 持�
 > [!WARNING]
 > **VeneraX 暂无任何官方网站**
 >
-> 请勿从不明渠道下载或安装本应用。**官方下载** · [GitHub Releases](https://github.com/Kyosee/VeneraX/releases)
+> 请勿从不明渠道下载或安装本应用。 [从 Releases 下载](https://github.com/Kyosee/VeneraX/releases)
 
 **[下载](#下载与安装) · [功能](#新功能优化) · [使用说明](doc/guide.zh.md) · [更新日志](CHANGELOG.md) · [反馈](#反馈与贡献)**
 
