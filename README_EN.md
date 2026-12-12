@@ -16,9 +16,7 @@ VeneraX is a free, open-source comic reader for multiple platforms, maintained a
 > [!WARNING]
 > **VeneraX currently has no official website**
 >
-> Do not download or install the app from unknown sources.
->
-> **Official downloads** · [github.com/Kyosee/VeneraX/releases](https://github.com/Kyosee/VeneraX/releases)
+> Do not download or install the app from unknown sources. **Official downloads** · [GitHub Releases](https://github.com/Kyosee/VeneraX/releases)
 
 **[Download](#download--installation) · [Features](#new-features--improvements) · [Guide](doc/guide.en.md) · [Changelog](CHANGELOG_EN.md) · [Feedback](#feedback--contributions)**
 
