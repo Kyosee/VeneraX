@@ -763,6 +763,7 @@ jobs:
         env:
           TAG: ${{ github.event_name == 'push' && github.ref_name || '' }}
         run: |
+          export TAG="${TAG%%+*}"
           python3 tool/build_update_deltas.py merge
           if [[ -f update-deltas/update-manifest.json ]]; then
             echo 'available=true' >> "$GITHUB_OUTPUT"
@@ -788,6 +789,7 @@ jobs:
           && needs.Build_HarmonyOS.result == 'success' && needs.Test_AppImage.result == 'success' }}
     outputs:
       prerelease: ${{ steps.release_meta.outputs.prerelease }}
+      tag: ${{ steps.release_meta.outputs.tag }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -835,9 +837,25 @@ jobs:
         id: release_meta
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
+          app_version=$(sed -n 's/^version:[[:space:]]*//p' pubspec.yaml)
+          version="${app_version%%+*}"
+          test -n "$version" || { echo "Missing version in pubspec.yaml"; exit 1; }
+          TAG="v$version"
+          if [[ "$GITHUB_REF_NAME" != "$TAG" ]]; then
+            # A build-qualified tag can retry a workflow-only fix without moving the release tag.
+            [[ "$app_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+\+[0-9]+$ && "$GITHUB_REF_NAME" == "v$app_version" ]] || {
+              echo "Tag $GITHUB_REF_NAME does not match pubspec version $app_version"
+              exit 1
+            }
+            git fetch --no-tags --depth=1 origin "refs/tags/$TAG"
+            git diff --exit-code --name-only 'FETCH_HEAD^{commit}' HEAD -- . \
+              ':(exclude).github/workflows/main.yml' \
+              ':(exclude).github/workflows/ocr-native.yml' \
+              ':(exclude).github/workflows/update-deltas.yml'
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           existing_draft=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq .draft 2>/dev/null || true)
           if [[ "$existing_draft" == "false" ]]; then
             echo "Release $TAG is already published; refusing to rebuild it"
@@ -847,14 +865,6 @@ jobs:
             notes="release-notes/${TAG}.${lang}.md"
             test -s "$notes" || { echo "Missing or empty $notes"; exit 1; }
           done
-
-          app_version=$(sed -n 's/^version:[[:space:]]*//p' pubspec.yaml)
-          version="${app_version%%+*}"
-          test -n "$version" || { echo "Missing version in pubspec.yaml"; exit 1; }
-          test "$TAG" = "v$version" || {
-            echo "Tag $TAG does not match pubspec version $version"
-            exit 1
-          }
 
           mkdir -p release-assets
           shopt -s nullglob
@@ -915,7 +925,7 @@ jobs:
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ steps.release_meta.outputs.tag }}
         run: python3 tool/build_update_deltas.py clean-draft
       - name: Download optional incremental packages
         if: needs.Merge_Deltas.result == 'success' && needs.Merge_Deltas.outputs.available == 'true'
@@ -930,7 +940,7 @@ jobs:
         if: steps.deltas.outcome == 'success'
         continue-on-error: true
         env:
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ steps.release_meta.outputs.tag }}
           BODY_FILE: ${{ steps.release_meta.outputs.body_file }}
         run: python3 tool/build_update_deltas.py publish
       - name: Report unavailable incremental packages
@@ -940,7 +950,7 @@ jobs:
       - name: Create draft release and upload assets
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: ${{ github.ref_name }}
+          tag_name: ${{ steps.release_meta.outputs.tag }}
           name: ${{ steps.release_meta.outputs.title }}
           draft: true
           prerelease: ${{ steps.release_meta.outputs.prerelease == 'true' }}
@@ -957,7 +967,7 @@ jobs:
           BODY_FILE: ${{ steps.release_meta.outputs.body_file }}
           GH_TOKEN: ${{ github.token }}
           PRERELEASE: ${{ steps.release_meta.outputs.prerelease }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ steps.release_meta.outputs.tag }}
         run: |
           set -euo pipefail
           release_json="$RUNNER_TEMP/${TAG}.release.json"
@@ -992,7 +1002,7 @@ jobs:
       - name: Publish verified release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ steps.release_meta.outputs.tag }}
           PRERELEASE: ${{ steps.release_meta.outputs.prerelease }}
         run: |
           set -euo pipefail
@@ -1034,7 +1044,7 @@ jobs:
         id: meta
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ needs.Release.outputs.tag }}
         run: |
           set -euo pipefail
           release_json="$RUNNER_TEMP/${TAG}.altstore-release.json"
@@ -1062,7 +1072,7 @@ jobs:
       - name: Regenerate AltStore manifest
         env:
           SOURCE_FILE: altstore-source.json
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ needs.Release.outputs.tag }}
           VERSION: ${{ steps.meta.outputs.version }}
           BUILD: ${{ steps.meta.outputs.build }}
           DOWNLOAD_URL: ${{ steps.meta.outputs.download_url }}
@@ -1085,7 +1095,7 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email 'github-actions[bot]@users.noreply.github.com'
           git add altstore-source.json
-          git commit -m "chore: 更新 AltStore 安装清单至 ${{ github.ref_name }}"
+          git commit -m "chore: 更新 AltStore 安装清单至 ${{ needs.Release.outputs.tag }}"
           git push origin HEAD:master
 
   # Rebuilds CHANGELOG.md / CHANGELOG_EN.md from release-notes/ after a stable
@@ -1124,7 +1134,7 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email 'github-actions[bot]@users.noreply.github.com'
           git add CHANGELOG.md CHANGELOG_EN.md
-          git commit -m "chore: update changelog for ${{ github.ref_name }}"
+          git commit -m "chore: update changelog for ${{ needs.Release.outputs.tag }}"
           git push origin HEAD:master
 
   # Beta counterpart of Update_AltStore_Source: pre-releases update ONLY the

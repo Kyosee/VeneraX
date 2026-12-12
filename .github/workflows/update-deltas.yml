@@ -36,6 +36,7 @@ jobs:
           PLATFORM: ${{ inputs.platform }}
           TAG: ${{ github.event_name == 'push' && github.ref_name || '' }}
         run: |
+          export TAG="${TAG%%+*}"
           python -m pip install --disable-pip-version-check bsdiff4==1.2.6
           python tool/build_update_deltas.py "$PLATFORM"
       - uses: actions/upload-artifact@v7
