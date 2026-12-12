@@ -9,26 +9,27 @@ The file name version **must** match the git tag exactly (e.g. tag `v2.0.7`
 → `v2.0.7.en.md`). The app reads these at the tag-pinned raw URL:
 
 ```
-https://raw.githubusercontent.com/Kyosee/venera/<tag>/release-notes/<tag>.<lang>.md
+https://raw.githubusercontent.com/Kyosee/VeneraX/<tag>/release-notes/<tag>.<lang>.md
 ```
 
-## How the in-app update dialog uses them
+## How the app uses them
 
-`lib/pages/settings/about.dart` (`_fetchChangelogLines`) picks the language by
-`App.locale`: Chinese → `zh-CN`, everything else → `en`. If the localized file
-is missing it falls back to `en`; if neither exists the dialog simply omits the
-changelog section.
+Commit both files **before tagging**. The update dialog fetches the new
+version's notes from the tag (`_fetchChangelog` in `about.dart`). The offline
+reader under **Settings → About & help → Version and updates → Changelog**
+opens the installed version's bundled notes directly. Earlier stable versions
+and dates come from the bundled `CHANGELOG.md`, not from a directory listing:
+the index is generated after publication and may not include this build yet.
 
-The dialog renders **one entry per line** as a bullet list. Parsing rules
-(`_parseChangelogLines`):
+Both readers use `zh-CN` for Chinese and `en` otherwise, with English as the
+fallback. `parseAppChangelog` in `lib/foundation/app_update.dart` keeps section
+headings and list items but omits the document title and comparison footer.
+Write one user-facing change per `- ` bullet. Skip unrelated README or repository
+maintenance; include changes to the User Agreement or Disclaimer.
 
-- Markdown headings (`#`, `##`, `###`) are dropped.
-- Lines wrapped in `**...**` (e.g. the Full Changelog footer) are dropped.
-- Leading list markers (`-`, `*`, `+`) are stripped.
-- Blank lines are ignored.
-
-So keep every user-facing entry on its own line as a `- ` bullet under a
-section heading.
+After setting the candidate version in `pubspec.yaml`, run
+`flutter test --no-pub test/changelog_page_test.dart test/app_update_changelog_test.dart`
+to verify the bundled notes and parsing before release.
 
 ## CHANGELOG.md
 

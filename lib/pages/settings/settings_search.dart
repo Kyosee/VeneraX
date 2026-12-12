@@ -214,6 +214,7 @@ class _SettingsSearchEntry {
     if (category == 7) {
       return switch (title) {
         'Check for updates' ||
+        'Changelog' ||
         'Check for updates on startup' => 'Version and updates',
         'App logs' => 'Diagnostics & debugging',
         _ => 'Help',
@@ -660,6 +661,11 @@ final _settingsSearchIndex = <_SettingsSearchEntry>[
 
   // --- 7: About ---
   _SettingsSearchEntry("Check for updates", 7, keywords: ["update", "version"]),
+  _SettingsSearchEntry(
+    'Changelog',
+    7,
+    keywords: ['release notes', 'version history', '历史版本', '歷史版本'],
+  ),
   _SettingsSearchEntry("Check for updates on startup", 7, keywords: ["update"]),
   _SettingsSearchEntry(
     "Guide",

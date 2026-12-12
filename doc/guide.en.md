@@ -47,7 +47,9 @@ Open Settings: wide windows show categories on the left and their contents on th
 | Sync & backup | WebDAV, sync mode and backup retention; "Sync preferences", "Import, export & history" and the WebDAV comic library |
 | Network | Proxy and DNS overrides; download options are under "Downloads & storage" |
 | Privacy & device | App lock, background behavior, and window, tray and keyboard shortcut options on supported platforms |
-| About & help | App updates and the guide; logs and debugging tools are under "Diagnostics" |
+| About & help | Check for updates, Changelog and Guide; app logs and debugging tools are under "Diagnostics & debugging" |
+
+Open **Settings → About & help → Version and updates → Changelog** to see what changed in the installed version. Select the version at the top to read notes for earlier stable releases, even offline. The link in the top right opens all releases on GitHub and requires an internet connection.
 
 While reading on desktop, press `F8` to turn AI translation on or off for the current comic and compare it with the original. Change or clear the binding in "Privacy & device → Keyboard shortcuts → Toggle AI translation". If you previously assigned `F8` to another action, that binding is preserved; choose another key for translation. When setup is incomplete, enabling translation follows your existing translation-guide preference.
 

@@ -91,6 +91,12 @@ class _AboutSettingsState extends State<AboutSettings> {
                 },
               ).fixHeight(32),
             ),
+            ListTile(
+              title: Text('Changelog'.tl),
+              subtitle: Text('View changes in this and previous versions'.tl),
+              trailing: const Icon(Icons.history),
+              onTap: () => context.to(() => ChangelogPage(version: App.version)),
+            ),
             _SwitchSetting(
               title: "Check for updates on startup".tl,
               settingKey: "checkUpdateOnStart",

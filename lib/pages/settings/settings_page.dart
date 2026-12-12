@@ -80,6 +80,7 @@ part 'app.dart';
 part 'data_sync.dart';
 part 'cache_directory_settings.dart';
 part 'about.dart';
+part 'changelog_page.dart';
 part 'network.dart';
 part 'debug.dart';
 part 'logs_page.dart';

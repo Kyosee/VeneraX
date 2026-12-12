@@ -17,7 +17,7 @@ export 'package:venera/foundation/guide_document.dart' show GuideAnchor;
 ///
 /// [anchor] scrolls to a section on open, so a feature's own screen can link
 /// straight into its part of the guide.
-class GuidePage extends StatefulWidget {
+class GuidePage extends StatelessWidget {
   const GuidePage({super.key, this.anchor, this.assetPath, this.title});
 
   final GuideAnchor? anchor;
@@ -44,10 +44,38 @@ class GuidePage extends StatefulWidget {
   }
 
   @override
-  State<GuidePage> createState() => _GuidePageState();
+  Widget build(BuildContext context) {
+    final path =
+        assetPath ??
+        (App.locale.languageCode == 'zh'
+            ? 'doc/guide.zh.md'
+            : 'doc/guide.en.md');
+    return Scaffold(
+      appBar: Appbar(title: Text(title ?? 'Guide'.tl)),
+      body: GuideDocumentView(assetPath: path, anchor: anchor),
+    );
+  }
 }
 
-class _GuidePageState extends State<GuidePage> {
+/// A bundled document with selectable text, localized links and section jumps.
+class GuideDocumentView extends StatefulWidget {
+  GuideDocumentView({
+    required this.assetPath,
+    this.anchor,
+    this.parse = parseGuideMarkdown,
+    this.errorText,
+  }) : super(key: ValueKey(assetPath));
+
+  final String assetPath;
+  final GuideAnchor? anchor;
+  final List<GuideBlock> Function(String) parse;
+  final String? errorText;
+
+  @override
+  State<GuideDocumentView> createState() => _GuideDocumentViewState();
+}
+
+class _GuideDocumentViewState extends State<GuideDocumentView> {
   List<GuideBlock>? blocks;
 
   bool failed = false;
@@ -83,20 +111,10 @@ class _GuidePageState extends State<GuidePage> {
     super.dispose();
   }
 
-  /// Chinese locales read the Chinese guide; everything else falls back to
-  /// English. An explicit [GuidePage.assetPath] overrides both.
-  String _assetPath() {
-    var override = widget.assetPath;
-    if (override != null) return override;
-    return App.locale.languageCode == 'zh'
-        ? 'doc/guide.zh.md'
-        : 'doc/guide.en.md';
-  }
-
   void _load() async {
     try {
-      var text = await rootBundle.loadString(_assetPath());
-      var parsed = parseGuideMarkdown(text);
+      var text = await rootBundle.loadString(widget.assetPath);
+      var parsed = widget.parse(text);
       if (!mounted) return;
       setState(() {
         blocks = parsed;
@@ -148,15 +166,10 @@ class _GuidePageState extends State<GuidePage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: Appbar(title: Text(widget.title ?? "Guide".tl)),
-      body: _buildBody(),
-    );
-  }
-
-  Widget _buildBody() {
-    if (failed) {
-      return Center(child: Text("Failed to load the guide".tl));
+    if (failed || blocks?.isEmpty == true) {
+      return Center(
+        child: Text(widget.errorText ?? 'Failed to load the guide'.tl),
+      );
     }
     var content = blocks;
     if (content == null) {

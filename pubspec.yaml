@@ -160,6 +160,9 @@ flutter:
     # User guide, authored once and read both here and on the repo page.
     - doc/guide.zh.md
     - doc/guide.en.md
+    # Published version dates and the notes available before publication.
+    - CHANGELOG.md
+    - release-notes/
     - doc/model-notices.zh.md
     - doc/model-notices.en.md
     # Bundled so the import help works offline and outlives the repo page.

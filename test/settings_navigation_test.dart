@@ -63,6 +63,28 @@ void main() {
   }
 
   for (final locale in ['en-US', 'zh-CN', 'zh-TW']) {
+    testWidgets('search locates the changelog in About in $locale', (
+      tester,
+    ) async {
+      appdata.settings['language'] = locale;
+      await open(tester, locale == 'en-US' ? 1100 : 390);
+      await tester.enterText(find.byType(TextField).first, switch (locale) {
+        'zh-CN' => '历史版本',
+        'zh-TW' => '歷史版本',
+        _ => 'release notes',
+      });
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('settings-result-Changelog')));
+      await tester.pumpAndSettle();
+      expect(find.text('Version and updates'.tl), findsOneWidget);
+      final link = find.widgetWithText(ListTile, 'Changelog'.tl);
+      expect(link.hitTestable(), findsOneWidget);
+      await tester.tap(link);
+      await tester.pump();
+      expect(find.byType(ChangelogPage, skipOffstage: false), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
     testWidgets('single-history progress setting is usable in $locale', (
       tester,
     ) async {
