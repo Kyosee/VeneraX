@@ -361,7 +361,9 @@ Apple provides Core ML as part of the operating system and may use the CPU, GPU 
 
 Windows x64 offers optional DirectML and CUDA packages. Linux x64 offers CUDA. In Local OCR acceleration, check the package size and select the download icon. You can track progress, cancel or retry a failed download. After installation, choose an available mode. Packages stay on this device and are downloaded only on request.
 
-CUDA also needs a compatible NVIDIA GPU and driver, CUDA 12.x and cuDNN 9.x. If a package is installed but unavailable, check the hardware, drivers and runtime libraries, then restart VeneraX.
+One package is enough. DirectML is Microsoft's GPU acceleration interface for Windows. It works with compatible DirectX 12 graphics from NVIDIA, AMD or Intel, including integrated graphics. Try DirectML first on Windows if you don't have CUDA installed. It requires neither CUDA nor cuDNN.
+
+CUDA is an option if you already have a compatible NVIDIA GPU and driver, CUDA 12.x and cuDNN 9.x. If a package is installed but unavailable, check the hardware, drivers and runtime libraries, then restart VeneraX.
 
 Changing the pre-translation batch size or concurrency switches Performance mode to Custom. Changing Local OCR acceleration preserves the performance mode. Each text line is erased using a tight region and the translated text is kept inside its own area, reducing damage to characters and backgrounds. Complex artwork, very long sentences and unusual layouts can still need a retry or the Color patch fallback.
 

@@ -138,6 +138,17 @@ class _AccelerationDialogState extends State<_AccelerationDialog> {
     }
   }
 
+  Widget? _requirements(TranslationBackend mode) => switch (mode) {
+    TranslationBackend.directML => Text(
+      'Microsoft GPU acceleration for Windows. Works with DirectX 12 graphics from NVIDIA, AMD or Intel. No CUDA required.'
+          .tl,
+    ),
+    TranslationBackend.cuda => Text(
+      'Requires an NVIDIA GPU, CUDA 12 and cuDNN 9.'.tl,
+    ),
+    _ => null,
+  };
+
   Widget _package(TranslationBackend mode) {
     final current = mode == _downloading;
     final installed = !current && widget.setting.installed(mode);
@@ -155,8 +166,7 @@ class _AccelerationDialogState extends State<_AccelerationDialog> {
             )
           else
             Text('${size.toStringAsFixed(1)} MB'),
-          if (mode == TranslationBackend.cuda)
-            Text('Requires an NVIDIA GPU, CUDA 12 and cuDNN 9.'.tl),
+          if (_requirements(mode) case final requirements?) requirements,
           if (current) ...[
             LinearProgressIndicator(value: _progress),
             Text('${(_progress * 100).round()}%'),
@@ -218,7 +228,7 @@ class _AccelerationDialogState extends State<_AccelerationDialog> {
                           'Tests text detection on this device and keeps a faster option if results match. The first run may take longer.'
                               .tl,
                         )
-                      : null,
+                      : _requirements(mode),
                   selected: selected == mode,
                   trailing: selected == mode ? const Icon(Icons.check) : null,
                   onTap: _downloading == null

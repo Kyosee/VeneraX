@@ -145,6 +145,61 @@ void main() {
     });
   }
 
+  for (final (language, directMLHint) in [
+    ('en-US', 'No CUDA required.'),
+    ('zh-CN', '无需 CUDA。'),
+    ('zh-TW', '無需 CUDA。'),
+  ]) {
+    testWidgets('DirectML requirements remain after download in $language', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 560);
+      addTearDown(tester.view.reset);
+      appdata.settings['language'] = language;
+      var installed = false;
+      var selection = TranslationBackend.auto;
+      await show(
+        tester,
+        TranslationAccelerationSetting(
+          selected: selection,
+          onChanged: (mode) async => selection = mode,
+          available: () async => installed ? [TranslationBackend.directML] : [],
+          downloads: const [
+            TranslationBackend.directML,
+            TranslationBackend.cuda,
+          ],
+          installed: (mode) => mode == TranslationBackend.directML && installed,
+          downloadBytes: (mode) =>
+              mode == TranslationBackend.directML ? 220191089 : 207686427,
+          download: (mode, {required cancelToken, required onProgress}) async {
+            expect(mode, TranslationBackend.directML);
+            installed = true;
+          },
+        ),
+      );
+      await tap(tester, find.text('Local OCR acceleration'.tl));
+      final directML = find.widgetWithText(ListTile, 'DirectML');
+      final hint = find.descendant(
+        of: directML,
+        matching: find.textContaining(directMLHint),
+      );
+      expect(hint, findsOneWidget);
+      expect(find.textContaining('DirectX 12'), findsOneWidget);
+      expect(find.textContaining('cuDNN 9'), findsOneWidget);
+      expect(find.text('220.2 MB'), findsOneWidget);
+      await tap(
+        tester,
+        find.descendant(of: directML, matching: find.byIcon(Icons.download)),
+      );
+      expect(find.text('220.2 MB'), findsNothing);
+      expect(hint, findsOneWidget);
+      await tap(tester, find.text('DirectML'));
+      expect(selection, TranslationBackend.directML);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('closing the picker cancels an outstanding download', (
     tester,
   ) async {

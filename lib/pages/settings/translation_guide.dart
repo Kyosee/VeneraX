@@ -518,7 +518,7 @@ class _TranslationGuidePageState extends State<TranslationGuidePage> {
                     TranslationAcceleration.downloads.isNotEmpty)
                   _question(
                     'How do I install optional acceleration packages?',
-                    'On supported desktops, open Local OCR acceleration and tap the download icon next to a package. You can cancel or retry. After installation, choose the mode if it is available. CUDA also requires an NVIDIA GPU, CUDA 12 and cuDNN 9.',
+                    'On Windows x64, DirectML works with compatible DirectX 12 graphics from NVIDIA, AMD or Intel, including integrated graphics. CUDA on Windows or Linux x64 requires an NVIDIA GPU, CUDA 12 and cuDNN 9. One package is enough. Open Local OCR acceleration, tap the download icon and select the mode after it passes the device check. You can cancel or retry the download.',
                   ),
                 Align(
                   alignment: AlignmentDirectional.centerStart,
