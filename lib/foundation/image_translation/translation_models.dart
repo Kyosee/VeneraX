@@ -258,8 +258,10 @@ abstract class TranslationModels {
     }
     var hasJa = ocrJa.isInstalled;
     final useBubbles = TranslationConfig.bubbleEnhancementEnabled;
+    final model = activeDetector;
     return WorkerModelPaths(
-      detector: activeDetector.filePath('det.onnx'),
+      detector: model.filePath('det.onnx'),
+      builtInDetector: model == detector,
       rtDetrModel: useBubbles && rtDetr.isInstalled
           ? rtDetr.filePath(rtDetr.files.single.name)
           : null,

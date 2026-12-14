@@ -40,7 +40,9 @@ void main() {
       final backend = TranslationBackend.values.byName(expected);
       expect(OrtProviders.probe(TranslationBackend.cpu), isTrue);
       expect(OrtProviders.probe(backend), isTrue);
+      OrtProviders.releaseResources();
       expect(OrtProviders.probe(TranslationBackend.cpu), isTrue);
+      OrtProviders.releaseResources();
     });
   }
 }

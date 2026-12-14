@@ -8,6 +8,7 @@ import 'package:venera/foundation/image_translation/detector_input.dart';
 import 'package:venera/foundation/session_guard.dart';
 import 'package:venera/foundation/image_translation/hf_tokenizer.dart';
 import 'package:venera/foundation/image_translation/ort_ffi.dart';
+import 'package:venera/foundation/image_translation/translation_acceleration.dart';
 import 'package:venera/foundation/image_translation/translation_types.dart';
 import 'package:venera/foundation/image_translation/text_detector_geometry.dart';
 import 'package:venera/foundation/image_translation/translation_performance_config.dart';
@@ -23,6 +24,7 @@ part 'translation_enhancement.dart';
 class WorkerModelPaths {
   WorkerModelPaths({
     required this.detector,
+    this.builtInDetector = false,
     this.rtDetrModel,
     this.jaEncoder,
     this.jaDecoder,
@@ -35,6 +37,7 @@ class WorkerModelPaths {
   });
 
   final String detector;
+  final bool builtInDetector;
   final String? rtDetrModel;
   final String? jaEncoder;
   final String? jaDecoder;
@@ -193,6 +196,9 @@ class _OcrPageRequest {
     this.paths,
     this.intraThreads,
     this.dialogueOnly,
+    this.backend,
+    this.revision,
+    this.packageRoot,
   );
 
   final int id;
@@ -205,6 +211,9 @@ class _OcrPageRequest {
   final WorkerModelPaths paths;
   final int intraThreads;
   final bool dialogueOnly;
+  final TranslationBackend backend;
+  final int revision;
+  final String packageRoot;
 }
 
 class _ReleaseRequest {
@@ -327,7 +336,9 @@ String? strongOcrEngineSignal({
 /// reader's two in-flight pages and the pre-translation pipeline's overlapped
 /// groups get real parallelism on multi-core devices.
 class TranslationWorker {
-  TranslationWorker._();
+  TranslationWorker._() {
+    TranslationAcceleration.revision.addListener(release);
+  }
 
   static final instance = TranslationWorker._();
 
@@ -359,7 +370,15 @@ class TranslationWorker {
     required WorkerModelPaths paths,
     bool dialogueOnly = false,
   }) {
-    var poolSize = _poolSize(sourceLang, paths);
+    final backend = TranslationAcceleration.selected;
+    final revision = TranslationAcceleration.revision.value;
+    // Do not duplicate large GPU sessions for parallel pages.
+    final poolSize =
+        backend == TranslationBackend.cpu ||
+            backend == TranslationBackend.auto ||
+            backend == TranslationBackend.xnnpack
+        ? _poolSize(sourceLang, paths)
+        : 1;
     _trimIdleWorkers(poolSize);
     // Keep total ONNX intra-op threads ~= cores: dividing by the pool size
     // avoids oversubscribing the CPU (which would make more workers slower).
@@ -367,6 +386,7 @@ class TranslationWorker {
         dialogueOnly && paths.rtDetrModel != null && _fitsRtDetrPage(image);
     var intraThreads = (Platform.numberOfProcessors ~/ poolSize).clamp(1, 4);
     var worker = _pickWorker(useRtDetr ? 1 : poolSize);
+    final primary = identical(worker, _workers.first);
     return worker
         .ocrPage(
           image,
@@ -374,8 +394,19 @@ class TranslationWorker {
           paths: paths,
           intraThreads: intraThreads,
           dialogueOnly: dialogueOnly,
+          backend: backend == TranslationBackend.auto && !primary
+              ? TranslationBackend.cpu
+              : backend,
+          revision: revision,
         )
-        .whenComplete(() => _isWarm = true);
+        .then((result) {
+          if (revision == TranslationAcceleration.revision.value &&
+              backend == TranslationAcceleration.selected) {
+            _isWarm = true;
+            TranslationAcceleration.lastRun.value = result.$2;
+          }
+          return result.$1;
+        });
   }
 
   _IsolateWorker _pickWorker(int poolSize) {
@@ -430,10 +461,11 @@ class _IsolateWorker {
   Future<void>? _starting;
   ReceivePort? _receivePort;
   final _pending = <int, Completer<Object?>>{};
+  int _waitingForStart = 0;
   int _nextId = 0;
   bool _disposed = false;
 
-  int get pendingCount => _pending.length;
+  int get pendingCount => _waitingForStart + _pending.length;
 
   Future<void> _ensureStarted() async {
     if (_disposed) throw StateError('Translation worker disposed');
@@ -482,7 +514,14 @@ class _IsolateWorker {
   }
 
   Future<T> _request<T>(Object Function(int id) build) async {
-    await _ensureStarted();
+    // A worker starting its isolate already owns these pages. Do not trim it.
+    _waitingForStart++;
+    try {
+      await _ensureStarted();
+    } finally {
+      _waitingForStart--;
+    }
+    if (_disposed) throw StateError('Translation worker disposed');
     var id = _nextId++;
     var message = build(id);
     var completer = Completer<Object?>();
@@ -491,14 +530,16 @@ class _IsolateWorker {
     return await completer.future as T;
   }
 
-  Future<List<OcrBlock>> ocrPage(
+  Future<(List<OcrBlock>, TranslationAccelerationReport)> ocrPage(
     RgbaImage image, {
     required String sourceLang,
     required WorkerModelPaths paths,
     required int intraThreads,
     required bool dialogueOnly,
+    required TranslationBackend backend,
+    required int revision,
   }) {
-    return _request<List<OcrBlock>>(
+    return _request<(List<OcrBlock>, TranslationAccelerationReport)>(
       (id) => _OcrPageRequest(
         id,
         TransferableTypedData.fromList([image.pixels]),
@@ -508,6 +549,11 @@ class _IsolateWorker {
         paths,
         intraThreads,
         dialogueOnly,
+        revision == TranslationAcceleration.revision.value
+            ? backend
+            : TranslationBackend.cpu,
+        revision,
+        TranslationAcceleration.packageRoot,
       ),
     );
   }
@@ -542,15 +588,68 @@ void _workerMain(SendPort mainPort) {
     if (message is _OcrPageRequest) {
       try {
         var blocks = state.ocrPage(message);
-        mainPort.send(_WorkerResponse(message.id, blocks, null));
+        mainPort.send(
+          _WorkerResponse(message.id, (blocks, state.report), null),
+        );
       } catch (e, s) {
         mainPort.send(_WorkerResponse(message.id, null, '$e\n$s'));
       }
     } else if (message is _ReleaseRequest) {
       state.release();
-      if (message.stop) port.close();
+      if (message.stop) {
+        OrtProviders.releaseResources();
+        port.close();
+      }
     }
   });
+}
+
+/// Only a provider failure is retried. A CPU failure propagates unchanged.
+T runWithOcrFallback<T>({
+  required TranslationBackend requested,
+  required bool disabled,
+  required void Function() onFailure,
+  required T Function(TranslationBackend) run,
+}) {
+  if (requested != TranslationBackend.cpu && !disabled) {
+    try {
+      return run(requested);
+    } catch (error) {
+      if (!_isProviderError(error)) rethrow;
+      onFailure();
+    }
+  }
+  return run(TranslationBackend.cpu);
+}
+
+bool _isProviderError(Object error) =>
+    error is Exception ||
+    error is ArgumentError ||
+    error is UnsupportedError ||
+    error is StateError;
+
+bool preferDetectorTrial(
+  List<IntRect> reference,
+  List<IntRect> trial, {
+  required int cpuMicros,
+  required int trialMicros,
+}) {
+  if (reference.isEmpty ||
+      reference.length != trial.length ||
+      trialMicros <= 0 ||
+      trialMicros * 10 > cpuMicros * 9) {
+    return false;
+  }
+  for (var i = 0; i < reference.length; i++) {
+    final a = reference[i], b = trial[i];
+    if (a.left != b.left ||
+        a.top != b.top ||
+        a.right != b.right ||
+        a.bottom != b.bottom) {
+      return false;
+    }
+  }
+  return true;
 }
 
 class _WorkerState {
@@ -560,11 +659,51 @@ class _WorkerState {
   final _charsets = <String, List<String>>{};
   WordPieceVocab? _jaVocab;
   int _intraThreads = 2;
+  int _revision = -1;
+  TranslationBackend _backend = TranslationBackend.cpu;
+  final _used = <TranslationBackend>{};
+  final _failedProviders = <String>{};
+  final _calibrated = <String, TranslationBackend>{};
+  bool _fellBack = false;
 
-  OrtFfiSession _session(String path) {
-    return _sessions.putIfAbsent(
-      path,
-      () => OrtFfiSession.open(path, intraOpThreads: _intraThreads),
+  TranslationAccelerationReport get report =>
+      TranslationAccelerationReport(used: Set.of(_used), fellBack: _fellBack);
+
+  T _infer<T>(
+    String path,
+    T Function(OrtFfiSession) run, {
+    bool optional = false,
+  }) {
+    final requested = switch (_backend) {
+      TranslationBackend.auto => _calibrated[path] ?? TranslationBackend.cpu,
+      // Dynamic line crops and token-by-token decoding are transfer-bound.
+      TranslationBackend.cuda || TranslationBackend.directML
+          when !optional && path != _detectorPath =>
+        TranslationBackend.cpu,
+      _ => _backend,
+    };
+    return runWithOcrFallback(
+      requested: requested,
+      disabled: _failedProviders.contains(path),
+      onFailure: () {
+        _failedProviders.add(path);
+        _sessions.remove(path)?.close();
+      },
+      run: (backend) {
+        final session = _sessions.putIfAbsent(
+          path,
+          () => OrtFfiSession.open(
+            path,
+            backend: backend,
+            intraOpThreads: _intraThreads,
+            disableMemPattern: optional,
+          ),
+        );
+        final result = run(session);
+        _used.add(backend);
+        if (backend != requested) _fellBack = true;
+        return result;
+      },
     );
   }
 
@@ -579,15 +718,7 @@ class _WorkerState {
     }
     _idleTimers.remove(path)?.cancel();
     try {
-      final session = _sessions.putIfAbsent(
-        path,
-        () => OrtFfiSession.open(
-          path,
-          intraOpThreads: _intraThreads,
-          disableMemPattern: true,
-        ),
-      );
-      var result = run(session);
+      var result = _infer(path, run, optional: true);
       _idleTimers[path] = Timer(const Duration(seconds: 30), () {
         _sessions.remove(path)?.close();
         _idleTimers.remove(path);
@@ -616,6 +747,7 @@ class _WorkerState {
       session.close();
     }
     _sessions.clear();
+    _failedProviders.clear();
     _jaVocab = null;
   }
 
@@ -623,7 +755,19 @@ class _WorkerState {
   // OCR page
   // -------------------------------------------------------------------------
 
+  String? _detectorPath;
+
   List<OcrBlock> ocrPage(_OcrPageRequest req) {
+    _detectorPath = req.paths.detector;
+    if (_backend != req.backend || _revision != req.revision) {
+      release();
+      _calibrated.clear();
+      _backend = req.backend;
+      _revision = req.revision;
+    }
+    OrtProviders.packageRoot = req.packageRoot;
+    _used.clear();
+    _fellBack = false;
     _intraThreads = req.intraThreads;
     var image = RgbaImage(
       req.width,
@@ -822,12 +966,73 @@ class _WorkerState {
 
   // ----- detection -----
 
+  List<IntRect> _detectTile(
+    WorkerModelPaths paths,
+    List<IntRect> Function(OrtFfiSession) detect,
+  ) {
+    final path = paths.detector;
+    if (_backend != TranslationBackend.auto ||
+        !paths.builtInDetector ||
+        _calibrated.containsKey(path)) {
+      return _infer(path, detect);
+    }
+    final candidates = TranslationBackend.candidates(
+      Platform.operatingSystem,
+    ).where((backend) => backend != TranslationBackend.nnapi);
+    // Exclude model loading from the measurement. Always return the CPU result
+    // for this tile, even if the candidate is selected for subsequent tiles.
+    final reference = _infer(path, detect);
+    if (reference.isEmpty) return reference;
+    _calibrated[path] = TranslationBackend.cpu;
+    final timer = Stopwatch();
+    int? cpuMicros;
+    for (final candidate in candidates) {
+      OrtFfiSession? trial;
+      try {
+        if (!OrtProviders.probe(candidate)) continue;
+        if (cpuMicros == null) {
+          timer.start();
+          _infer(path, detect);
+          timer.stop();
+          cpuMicros = timer.elapsedMicroseconds;
+        }
+        trial = OrtFfiSession.open(
+          path,
+          backend: candidate,
+          intraOpThreads: _intraThreads,
+        );
+        detect(trial);
+        timer
+          ..reset()
+          ..start();
+        final boxes = detect(trial);
+        timer.stop();
+        if (preferDetectorTrial(
+          reference,
+          boxes,
+          cpuMicros: cpuMicros,
+          trialMicros: timer.elapsedMicroseconds,
+        )) {
+          _sessions.remove(path)?.close();
+          _sessions[path] = trial;
+          trial = null;
+          _calibrated[path] = candidate;
+          break;
+        }
+      } catch (error) {
+        if (!_isProviderError(error)) rethrow;
+      } finally {
+        trial?.close();
+      }
+    }
+    return reference;
+  }
+
   List<IntRect> _detectBoxes(
     RgbaImage image,
     WorkerModelPaths paths, {
     bool rotate = false,
   }) {
-    var session = _session(paths.detector);
     var boxes = <IntRect>[];
     const tileHeight = 1280;
     const tileOverlap = 128;
@@ -844,18 +1049,15 @@ class _WorkerState {
         ),
       );
       final input = prepareDetectorInput(tile, rotate: rotate);
-      final output = session
-          .run({session.inputNames.first: input})
-          .values
-          .first;
       final [_, _, inH, inW] = input.shape;
-      var tileBoxes = postprocessTextDetections(
-        output.data,
+      List<IntRect> detect(OrtFfiSession session) => postprocessTextDetections(
+        session.run({session.inputNames.first: input}).values.first.data,
         inW,
         inH,
         rotate ? tile.height : tile.width,
         rotate ? tile.width : tile.height,
       );
+      final tileBoxes = _detectTile(paths, detect);
       for (var box in tileBoxes) {
         if (rotate) {
           box = IntRect(
@@ -882,30 +1084,34 @@ class _WorkerState {
 
   String _mangaOcr(RgbaImage image, IntRect bounds, WorkerModelPaths paths) {
     _jaVocab ??= WordPieceVocab.fromFileSync(paths.jaVocab!);
-    var encoder = _session(paths.jaEncoder!);
-    var decoder = _session(paths.jaDecoder!);
     var pixels = _cropNormalized(image, bounds, 224, 224);
-    var hidden = encoder
-        .run({
-          encoder.inputNames.first: OrtInput.float32(pixels, const [
-            1,
-            3,
-            224,
-            224,
-          ]),
-        })
-        .values
-        .first;
+    var hidden = _infer(
+      paths.jaEncoder!,
+      (encoder) => encoder
+          .run({
+            encoder.inputNames.first: OrtInput.float32(pixels, const [
+              1,
+              3,
+              224,
+              224,
+            ]),
+          })
+          .values
+          .first,
+    );
 
     const startToken = 2;
     const eosToken = 3;
     const maxTokens = 80;
     var ids = <int>[startToken];
     while (ids.length < maxTokens) {
-      var next = decoder.runArgmaxLastRow({
-        'input_ids': OrtInput.int64(Int64List.fromList(ids), [1, ids.length]),
-        'encoder_hidden_states': OrtInput.float32(hidden.data, hidden.shape),
-      }, decoder.outputNames.first);
+      var next = _infer(
+        paths.jaDecoder!,
+        (decoder) => decoder.runArgmaxLastRow({
+          'input_ids': OrtInput.int64(Int64List.fromList(ids), [1, ids.length]),
+          'encoder_hidden_states': OrtInput.float32(hidden.data, hidden.shape),
+        }, decoder.outputNames.first),
+      );
       if (next == eosToken) break;
       ids.add(next);
       // Greedy decoding can fall into repetition loops on hard crops
@@ -951,7 +1157,6 @@ class _WorkerState {
     WorkerModelPaths paths,
   ) {
     var modelPath = paths.recModels[lang]!;
-    var session = _session(modelPath);
     var charset = _charsets.putIfAbsent(lang, () {
       var dict = File(paths.recDicts[lang]!).readAsLinesSync();
       return ['', ...dict.map((line) => line.isEmpty ? ' ' : line), ' '];
@@ -986,17 +1191,20 @@ class _WorkerState {
         outW,
         height,
       );
-      var output = session
-          .run({
-            session.inputNames.first: OrtInput.float32(tensor, [
-              1,
-              3,
-              height,
-              outW,
-            ]),
-          })
-          .values
-          .first;
+      var output = _infer(
+        modelPath,
+        (session) => session
+            .run({
+              session.inputNames.first: OrtInput.float32(tensor, [
+                1,
+                3,
+                height,
+                outW,
+              ]),
+            })
+            .values
+            .first,
+      );
       var text = _ctcDecode(output.data, output.shape.last, charset);
       parts.add(OcrLine(rect: line, text: text.trim(), vertical: direction));
     }

@@ -49,32 +49,32 @@ abstract final class OrtProviders {
       final directory = Directory.systemTemp.createTempSync('venera-ort-');
       final file = File('${directory.path}/probe.onnx');
       try {
-        // A single Relu(x) on float32 [1, 1, 2, 2], opset 13.
+        // A single MatMul(x, 2I) on float32 [2, 2], opset 13.
         file.writeAsBytesSync(
           base64Decode(
-            'CAg6TwoMCgF4EgF5IgRSZWx1EgVwcm9iZVobCgF4EhYKFAgBEhAKAggBCgII'
-            'AQoCCAIKAggCYhsKAXkSFgoUCAESEAoCCAEKAggBCgIIAgoCCAJCAhAN',
+            'CAg6YQoRCgF4CgF3EgF5IgZNYXRNdWwSBXByb2JlKhsIAggCEAFCAXdKEAAA'
+            'AEAAAAAAAAAAAAAAAEBaEwoBeBIOCgwIARIICgIIAgoCCAJiEwoBeRIOCgwI'
+            'ARIICgIIAgoCCAJCAhAN',
           ),
         );
         final session = OrtFfiSession.open(
           file.path,
           backend: backend,
+          requireProvider: true,
           intraOpThreads: 1,
         );
         try {
           final input = OrtInput.float32(Float32List.fromList([-1, 0, 2, 3]), [
-            1,
-            1,
             2,
             2,
           ]);
           final y = session.run({'x': input})['y']?.data;
           return y != null &&
               y.length == 4 &&
-              y[0] == 0 &&
+              y[0] == -2 &&
               y[1] == 0 &&
-              y[2] == 2 &&
-              y[3] == 3;
+              y[2] == 4 &&
+              y[3] == 6;
         } finally {
           session.close();
         }
@@ -96,9 +96,38 @@ abstract final class OrtProviders {
   static List<TranslationBackend> available() => TranslationBackend.candidates(
     Platform.operatingSystem,
   ).where(probe).toList();
+
+  /// Only after closing every session in the exiting isolate.
+  static void releaseResources() {
+    for (final runtime in _desktop.values) {
+      runtime._releaseResources();
+    }
+    OrtRuntime._instance?._releaseResources();
+  }
 }
 
 extension _ProviderOptions on OrtRuntime {
+  void configure(Pointer<Void> options, String key, String value) {
+    final set = _api[OrtRuntime._iAddSessionConfigEntry]
+        .cast<
+          NativeFunction<
+            Pointer<Void> Function(Pointer<Void>, Pointer<Utf8>, Pointer<Utf8>)
+          >
+        >()
+        .asFunction<
+          Pointer<Void> Function(Pointer<Void>, Pointer<Utf8>, Pointer<Utf8>)
+        >();
+    using(
+      (arena) => _check(
+        set(
+          options,
+          key.toNativeUtf8(allocator: arena),
+          value.toNativeUtf8(allocator: arena),
+        ),
+      ),
+    );
+  }
+
   void appendProvider(
     Pointer<Void> options,
     TranslationBackend backend,
@@ -106,6 +135,7 @@ extension _ProviderOptions on OrtRuntime {
   ) {
     if (backend == TranslationBackend.cpu) return;
     if (backend == TranslationBackend.xnnpack) {
+      configure(options, 'session.intra_op.allow_spinning', '0');
       _appendXnnpack(options, threads);
       return;
     }

@@ -61,6 +61,15 @@ class OrtRuntime {
 
   static DynamicLibrary _openLibrary() {
     var candidates = <String Function()>[];
+    if (Platform.isWindows || (Platform.isLinux && !Platform.isAndroid)) {
+      final dir = File(Platform.resolvedExecutable).parent.path;
+      final bundled = File(
+        Platform.isWindows
+            ? '$dir/onnxruntime.dll'
+            : '$dir/lib/libonnxruntime.so.1',
+      );
+      if (bundled.existsSync()) return DynamicLibrary.open(bundled.path);
+    }
     if (Platform.isWindows) {
       if (OrtProviders._testRoot.isNotEmpty) {
         candidates.add(() => '${OrtProviders._testRoot}/onnxruntime.dll');
@@ -78,12 +87,12 @@ class OrtRuntime {
     }
     Object? lastError;
     // On iOS/macOS the runtime may be statically linked into the process.
-    try {
-      var process = DynamicLibrary.process();
-      if (process.providesSymbol('OrtGetApiBase')) {
-        return process;
-      }
-    } catch (_) {}
+    if (Platform.isIOS ||
+        Platform.isMacOS ||
+        Platform.operatingSystem == 'ohos') {
+      final process = DynamicLibrary.process();
+      if (process.providesSymbol('OrtGetApiBase')) return process;
+    }
     for (var candidate in candidates) {
       try {
         return DynamicLibrary.open(candidate());
@@ -118,11 +127,14 @@ class OrtRuntime {
   static const _iCreateCpuMemoryInfo = 69;
   static const _iAllocatorFree = 76;
   static const _iGetAllocatorWithDefaultOptions = 78;
+  static const _iReleaseEnv = 92;
   static const _iReleaseStatus = 93;
+  static const _iReleaseMemoryInfo = 94;
   static const _iReleaseSession = 95;
   static const _iReleaseValue = 96;
   static const _iReleaseTensorTypeAndShapeInfo = 99;
   static const _iReleaseSessionOptions = 100;
+  static const _iAddSessionConfigEntry = 130;
   static const _iAppendProvider = 216;
 
   // Cached typed function lookups.
@@ -148,6 +160,15 @@ class OrtRuntime {
   Pointer<Void>? _env;
   Pointer<Void>? _memoryInfo;
   Pointer<Void>? _allocator;
+
+  void _releaseResources() {
+    final info = _memoryInfo;
+    if (info != null) _releaser(_iReleaseMemoryInfo)(info);
+    _memoryInfo = null;
+    final env = _env;
+    if (env != null) _releaser(_iReleaseEnv)(env);
+    _env = null;
+  }
 
   Pointer<Void> get env {
     if (_env == null) {
@@ -267,6 +288,7 @@ class OrtFfiSession {
   static OrtFfiSession open(
     String modelPath, {
     TranslationBackend backend = TranslationBackend.cpu,
+    bool requireProvider = false,
     int? intraOpThreads,
     bool disableMemPattern = false,
     bool disableCpuMemArena = false,
@@ -307,6 +329,9 @@ class OrtFfiSession {
         );
       }
       rt.appendProvider(options, backend, intraOpThreads ?? 1);
+      if (requireProvider && backend != TranslationBackend.cpu) {
+        rt.configure(options, 'session.disable_cpu_ep_fallback', '1');
+      }
 
       // ORTCHAR_T is wchar_t (UTF-16) on Windows and char (UTF-8) elsewhere.
       Pointer<Void> pathPtr;
