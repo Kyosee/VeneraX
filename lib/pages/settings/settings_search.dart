@@ -228,6 +228,7 @@ class _SettingsSearchEntry {
         'Custom languages' ||
         'Model management' ||
         'Translation prompt' => 'Models & languages',
+        'Local OCR acceleration' ||
         'Text removal' ||
         'Pages per pre-translation request' ||
         'OCR parallelism (0 = auto)' ||
@@ -488,6 +489,22 @@ final _settingsSearchIndex = <_SettingsSearchEntry>[
     keywords: ["prompt", "token", "system"],
   ),
   _SettingsSearchEntry("Performance mode", 8, keywords: ["speed", "mobile"]),
+  _SettingsSearchEntry(
+    'Local OCR acceleration',
+    8,
+    keywords: [
+      'GPU',
+      'CPU',
+      'NPU',
+      'CUDA',
+      'DirectML',
+      'Core ML',
+      'XNNPACK',
+      'NNAPI',
+      '硬件加速',
+      '硬體加速',
+    ],
+  ),
   _SettingsSearchEntry("Text removal", 8, keywords: ["erase", "inpaint"]),
   _SettingsSearchEntry(
     "Model management",

@@ -510,6 +510,16 @@ class _TranslationGuidePageState extends State<TranslationGuidePage> {
                   'Can I translate a whole chapter first?',
                   'After enabling translation for the comic, choose Pre-translate on its details page. Select chapters and check their progress in Tasks.',
                 ),
+                _question(
+                  'How can I speed up local text recognition?',
+                  'Open AI Translation → Advanced translation settings → Local OCR acceleration. Automatic compares text detection speed on this device. You can also choose an available mode or CPU only. A page may use several modes. The setting shows the last run and any CPU fallback.',
+                ),
+                if (!widget.startAtMissing &&
+                    TranslationAcceleration.downloads.isNotEmpty)
+                  _question(
+                    'How do I install optional acceleration packages?',
+                    'On supported desktops, open Local OCR acceleration and tap the download icon next to a package. You can cancel or retry. After installation, choose the mode if it is available. CUDA also requires an NVIDIA GPU, CUDA 12 and cuDNN 9.',
+                  ),
                 Align(
                   alignment: AlignmentDirectional.centerStart,
                   child: TextButton.icon(

@@ -1540,8 +1540,15 @@ class _ReaderSettingsState extends State<ReaderSettings> {
           _SettingsSection(
             title: 'Advanced translation settings',
             icon: Icons.tune,
-            subtitle: 'Text removal and translation concurrency',
+            subtitle: 'OCR acceleration, text removal and concurrency',
             children: [
+              TranslationAccelerationSetting(
+                selected: TranslationAcceleration.selected,
+                onChanged: (mode) async {
+                  await TranslationAcceleration.select(mode);
+                  if (mounted) setState(() {});
+                },
+              ),
               SelectSetting(
                 title: "Text removal".tl,
                 settingKey: "imageTranslationInpaintMode",

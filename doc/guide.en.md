@@ -351,8 +351,19 @@ If throughput is poor or the provider returns rate-limit errors, adjust "Perform
 | Translation request concurrency | Requests in flight at once. Lower it when rate-limited |
 | OCR parallelism | Local recognition threads, 0 for automatic. Mobile limits concurrency automatically; the Japanese model uses one worker on mobile. Lower it if the device heats up or stutters |
 | Image download concurrency | Images downloaded at once |
+| Local OCR acceleration | Applies only to this device. Choose Automatic (the default), CPU only or a detected option. The setting shows the modes used for the last OCR run and any CPU fallback |
 
-Most users do not need "Advanced translation settings"; changing any performance detail switches the mode to "Custom" automatically. Each text line is erased using a tight region and the translated text is kept inside its own area, reducing damage to characters and backgrounds. Complex artwork, very long sentences and unusual layouts can still need a retry or the "Color patch" fallback.
+Automatic compares the built-in text detector on the same input on this device. The first run may take longer. Subsequent runs use acceleration only if results match and detection is faster. Line recognition and optional bubble detection stay on the CPU.
+
+Manually selecting DirectML or CUDA can accelerate full-page text detection and optional bubble detection. Recognizing individual lines stays on the CPU because sending many small images to the GPU can slow it down. On Apple and Android devices, manual selection can also apply to supported recognition models. OCR falls back to the CPU if a mode fails. This setting has no effect on online translation or text removal.
+
+Apple provides Core ML as part of the operating system and may use the CPU, GPU or Neural Engine depending on the device and model. XNNPACK optimizes CPU inference through the existing runtime. Android's NNAPI is available for manual selection only. Phones and Apple devices need no extra acceleration download. HarmonyOS currently uses the CPU. Only modes that pass the device check are offered. Several modes can appear for one OCR run. The list does not measure GPU utilization.
+
+Windows x64 offers optional DirectML and CUDA packages. Linux x64 offers CUDA. In Local OCR acceleration, check the package size and select the download icon. You can track progress, cancel or retry a failed download. After installation, choose an available mode. Packages stay on this device and are downloaded only on request.
+
+CUDA also needs a compatible NVIDIA GPU and driver, CUDA 12.x and cuDNN 9.x. If a package is installed but unavailable, check the hardware, drivers and runtime libraries, then restart VeneraX.
+
+Changing the pre-translation batch size or concurrency switches Performance mode to Custom. Changing Local OCR acceleration preserves the performance mode. Each text line is erased using a tight region and the translated text is kept inside its own area, reducing damage to characters and backgrounds. Complex artwork, very long sentences and unusual layouts can still need a retry or the Color patch fallback.
 
 "Translation prompt" replaces the built-in prompt. The built-in one asks for natural dialogue, reuse of already-agreed character names, and a report of proper nouns new to the page — requirements that cost input tokens on every request. A small self-hosted model that cannot afford them can be given a shorter prompt, at the cost of translation quality and consistent naming across pages. When writing your own:
 
