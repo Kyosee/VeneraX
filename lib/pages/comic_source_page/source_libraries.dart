@@ -1,5 +1,32 @@
 part of '../comic_source_page.dart';
 
+// Only recognize catalogs with usable entries. A URL suffix alone is ambiguous.
+bool isSourceLibraryCatalog(String content, String url) {
+  final text = content.trimLeft();
+  if (!text.startsWith('[') || !isValidSourceUrl(url)) return false;
+  final Object? entries;
+  try {
+    entries = jsonDecode(text);
+  } on FormatException {
+    return false;
+  }
+  if (entries is! List || entries.isEmpty) return false;
+  for (final entry in entries) {
+    if (entry is! Map) return false;
+    final key = entry['key'];
+    final file = entry['fileName'];
+    final link = entry['url'];
+    if (key is! String || key.trim().isEmpty) return false;
+    if (file is String && file.toLowerCase().endsWith('.js')) continue;
+    if (link is! String || !isValidSourceUrl(link)) return false;
+    if (!Uri.parse(link.trim()).path.toLowerCase().endsWith('.js') &&
+        (entry['version'] is! String || entry['name'] is! String)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 class _ComicSourceList extends StatefulWidget {
   const _ComicSourceList(this.library, this.onAdd);
 

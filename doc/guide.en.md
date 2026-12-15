@@ -59,6 +59,10 @@ While reading, open the reader menu → Settings to adjust reading options in th
 
 Settings with scope controls inherit in this order: current comic → this device → global. Turn on "Enable comic specific settings" or "Enable device specific settings" to customize that scope; the explanation at the top and labels on individual settings show the current scope. Choose "Use inherited value" on an overridden option to restore its parent value. Device-local options such as cache paths, translation performance and e-ink settings keep their separate scope, as explained on their pages.
 
+Go to **Settings → Browsing & filters → Comic Source**. Paste a URL under **Add comic source** and select the check mark or press Enter. A single source script (`.js`) installs directly. If the URL returns a library catalog such as `index.json`, the app names and saves the library and briefly shows its name. Open **Source Libraries**, select the saved library, then choose **Add** next to each source you want.
+
+If different URLs produce the same library name, the app appends the first available number, as in “Books”, “Books 1” and “Books 2”. Submitting the same URL again keeps the existing name and enabled state.
+
 ## Update detection method
 
 Expand a source on the **Comic Source** page and choose **Update detection method**. **By update time** is the default and keeps the existing date comparison. For a source without a reliable update date, select **By new chapters**. The choice is saved per source, and each check uses only that method. There is no automatic mode.

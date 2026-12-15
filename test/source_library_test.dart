@@ -98,6 +98,17 @@ void main() {
     test('falls back to the raw string when not a URL', () {
       expect(defaultLibraryName('not a url'), 'not a url');
     });
+
+    test('uses the repository name for raw and CDN catalogs', () {
+      for (final url in [
+        'https://raw.githubusercontent.com/owner/books/main/index.json',
+        'https://raw.githubusercontent.com/owner/books/refs/heads/main/index.json',
+        'https://cdn.jsdelivr.net/gh/owner/books@main/index.json',
+        'https://git.example.org/owner/books/raw/branch/main/index.json',
+      ]) {
+        expect(defaultLibraryName(url), 'books', reason: url);
+      }
+    });
   });
 
   group('ComicSourceLibrary serialization', () {
