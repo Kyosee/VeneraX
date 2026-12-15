@@ -1,26 +1,48 @@
 part of '../comic_source_page.dart';
 
+List<dynamic> _decodeSourceCatalog(String content) =>
+    jsonDecode(content.trimLeft()) as List;
+
+const _librarySaveError =
+    "Could not save the source library. Check free space and write access.";
+
 // Only recognize catalogs with usable entries. A URL suffix alone is ambiguous.
 bool isSourceLibraryCatalog(String content, String url) {
   final text = content.trimLeft();
   if (!text.startsWith('[') || !isValidSourceUrl(url)) return false;
-  final Object? entries;
+  final List<dynamic> entries;
   try {
-    entries = jsonDecode(text);
+    entries = _decodeSourceCatalog(text);
   } on FormatException {
     return false;
   }
-  if (entries is! List || entries.isEmpty) return false;
+  if (entries.isEmpty) return false;
   for (final entry in entries) {
     if (entry is! Map) return false;
     final key = entry['key'];
     final file = entry['fileName'];
     final link = entry['url'];
-    if (key is! String || key.trim().isEmpty) return false;
-    if (file is String && file.toLowerCase().endsWith('.js')) continue;
-    if (link is! String || !isValidSourceUrl(link)) return false;
-    if (!Uri.parse(link.trim()).path.toLowerCase().endsWith('.js') &&
-        (entry['version'] is! String || entry['name'] is! String)) {
+    if (key is! String || !ComicSourceParser.isValidKey(key)) return false;
+    if (file != null && file is! String || link != null && link is! String) {
+      return false;
+    }
+    final resolved = _resolveSourceDownloadUrl(
+      url: link,
+      fileName: file,
+      listUrl: url,
+    );
+    if (resolved == null) return false;
+    final path = Uri.parse(resolved.trim()).path;
+    if (path.toLowerCase().endsWith('.js')) continue;
+    // Extensionless script endpoints need additional catalog metadata.
+    final name = entry['name'];
+    final version = entry['version'];
+    if (link != resolved ||
+        path.split('/').last.contains('.') ||
+        name is! String ||
+        name.trim().isEmpty ||
+        version is! String ||
+        version.trim().isEmpty) {
       return false;
     }
   }
@@ -67,7 +89,7 @@ class _ComicSourceListState extends State<_ComicSourceList> {
       }
       if (mounted) {
         setState(() {
-          json = jsonDecode(res.data!);
+          json = _decodeSourceCatalog(res.data!);
           loadFailed = false;
         });
       }
@@ -329,6 +351,7 @@ class _SourceLibrariesPageState extends State<SourceLibrariesPage> {
   void _addLibrary() {
     String name = "";
     String url = "";
+    var saving = false;
     showDialog(
       context: context,
       builder: (context) {
@@ -360,15 +383,25 @@ class _SourceLibrariesPageState extends State<SourceLibrariesPage> {
           ).paddingHorizontal(16),
           actions: [
             FilledButton(
-              onPressed: () {
+              onPressed: () async {
+                if (saving) return;
                 url = url.trim();
                 if (!isValidSourceUrl(url)) {
                   context.showMessage(message: "Invalid URL".tl);
                   return;
                 }
-                ComicSourceLibraryManager.add(name.trim(), url);
-                context.pop();
-                _reload();
+                saving = true;
+                try {
+                  await ComicSourceLibraryManager.add(name.trim(), url);
+                  if (context.mounted) context.pop();
+                  if (mounted) _reload();
+                } catch (_) {
+                  if (context.mounted) {
+                    context.showMessage(message: _librarySaveError.tl);
+                  }
+                } finally {
+                  saving = false;
+                }
               },
               child: Text("Add".tl),
             ),

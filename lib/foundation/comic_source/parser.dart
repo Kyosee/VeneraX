@@ -242,9 +242,12 @@ class ComicSourceParser {
     return source;
   }
 
+  static final _keyPattern = RegExp(r'^[a-zA-Z0-9_]+$');
+
+  static bool isValidKey(String key) => _keyPattern.hasMatch(key);
+
   _checkKeyValidation() {
-    // 仅允许数字和字母以及下划线
-    if (!_key!.contains(RegExp(r"^[a-zA-Z0-9_]+$"))) {
+    if (!isValidKey(_key!)) {
       throw ComicSourceParseException("key $_key is invalid");
     }
   }

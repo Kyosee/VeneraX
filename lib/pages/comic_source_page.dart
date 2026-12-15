@@ -187,7 +187,7 @@ class ComicSourcePage extends StatelessWidget {
         if (res.statusCode != 200) {
           continue;
         }
-        list = jsonDecode(res.data!) as List;
+        list = _decodeSourceCatalog(res.data!);
       } catch (e) {
         Log.error("Check comic source update", "${library.name}: $e");
         continue;
@@ -693,7 +693,14 @@ class _BodyState extends State<_Body> {
       controller.close();
       if (!mounted) return;
       if (isSourceLibraryCatalog(content, url)) {
-        final result = ComicSourceLibraryManager.add('', url);
+        final ({ComicSourceLibrary library, bool added}) result;
+        try {
+          result = await ComicSourceLibraryManager.add('', url);
+        } catch (_) {
+          if (mounted) context.showMessage(message: _librarySaveError.tl);
+          return;
+        }
+        if (!mounted) return;
         final message = result.added
             ? "Added source library '@n'"
             : "Source library '@n' already exists";

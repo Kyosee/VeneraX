@@ -55,6 +55,10 @@ void main() {
     const url = 'https://example.org/list';
     expect(isSourceLibraryCatalog('\uFEFF  $_catalog', url), isTrue);
     expect(
+      isSourceLibraryCatalog('\u00a0$_catalog', 'https://example.org/demo.js'),
+      isTrue,
+    );
+    expect(
       isSourceLibraryCatalog(
         '[{"key":"a","version":"1","name":"A","url":"https://example.org/a"}]',
         url,
@@ -64,9 +68,22 @@ void main() {
     expect(isSourceLibraryCatalog(_catalog, 'file:///index.json'), isFalse);
   });
 
+  test('catalog entries can have script queries and fragments', () {
+    expect(
+      isSourceLibraryCatalog(
+        '[{"key":"a","fileName":"a.js?rev=1#top"},'
+            '{"key":"b","url":"https://example.org/b.js?v=2"}]',
+        'https://example.org/library',
+      ),
+      isTrue,
+    );
+  });
+
   test('scripts, errors and unrelated lists are never saved as libraries', () {
     for (final body in [
       'class Example extends ComicSource {}',
+      '$_catalog;\nclass Example extends ComicSource {}',
+      'class Example extends ComicSource { data = $_catalog; }',
       '<html>Not found</html>',
       '{"error":"Not found"}',
       '[{"key":"a","fileName":"a.js"}',
@@ -76,6 +93,11 @@ void main() {
       '[{"key":"a","fileName":"a.js"},null]',
       '[{"key":"","fileName":"a.js"}]',
       '[{"name":"A","fileName":"a.js"}]',
+      '[{"key":"bad key","fileName":"a.js"}]',
+      '[{"key":"a","name":"A","version":"1","url":"https://example.org/a.jpg"}]',
+      '[{"key":"a","fileName":"a.js","url":"https://example.org/a.html"}]',
+      '[{"key":"a","name":"","version":"","url":"https://example.org/a"}]',
+      '[{"key":"a","fileName":"a.js"},{"key":"b","fileName":"b.png"}]',
     ]) {
       expect(
         isSourceLibraryCatalog(body, 'https://example.org/index.json'),
@@ -85,16 +107,38 @@ void main() {
     }
   });
 
-  test('automatic names count up and editing does not collide with itself', () {
-    for (var i = 0; i <= 6; i++) {
-      final url = 'https://example.org/$i/books/index.json';
-      final library = ComicSourceLibraryManager.add('', url).library;
-      final expected = i == 0 ? 'example.org/books' : 'example.org/books $i';
-      expect(library.name, expected);
-      ComicSourceLibraryManager.edit(library.id, name: '', url: url);
-      expect(ComicSourceLibraryManager.find(library.id)!.name, expected);
-    }
+  testWidgets('a failed save leaves no library or success toast', (
+    tester,
+  ) async {
+    const url = 'https://example.org/index.json';
+    await _mount(tester, (_) async => _catalog);
+    final blocked = File('${temp.path}/blocked')..createSync();
+    App.dataPath = blocked.path;
+    addTearDown(() => App.dataPath = temp.path);
+    await tester.enterText(find.byType(TextField), url);
+    await tester.tap(find.byIcon(Icons.check));
+    await tester.pumpAndSettle();
+    expect(ComicSourceLibraryManager.all(), isEmpty);
+    expect(appdata.settings['comicSourceListUrl'], isEmpty);
+    expect(find.textContaining('已添加来源库'), findsNothing);
+    expect(find.text('来源库保存失败，请检查存储空间和写入权限。'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
   });
+
+  test(
+    'automatic names count up and editing does not collide with itself',
+    () async {
+      for (var i = 0; i <= 6; i++) {
+        final url = 'https://example.org/$i/books/index.json';
+        final library = (await ComicSourceLibraryManager.add('', url)).library;
+        final expected = i == 0 ? 'example.org/books' : 'example.org/books $i';
+        expect(library.name, expected);
+        ComicSourceLibraryManager.edit(library.id, name: '', url: url);
+        expect(ComicSourceLibraryManager.find(library.id)!.name, expected);
+      }
+    },
+  );
 
   testWidgets('check saves a catalog once and briefly shows its name', (
     tester,
@@ -135,7 +179,7 @@ void main() {
       url: url,
       enabled: false,
     );
-    ComicSourceLibraryManager.save([original]);
+    await ComicSourceLibraryManager.save([original]);
     await _mount(tester, (_) async => _catalog);
     await tester.enterText(
       find.byType(TextField),
@@ -154,9 +198,12 @@ void main() {
     (tester) async {
       const url =
           'https://raw.githubusercontent.com/owner/books/main/index.json';
-      final first = ComicSourceLibraryManager.add('', url).library;
-      ComicSourceLibraryManager.add('books 1', 'https://example.org/one');
-      ComicSourceLibraryManager.add('books 3', 'https://example.org/three');
+      final first = (await ComicSourceLibraryManager.add('', url)).library;
+      await ComicSourceLibraryManager.add('books 1', 'https://example.org/one');
+      await ComicSourceLibraryManager.add(
+        'books 3',
+        'https://example.org/three',
+      );
       ComicSourceLibraryManager.setEnabled(first.id, false);
       await _mount(tester, (_) async => _catalog);
       await tester.enterText(

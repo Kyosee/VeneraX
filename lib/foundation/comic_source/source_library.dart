@@ -320,13 +320,25 @@ class ComicSourceLibraryManager {
 
   /// Persists [libraries], re-densifies priority to list order, mirrors the
   /// primary URL into the legacy setting, then saves (which triggers sync).
-  static void save(List<ComicSourceLibrary> libraries) {
+  static Future<void> save(List<ComicSourceLibrary> libraries) async {
     for (var i = 0; i < libraries.length; i++) {
       libraries[i].priority = i;
     }
-    appdata.settings[_librariesKey] = libraries.map((e) => e.toJson()).toList();
+    final previous = appdata.settings[_librariesKey];
+    final previousUrl = appdata.settings['comicSourceListUrl'];
+    final updated = libraries.map((e) => e.toJson()).toList();
+    appdata.settings[_librariesKey] = updated;
     appdata.settings['comicSourceListUrl'] = _primaryUrlOf(libraries);
-    appdata.saveData();
+    try {
+      await appdata.saveData();
+    } catch (_) {
+      // Leave any newer edit made during the write intact.
+      if (identical(appdata.settings[_librariesKey], updated)) {
+        appdata.settings[_librariesKey] = previous;
+        appdata.settings['comicSourceListUrl'] = previousUrl;
+      }
+      rethrow;
+    }
   }
 
   static String _primaryUrlOf(List<ComicSourceLibrary> libraries) {
@@ -339,10 +351,10 @@ class ComicSourceLibraryManager {
   }
 
   /// Adds a library for [url] if the current URL is not already present.
-  static ({ComicSourceLibrary library, bool added}) add(
+  static Future<({ComicSourceLibrary library, bool added})> add(
     String name,
     String url,
-  ) {
+  ) async {
     final libraries = all();
     // Stored ids intentionally survive URL edits because provenance references
     // them. Deduplicate by the current URL, then allocate around any stale id.
@@ -350,7 +362,7 @@ class ComicSourceLibraryManager {
     if (existing != null) {
       if (name.isNotEmpty && name != existing.name) {
         existing.name = name;
-        save(libraries);
+        await save(libraries);
       }
       return (library: existing, added: false);
     }
@@ -362,7 +374,7 @@ class ComicSourceLibraryManager {
       priority: libraries.length,
     );
     libraries.add(lib);
-    save(libraries);
+    await save(libraries);
     return (library: lib, added: true);
   }
 

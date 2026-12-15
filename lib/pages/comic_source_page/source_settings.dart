@@ -416,7 +416,7 @@ class _SliverComicSourceState extends State<_SliverComicSource> {
         try {
           var res = await fetchSourceText(lib.url)
               .timeout(const Duration(seconds: 20));
-          var list = jsonDecode(res.data!) as List;
+          var list = _decodeSourceCatalog(res.data!);
           for (var entry in list) {
             if (entry['key']?.toString() == source.key) {
               final v = entry['version']?.toString();
