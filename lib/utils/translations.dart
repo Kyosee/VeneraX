@@ -27,13 +27,21 @@ extension AppTranslation on String {
   }
 
   static late final Map<String, Map<String, String>> translations;
+  static Future<void>? _loading;
 
-  static Future<void> init() async {
-    var data = await rootBundle.load("assets/translation.json");
-    var json = jsonDecode(utf8.decode(data.buffer.asUint8List()));
-    translations = {
-      for (var e in json.entries) e.key: Map<String, String>.from(e.value)
-    };
+  static Future<void> init() => _loading ??= _load();
+
+  static Future<void> _load() async {
+    try {
+      var data = await rootBundle.load("assets/translation.json");
+      var json = jsonDecode(utf8.decode(data.buffer.asUint8List()));
+      translations = {
+        for (var e in json.entries) e.key: Map<String, String>.from(e.value)
+      };
+    } catch (_) {
+      _loading = null;
+      rethrow;
+    }
   }
 
   /// Translate a string using specified comic source

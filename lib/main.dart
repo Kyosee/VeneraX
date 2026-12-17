@@ -10,6 +10,7 @@ import 'package:venera/foundation/log.dart';
 import 'package:venera/foundation/native_diagnostics.dart';
 import 'package:venera/foundation/session_guard.dart';
 import 'package:venera/pages/auth_page.dart';
+import 'package:venera/pages/portable_startup.dart';
 import 'package:venera/pages/recovery_page.dart';
 import 'package:venera/pages/startup_page.dart';
 import 'package:venera/utils/io.dart';
@@ -40,9 +41,12 @@ void main(List<String> args) {
   overrideIO(() {
     runZonedGuarded(() async {
       WidgetsFlutterBinding.ensureInitialized();
+      if (App.isWindows) await prepareWindowsStorage();
       // A debug run is stopped from the IDE all the time, which is no crash.
       if (!kDebugMode || const bool.fromEnvironment('SESSION_GUARD')) {
-        await SessionGuard.start();
+        await SessionGuard.start(
+          directory: App.isWindows ? Directory(App.dataPath) : null,
+        );
         if (SessionGuard.offerRecovery) await runRecovery();
       }
       try {

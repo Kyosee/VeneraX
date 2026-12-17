@@ -295,6 +295,8 @@ class _DataSyncSettingsState extends State<DataSyncSettings> {
                 },
               ),
               const ComicCacheDirectorySetting(),
+              if (App.isWindows && App.portableStorage != null)
+                PortableModeSetting(storage: App.portableStorage!),
             ],
           ),
           _SettingsSection(

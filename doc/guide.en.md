@@ -21,6 +21,7 @@ This document covers the setup steps and controls for each feature. If a setting
   - [Performance and usage](#performance-and-usage)
   - [Things to know](#things-to-know)
 - [Import local comics](#import-local-comics)
+- [Portable mode on Windows](#portable-mode-on-windows)
 - [Comic cache directory](#comic-cache-directory)
 - [Favorite folders](#favorite-folders)
 - [Collections](#collections)
@@ -43,7 +44,7 @@ Open Settings: wide windows show categories on the left and their contents on th
 | AI Translation | Languages, performance mode, providers, models and prompt; "Advanced translation settings" and "Help & cleanup" |
 | Library & favorites | Favorite actions, follow updates, sorting and new favorite position, and invalid favorite cleanup |
 | Browsing & filters | Comic list style, card information, search preferences, browsing pages, content blocking and comic sources |
-| Downloads & storage | Download threads and concurrent tasks, Wi-Fi-only downloads and cache; "Storage locations" contains local comic storage and the comic cache directory |
+| Downloads & storage | Download threads, concurrent tasks, Wi-Fi-only downloads and cache. Under "Storage locations", choose where to store local comics and cached images or turn on Portable mode on Windows |
 | Sync & backup | WebDAV, sync mode and backup retention; "Sync preferences", "Import, export & history" and the WebDAV comic library |
 | Network | Proxy and DNS overrides; download options are under "Downloads & storage" |
 | Privacy & device | App lock, background behavior, and window, tray and keyboard shortcut options on supported platforms |
@@ -391,6 +392,20 @@ Two things must stay in the prompt or the feature stops working. First, ask the 
 Open **Local → Import**. For a series with one PDF per volume, choose **Import folder** and select the folder that directly contains the PDFs, or choose **Import files** and select a ZIP containing them. Each PDF becomes a separate comic named after the file. Pages are converted to images in the local comics directory. Conversion needs extra space. Password-protected PDFs are unsupported.
 
 On iPhone and iPad, **Import files** also lets you select multiple PDFs or comic archives at once. Try this if the system picker does not return the selected folder. If some files fail, successfully imported comics stay in your library.
+
+## Portable mode on Windows
+
+Go to **Settings → Downloads & storage → Storage locations → Portable mode**. This option is off by default. When on, VeneraX stores settings, comic sources, favorites, reading progress, OCR models and default downloads and cache in `UserData` inside the app folder. Custom download and cache folders outside the app folder stay where they are. Check those paths after switching computers.
+
+1. The first time you turn it on, choose **Copy existing data** to keep your reading progress. **Start fresh** creates an empty portable profile and keeps your original data in the system folder.
+2. Quit all copies of VeneraX, including any in the system tray, then reopen the app. If you chose to copy your data, confirm on the original computer. The app shows progress and opens the main screen after verifying the copy.
+3. If copying stops or fails, check free space and write access to the app folder. When you reopen VeneraX, you can retry or continue using the original data in the system folder.
+
+**Before moving to another computer**, check your data in portable mode. Fully quit VeneraX and copy the entire app folder. VeneraX recognizes portable mode automatically. The folder may contain sign-in details and API keys. Keep it in a trusted location.
+
+Copying keeps your WebDAV settings. Both copies may sync with the same cloud backup or use the same custom folders. For independent profiles, choose **Start fresh** and set up separate sync and storage locations.
+
+**Turning off portable mode** switches back to the system folder after restart. Switching keeps both copies separate and leaves the contents of each intact. If you see older reading progress, turn portable mode back on and restart to resume where you left off in the portable copy.
 
 <!--anchor:cache-directory-->
 ## Comic cache directory

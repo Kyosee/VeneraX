@@ -11,6 +11,7 @@ import 'package:venera/foundation/follow_update_scope.dart';
 import 'package:venera/foundation/app.dart';
 import 'package:venera/foundation/favorites.dart';
 import 'package:venera/network/cookie_jar.dart';
+import 'package:venera/pages/portable_startup.dart';
 
 void cliPrint(Map<String, dynamic> data) {
   print('[CLI PRINT] ${jsonEncode(data)}');
@@ -32,6 +33,17 @@ Future<void> runHeadlessMode(List<String> args) async {
   }
 
   // Need to initialize the app for some features to work
+  if (Platform.isWindows) {
+    try {
+      await prepareWindowsStorage(interactive: false);
+    } catch (_) {
+      cliPrint({
+        'status': 'error',
+        'message': 'Storage is busy or unavailable. Open VeneraX to check portable mode.',
+      });
+      exit(1);
+    }
+  }
   await init(interactive: false);
   // The import path restores backups into LIVE stores (in-place, via the
   // SQLite backup API) instead of swapping files, so every store must be open

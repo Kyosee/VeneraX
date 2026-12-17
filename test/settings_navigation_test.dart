@@ -8,6 +8,7 @@ import 'package:venera/foundation/app.dart';
 import 'package:venera/foundation/appdata.dart';
 import 'package:venera/foundation/cache_manager.dart';
 import 'package:venera/foundation/local.dart';
+import 'package:venera/foundation/portable_storage.dart';
 import 'package:venera/foundation/sqlite_connection.dart';
 import 'package:venera/pages/settings/settings_page.dart';
 import 'package:venera/utils/translations.dart';
@@ -63,6 +64,33 @@ void main() {
   }
 
   for (final locale in ['en-US', 'zh-CN', 'zh-TW']) {
+    testWidgets('portable mode is searchable and opt-in on Windows in $locale', (
+      tester,
+    ) async {
+      final dir = temporary.createTempSync('portable-');
+      final storage = App.portableStorage = PortableStorage(dir);
+      addTearDown(() => App.portableStorage = null);
+      appdata.settings['language'] = locale;
+      await open(tester, locale == 'en-US' ? 1080 : 510);
+      await search(tester, 'Portable mode');
+      final toggle = find.byType(SwitchListTile);
+      expect(toggle, findsOneWidget);
+      await tester.ensureVisible(toggle);
+      await tester.pumpAndSettle();
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(find.text('Start fresh'.tl), findsOneWidget);
+      await tester.tap(find.text('Copy existing data'.tl));
+      await tester.pumpAndSettle();
+      expect(storage.mode, PortableMode.copy);
+      expect(storage.active, isFalse);
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Confirm'.tl));
+      await tester.pumpAndSettle();
+      expect(storage.mode, PortableMode.system);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
     testWidgets('search locates the changelog in About in $locale', (
       tester,
     ) async {

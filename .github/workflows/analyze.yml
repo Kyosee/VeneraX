@@ -80,6 +80,8 @@ jobs:
           test/backup_source_types_test.dart
           test/venera_comics_export_test.dart
           test/download_integrity_test.dart
+          test/portable_storage_test.dart
+          test/portable_startup_test.dart
           test/download_missing_pages_test.dart
           test/collection_download_test.dart
           test/image_downloader_local_thumbnail_test.dart

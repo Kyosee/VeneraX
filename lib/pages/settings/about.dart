@@ -847,6 +847,11 @@ try {
 $entries = Get-ChildItem -LiteralPath $extractDir
 $sourceDir = $extractDir
 if ($entries.Count -eq 1 -and $entries[0].PSIsContainer) { $sourceDir = $entries[0].FullName }
+if (Test-Path -LiteralPath (Join-Path $sourceDir 'UserData')) {
+  Log "Reserved UserData in update"
+  Start-Process -FilePath $ExePath | Out-Null
+  exit 1
+}
 Log "Source dir: $sourceDir (entries: $($entries.Count))"
 Log "Copying files to $TargetDir ..."
 $copyFailed = $false

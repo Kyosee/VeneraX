@@ -16,7 +16,7 @@ begin
   if CurStep = ssInstall then
   begin
     OldVersionPath := 'C:\Program Files (x86)\Venera';
-    if DirExists(OldVersionPath) then
+    if DirExists(OldVersionPath) and not DirExists(OldVersionPath + '\UserData') then
     begin
       DelTree(OldVersionPath, True, True, True);
       ShortcutPath := GetEnv('USERPROFILE') + '\Desktop\Venera.lnk';

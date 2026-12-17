@@ -4,6 +4,7 @@ import 'dart:isolate';
 
 import 'package:flutter/widgets.dart' show ChangeNotifier;
 import 'package:flutter_saf/flutter_saf.dart';
+import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqlite3/sqlite3.dart';
 import 'package:venera/foundation/appdata.dart';
@@ -25,6 +26,31 @@ import 'package:venera/utils/io.dart';
 import 'package:venera/utils/translations.dart';
 
 import 'app.dart';
+
+// Never resume or cancel a copied download against the original profile.
+void restorePortableDownloadPath(Map<String, dynamic> task, String library) {
+  final previous = task['path'];
+  if (previous is! String || previous.isEmpty) return;
+  final name = p.basename(previous);
+  final repair = task['redownload'] == true && name.startsWith('.redownload-');
+  final parent = repair ? p.basename(p.dirname(previous)) : name;
+  final target = p.join(library, parent, repair ? name : null);
+  if (!p.isWithin(library, target) ||
+      parent == '..' ||
+      parent == '.' ||
+      parent.isEmpty ||
+      name == '.' ||
+      name == '..' ||
+      (task['redownload'] == true && !repair)) {
+    throw const FormatException('Invalid portable download path');
+  }
+  if (p.equals(previous, target)) return;
+  task['path'] = target;
+  final cover = task['cover'];
+  if (cover is String && cover.startsWith('file://')) {
+    task['cover'] = 'file://${p.join(target, p.basename(cover.substring(7)))}';
+  }
+}
 
 /// UI-facing guard for the four download entry points. Ensures the download
 /// directory is writable, prompting for storage permission on Android when it
@@ -406,6 +432,9 @@ class LocalManager with ChangeNotifier {
     }
     final oldDir = directory;
     try {
+      if (App.isWindows && FileSystemEntity.identicalSync(oldDir.path, newPath)) {
+        return null;
+      }
       await copyDirectoryIsolate(oldDir, newDir);
       // Verify the copy looks complete before destroying the source. SAF
       // targets can fail silently; deleting the source after an incomplete
@@ -415,9 +444,13 @@ class LocalManager with ChangeNotifier {
       if (!await _verifyCopied(oldDir, newDir)) {
         return "Failed to copy all files to the new location";
       }
-      await File(
-        FilePath.join(App.dataPath, 'local_path'),
-      ).writeAsString(newPath);
+      final override = File(FilePath.join(App.dataPath, 'local_path'));
+      if (App.portableStorage?.active == true &&
+          p.equals(newPath, await findDefaultPath())) {
+        if (await override.exists()) await override.delete();
+      } else {
+        await override.writeAsString(newPath);
+      }
     } catch (e, s) {
       Log.error("IO", e, s);
       return e.toString();
@@ -478,10 +511,14 @@ class LocalManager with ChangeNotifier {
   }
 
   Future<void> _checkPathValidation() async {
-    var testFile = File(FilePath.join(path, 'venera_test'));
     try {
-      testFile.createSync();
-      testFile.deleteSync();
+      if (App.isWindows) {
+        Directory(path).createTempSync('.venera-write-').deleteSync();
+      } else {
+        final testFile = File(FilePath.join(path, 'venera_test'));
+        testFile.createSync();
+        testFile.deleteSync();
+      }
     } catch (e) {
       Log.error(
         "IO",
@@ -1342,13 +1379,16 @@ class LocalManager with ChangeNotifier {
       try {
         var tasks = jsonDecode(file.readAsStringSync());
         for (var e in tasks) {
+          if (App.portableStorage?.active == true) {
+            restorePortableDownloadPath(e, path);
+          }
           var task = DownloadTask.fromJson(e);
           if (task != null) {
             downloadingTasks.add(task);
           }
         }
       } catch (e) {
-        file.delete();
+        if (App.portableStorage?.active != true) file.delete();
         Log.error("LocalManager", "Failed to restore downloading tasks: $e");
       }
     }

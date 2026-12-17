@@ -50,11 +50,19 @@ Future<void> replaceWindowsInstallation({
   final parent = installed.absolute.parent;
   final transaction = await parent.createTemp('.venera-update-');
   final previous = Directory(p.join(transaction.path, 'previous'));
+  final oldData = Directory(p.join(previous.path, 'UserData'));
+  final newData = Directory(p.join(transaction.path, 'ready', 'UserData'));
+  var dataMoved = false;
   var moved = false;
   var activated = false;
   try {
     var next = Directory(p.join(transaction.path, 'next'));
     await _copyFiles(payload, next);
+    await for (final entry in next.list(followLinks: false)) {
+      if (p.basename(entry.path).toLowerCase() == 'userdata') {
+        throw const FileSystemException('Reserved UserData in update');
+      }
+    }
     await for (final entry in installed.list(followLinks: false)) {
       if (!p.basename(entry.path).toLowerCase().startsWith('unins')) continue;
       if (entry is! File) {
@@ -71,12 +79,25 @@ Future<void> replaceWindowsInstallation({
     // Both moves stay on one volume. Failure of the first leaves the app intact.
     await retryTransient(() => installed.rename(previous.path));
     moved = true;
+    // Keep disabled profiles and interrupted migrations too. Never copy a live
+    // profile or leave it in the tree deleted after activation.
+    await for (final entry in previous.list(followLinks: false)) {
+      if (p.basename(entry.path).toLowerCase() != 'userdata') continue;
+      if (entry is! Directory || dataMoved) {
+        throw const FileSystemException('Invalid UserData directory');
+      }
+      await retryTransient(() => entry.rename(newData.path));
+      dataMoved = true;
+    }
     await beforeActivate?.call();
     await retryTransient(() => next.rename(installed.path));
     activated = true;
   } catch (_) {
     if (moved && !activated) {
       try {
+        if (dataMoved) {
+          await retryTransient(() => newData.rename(oldData.path));
+        }
         await retryTransient(
           () => previous.rename(installed.path),
           delays: [...transientRetryDelays, ...transientRetryDelays],

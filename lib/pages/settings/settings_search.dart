@@ -248,6 +248,7 @@ class _SettingsSearchEntry {
         'Download on WiFi Only' => 'Downloads',
         'Storage Path for local comics' ||
         'Set New Storage Path' ||
+        'Portable mode' ||
         'Comic cache directory' => 'Storage locations',
         _ => 'Cache',
       };
@@ -581,6 +582,12 @@ final _settingsSearchIndex = <_SettingsSearchEntry>[
   _SettingsSearchEntry("Set New Storage Path", 9, keywords: ["path"]),
   _SettingsSearchEntry("Cache Size", 9, keywords: ["cache"]),
   _SettingsSearchEntry("Comic cache directory", 9, keywords: ["cache", "path"]),
+  _SettingsSearchEntry(
+    'Portable mode',
+    9,
+    keywords: ['Windows', 'UserData', 'portable', '便携', '可攜'],
+    visible: () => App.isWindows && App.portableStorage != null,
+  ),
   _SettingsSearchEntry("Clear Cache", 9, keywords: ["cache"]),
   _SettingsSearchEntry("Cache Limit", 9, keywords: ["cache"]),
   _SettingsSearchEntry("Download Threads", 9, keywords: ["download"]),

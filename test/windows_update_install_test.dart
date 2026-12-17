@@ -67,6 +67,38 @@ void main() {
     expectOld();
     expect(root.listSync().length, 2);
   });
+  for (final fail in [false, true]) {
+    test('keeps portable files across ${fail ? "rollback" : "update"}', () async {
+      final data = Directory('${installed.path}/UserData/Profile/Data');
+      data.createSync(recursive: true);
+      final book = File('${data.path}/book')..writeAsStringSync('pages');
+      final marker = File('${data.parent.path}/portable.off')..createSync();
+      final update = replaceWindowsInstallation(
+        installed: installed,
+        payload: payload,
+        beforeActivate: () {
+          if (fail) throw const FileSystemException('Failed activation');
+        },
+      );
+      if (fail) {
+        await expectLater(update, throwsA(isA<FileSystemException>()));
+        expectOld();
+      } else {
+        await update;
+      }
+      expect(book.readAsStringSync(), 'pages');
+      expect(marker.existsSync(), isTrue);
+      expect(root.listSync().length, 2);
+    });
+  }
+  test('update cannot insert or overwrite a portable profile', () async {
+    Directory('${payload.path}/uSeRdAtA').createSync();
+    await expectLater(
+      replaceWindowsInstallation(installed: installed, payload: payload),
+      throwsA(isA<FileSystemException>()),
+    );
+    expectOld();
+  });
   test('failure preparing the replacement leaves original untouched', () async {
     await expectLater(
       replaceWindowsInstallation(
@@ -80,6 +112,9 @@ void main() {
   });
   test('failed restore retains the only original copy for recovery', () async {
     final logs = <String>[];
+    final book = File('${installed.path}/UserData/Profile/Data/book');
+    book.parent.createSync(recursive: true);
+    book.writeAsStringSync('only copy');
     await expectLater(
       replaceWindowsInstallation(
         installed: installed,
@@ -105,6 +140,10 @@ void main() {
       'old library',
     );
     expect(logs.single, contains('original app retained'));
+    expect(
+      File('${retained.path}/previous/UserData/Profile/Data/book').readAsStringSync(),
+      'only copy',
+    );
   });
   test(
     'briefly held files are waited out instead of failing the update',

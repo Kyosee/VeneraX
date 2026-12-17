@@ -504,14 +504,17 @@ class ImageFavoriteManager with ChangeNotifier {
           return Future.value(_computeImageFavorites());
         }
         // Raw guardedRead instead of isolateOp: this op must bring up manager
-        // code inside the isolate (App.init + HistoryManager().init, which
+        // code inside the isolate (HistoryManager().init, which
         // registers its handle with the isolate's OWN gateway singleton), not
         // just open one connection. The handle is released by the sqlite3
         // package's finalizer when the isolate exits.
+        final files = App.dataPath;
+        final cache = App.cachePath;
+        final version = App.version;
         return DatabaseGateway.instance.guardedRead(() {
           return Isolate.run(() async {
             BackgroundIsolateBinaryMessenger.ensureInitialized(token);
-            await App.init();
+            App.initBackgroundTask(files, cache, version);
             await HistoryManager().init();
             return _computeImageFavorites();
           });

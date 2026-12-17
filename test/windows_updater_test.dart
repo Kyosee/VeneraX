@@ -204,13 +204,24 @@ void main() {
           await File(
             '${app.path}/unins000.dat',
           ).writeAsString('keep uninstaller');
+          final profile = Directory('${app.path}/UserData/Profile');
+          final data = File('${profile.path}/Data/appdata.json');
+          await data.parent.create(recursive: true);
+          await data.writeAsString('{"settings":{},"searchHistory":["book"]}');
+          final marker = File('${profile.path}/portable.txt');
+          await marker.writeAsString('copied');
+          final cached = File('${profile.path}/Cache/updates/update.zip');
+          if (local) {
+            await cached.parent.create(recursive: true);
+            await zip.copy(cached.path);
+          }
           final result = await Process.run('dart', [
             'tool/windows_updater.dart',
             '--app-dir',
             '${app.path}${local ? '' : Platform.pathSeparator}',
             if (local) ...[
               '--package-file',
-              zip.path,
+              cached.path,
             ] else ...[
               '--package-url',
               'http://127.0.0.1:${server.port}/update.zip',
@@ -235,6 +246,11 @@ void main() {
             'keep uninstaller',
           );
           expect(File('${app.path}/obsolete.txt').existsSync(), isFalse);
+          expect(await marker.readAsString(), 'copied');
+          expect(
+            await data.readAsString(),
+            '{"settings":{},"searchHistory":["book"]}',
+          );
           expect(
             '${result.stdout}${result.stderr}',
             isNot(contains('Cannot show progress window')),

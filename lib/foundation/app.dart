@@ -16,6 +16,7 @@ import 'appdata.dart';
 import 'domain_database.dart';
 import 'favorites.dart';
 import 'local.dart';
+import 'portable_storage.dart';
 
 export "widget_utils.dart";
 export "context.dart";
@@ -78,6 +79,7 @@ class _App {
 
   String dataPath = '/venera/data';
   String cachePath = '/venera/cache';
+  PortableStorage? portableStorage;
   String? externalStoragePath;
 
   final rootNavigatorKey = GlobalKey<NavigatorState>();
@@ -115,8 +117,10 @@ class _App {
   }
 
   Future<void> init() async {
-    cachePath = (await getApplicationCacheDirectory()).path;
-    dataPath = (await getApplicationSupportDirectory()).path;
+    if (portableStorage == null) {
+      cachePath = (await getApplicationCacheDirectory()).path;
+      dataPath = (await getApplicationSupportDirectory()).path;
+    }
     if (isOhos) {
       final failures = await const MethodChannel(
         'venera/method_channel',
