@@ -26,8 +26,14 @@ extension WebviewExtension on InAppWebViewController {
     if (url[url.length - 1] == '/') {
       url = url.substring(0, url.length - 1);
     }
-    CookieManager cookieManager = CookieManager.instance(
-      webViewEnvironment: AppWebview.webViewEnvironment,
+    final params = platform.webviewParams;
+    final environment = params is PlatformInAppWebViewWidgetCreationParams
+        ? params.webViewEnvironment
+        : null;
+    final cookieManager = CookieManager.instance(
+      webViewEnvironment: environment == null
+          ? null
+          : WebViewEnvironment.fromPlatform(platform: environment),
     );
     final cookies = await cookieManager.getCookies(
       url: WebUri(url),
@@ -81,10 +87,45 @@ class AppWebview extends StatefulWidget {
 
   final bool singlePage;
 
-  static WebViewEnvironment? webViewEnvironment;
-
   @override
   State<AppWebview> createState() => _AppWebviewState();
+}
+
+ProxyRule _webviewProxyRule(String proxy) {
+  final url = proxy.contains('://') ? proxy : 'http://$proxy';
+  if (App.isAndroid || App.isOhos) return ProxyRule(url: url);
+
+  // WebView2 receives the endpoint on its command line. Keep credentials separate.
+  try {
+    final uri = Uri.parse(url);
+    final schemes = App.isWindows
+        ? const {'http', 'https', 'socks4', 'socks5'}
+        : const {'http', 'https', 'socks5'};
+    if (!schemes.contains(uri.scheme) ||
+        !RegExp(r'^[a-zA-Z0-9_.:-]+$').hasMatch(uri.host) ||
+        RegExp(r':0*/?$').hasMatch(url) ||
+        (uri.hasPort && (uri.port < 1 || uri.port > 65535)) ||
+        (uri.path.isNotEmpty && uri.path != '/') ||
+        uri.hasQuery ||
+        uri.hasFragment) {
+      throw const FormatException();
+    }
+    final endpoint = uri.replace(userInfo: '', path: '').toString();
+    if (App.isWindows) return ProxyRule(url: endpoint);
+
+    // The Apple plugin assumes port 80 whenever the URL omits a port.
+    final port = uri.scheme == 'socks5' ? 1080 : uri.port;
+    final address = uri.hasPort ? endpoint : '$endpoint:$port';
+    if (uri.userInfo.isEmpty) return ProxyRule(url: address);
+    final parts = uri.userInfo.split(':');
+    return ProxyRule(
+      url: address,
+      username: Uri.decodeComponent(parts.first),
+      password: Uri.decodeComponent(parts.skip(1).join(':')),
+    );
+  } on FormatException {
+    throw 'Invalid proxy address'.tl;
+  }
 }
 
 class _AppWebviewState extends State<AppWebview> {
@@ -94,41 +135,110 @@ class _AppWebviewState extends State<AppWebview> {
 
   double _progress = 0;
 
-  late var future = _createWebviewEnvironment();
+  // WebView2 shares a browser process and its startup options per data folder.
+  static final _windowsBrowsers = <_AppWebviewState>{};
+  static const _exitTimeout = Duration(seconds: 5);
+  late final _browserExited = Completer<void>();
+  late final String? _browserArguments;
+  WebViewEnvironment? _environment;
+  late final future = _createWebviewEnvironment();
 
-  Future<bool> _createWebviewEnvironment() async {
-    var proxy = appdata.settings['proxy'].toString();
-    final customProxy = proxy != "system" && proxy != "direct";
-    if (App.isOhos || customProxy) {
-      var proxyAvailable = await WebViewFeature.isFeatureSupported(
+  Future<void> _createWebviewEnvironment() async {
+    final proxy = appdata.settings['proxy'].toString().trim();
+    final rule = proxy == 'system' || proxy == 'direct'
+        ? null
+        : _webviewProxyRule(proxy);
+    if (App.isWindows) {
+      return _openWindowsWebview(switch (proxy) {
+        'system' => null,
+        'direct' => '--no-proxy-server',
+        _ => '--proxy-server=${rule!.url}',
+      });
+    }
+
+    final apple = App.isIOS || App.isMacOS;
+    if (App.isAndroid || App.isOhos) {
+      final available = await WebViewFeature.isFeatureSupported(
         WebViewFeature.PROXY_OVERRIDE,
       );
-      if (proxyAvailable) {
-        ProxyController proxyController = ProxyController.instance();
-        await proxyController.clearProxyOverride();
-        if (customProxy) {
-          if (!proxy.contains("://")) {
-            proxy = "http://$proxy";
-          }
-          await proxyController.setProxyOverride(
-            settings: ProxySettings(proxyRules: [ProxyRule(url: proxy)]),
-          );
-        } else if (proxy == "direct") {
-          await proxyController.setProxyOverride(
-            settings: ProxySettings(directs: ['*']),
-          );
+      if (!available) {
+        if (rule != null) {
+          throw 'This system does not support manual WebView proxies'.tl;
         }
+        return;
+      }
+    } else if (!apple) {
+      return;
+    }
+
+    final controller = ProxyController.instance();
+    try {
+      await controller.clearProxyOverride();
+      if (rule != null) {
+        await controller.setProxyOverride(
+          settings: ProxySettings(proxyRules: [rule]),
+        );
+      } else if (proxy == 'direct' && !apple) {
+        await controller.setProxyOverride(
+          settings: ProxySettings(directs: ['*']),
+        );
+      }
+    } on MissingPluginException {
+      // The proxy channel is only registered on iOS 17+ and macOS 14+.
+      if (!apple) rethrow;
+      if (rule != null) {
+        throw 'This system does not support manual WebView proxies'.tl;
       }
     }
-    if (!App.isWindows) {
-      return true;
+  }
+
+  Future<void> _openWindowsWebview(String? arguments) async {
+    _browserArguments = arguments;
+    while (_windowsBrowsers.isNotEmpty) {
+      final previous = _windowsBrowsers.first;
+      // Wait for the last window to flush its cookies even if the proxy is unchanged.
+      if (previous._browserArguments == arguments &&
+          _windowsBrowsers.any((page) => page.mounted)) {
+        break;
+      }
+      await previous._browserExited.future.timeout(
+        _exitTimeout,
+        onTimeout: () => throw 'Close other web pages and try again'.tl,
+      );
+      if (!mounted) return;
     }
-    AppWebview.webViewEnvironment = await WebViewEnvironment.create(
-      settings: WebViewEnvironmentSettings(
-        userDataFolder: "${App.dataPath}\\webview",
-      ),
-    );
-    return true;
+    _windowsBrowsers.add(this);
+    try {
+      final env = await WebViewEnvironment.create(
+        settings: WebViewEnvironmentSettings(
+          userDataFolder: "${App.dataPath}\\webview",
+          additionalBrowserArguments: arguments,
+        ),
+      );
+      if (!mounted) {
+        await env.dispose();
+        return;
+      }
+      _environment = env;
+      env.onBrowserProcessExited = (_) => _releaseWindowsBrowser();
+    } finally {
+      if (_environment == null) _releaseWindowsBrowser();
+    }
+  }
+
+  void _releaseWindowsBrowser() {
+    if (_windowsBrowsers.remove(this)) _browserExited.complete();
+  }
+
+  @override
+  void dispose() {
+    final env = _environment;
+    if (env != null) {
+      _browserExited.future
+          .timeout(_exitTimeout, onTimeout: _releaseWindowsBrowser)
+          .then((_) => env.dispose());
+    }
+    super.dispose();
   }
 
   @override
@@ -138,53 +248,60 @@ class _AppWebviewState extends State<AppWebview> {
         message: "More",
         child: IconButton(
           icon: const Icon(Icons.more_horiz),
-          onPressed: () {
-            showMenuX(context, Offset(context.width, context.padding.top), [
-              MenuEntry(
-                icon: Icons.open_in_browser,
-                text: "Open in browser".tl,
-                onClick: () async =>
-                    launchUrlString((await controller?.getUrl())!.toString()),
-              ),
-              MenuEntry(
-                icon: Icons.copy,
-                text: "Copy link".tl,
-                onClick: () async => Clipboard.setData(
-                  ClipboardData(text: (await controller?.getUrl())!.toString()),
-                ),
-              ),
-              MenuEntry(
-                icon: Icons.refresh,
-                text: "Reload".tl,
-                onClick: () => controller?.reload(),
-              ),
-            ]);
-          },
+          onPressed: controller == null
+              ? null
+              : () {
+                  showMenuX(
+                    context,
+                    Offset(context.width, context.padding.top),
+                    [
+                      MenuEntry(
+                        icon: Icons.open_in_browser,
+                        text: "Open in browser".tl,
+                        onClick: () async => launchUrlString(
+                          (await controller?.getUrl())!.toString(),
+                        ),
+                      ),
+                      MenuEntry(
+                        icon: Icons.copy,
+                        text: "Copy link".tl,
+                        onClick: () async => Clipboard.setData(
+                          ClipboardData(
+                            text: (await controller?.getUrl())!.toString(),
+                          ),
+                        ),
+                      ),
+                      MenuEntry(
+                        icon: Icons.refresh,
+                        text: "Reload".tl,
+                        onClick: () => controller?.reload(),
+                      ),
+                    ],
+                  );
+                },
         ),
       ),
     ];
 
-    Widget body = FutureBuilder(
+    final body = FutureBuilder<void>(
       future: future,
       builder: (context, e) {
         if (e.error != null) {
-          return Center(child: Text("Error: ${e.error}"));
+          return Center(child: Text("${'Error'.tl}: ${e.error}"));
         }
-        if (!e.hasData) {
-          return const SizedBox();
-        }
-        return createWebviewWithEnvironment(AppWebview.webViewEnvironment);
+        return Stack(
+          children: [
+            if (e.connectionState == ConnectionState.done)
+              Positioned.fill(
+                child: createWebviewWithEnvironment(_environment),
+              ),
+            if (_progress < 1.0)
+              const Positioned.fill(
+                child: Center(child: CircularProgressIndicator()),
+              ),
+          ],
+        );
       },
-    );
-
-    body = Stack(
-      children: [
-        Positioned.fill(child: body),
-        if (_progress < 1.0)
-          const Positioned.fill(
-            child: Center(child: CircularProgressIndicator()),
-          ),
-      ],
     );
 
     return Scaffold(
@@ -223,7 +340,8 @@ class _AppWebviewState extends State<AppWebview> {
         }
       },
       onWebViewCreated: (c) {
-        controller = c;
+        if (!mounted) return;
+        setState(() => controller = c);
         widget.onStarted?.call(c);
       },
       onLoadStop: (c, r) {

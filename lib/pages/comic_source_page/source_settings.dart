@@ -274,7 +274,8 @@ class _SliverComicSourceState extends State<_SliverComicSource> {
                   ),
                 ),
               ...buildSourceSettings(),
-              ..._buildAccount(),
+              for (final tile in _buildAccount())
+                Material(type: MaterialType.transparency, child: tile),
               const SizedBox(height: 4),
             ],
           ],
