@@ -18,6 +18,7 @@ import 'package:venera/foundation/favorites.dart';
 import 'package:venera/foundation/history.dart';
 import 'package:venera/foundation/image_provider/cached_image.dart';
 import 'package:venera/foundation/image_provider/reader_image.dart';
+import 'package:venera/foundation/image_translation/pre_translation_tasks.dart';
 import 'package:venera/foundation/js_engine.dart';
 import 'package:venera/foundation/local.dart';
 import 'package:venera/foundation/log.dart';
@@ -359,6 +360,77 @@ void main() {
     );
     requestedChapters.clear();
   }
+
+  testWidgets('pre-translation progress keeps the reading summary in place', (
+    tester,
+  ) async {
+    final manager = PreTranslationTaskManager.instance;
+    final chapter = PreTranslationChapter(
+      eid: 'B',
+      title: 'Chapter B',
+      total: 100,
+      done: 9,
+    );
+    final task = PreTranslationTask(
+      id: 'progress',
+      cid: comicId,
+      sourceKey: sourceKey,
+      comicType: ComicType(source.intKey),
+      title: details().title,
+      chapters: [chapter],
+      createdAt: DateTime(2026),
+    );
+    const enabled = 'imageTranslationEnabledComics';
+    appdata.implicitData[enabled] = {'$comicId@$sourceKey': true};
+    appdata.settings['language'] = 'zh-CN';
+    manager.currentTasks.add(task);
+    addTearDown(() {
+      manager.currentTasks.remove(task);
+      appdata.implicitData.remove(enabled);
+      appdata.settings['language'] = 'en-US';
+      tester.view.reset();
+    });
+    HistoryManager().addHistory(
+      History.fromModel(model: details(), ep: 2, page: 3, chapterId: 'B'),
+    );
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(650, 950);
+    try {
+      await mount(tester, const ComicPage(id: comicId, sourceKey: sourceKey));
+      await waitUntil(tester, () => find.text('翻译中 9%').evaluate().isNotEmpty);
+      await tester.pumpAndSettle();
+      final action = find.widgetWithIcon(InkWell, Icons.translate_rounded);
+      final summary = find.textContaining('上次阅读');
+      final favorite = find.widgetWithText(InkWell, '收藏');
+      // Fit the first row exactly, regardless of the test font.
+      final inset = tester.getTopLeft(favorite).dx;
+      final width = tester.getTopRight(action).dx + inset;
+      tester.view.physicalSize = Size(width.ceilToDouble(), 950);
+      await tester.pumpAndSettle();
+      final button = tester.getRect(action);
+      final reading = tester.getTopLeft(summary);
+      expect(button.top, tester.getTopLeft(favorite).dy);
+
+      Future<void> checkLabel(String label) async {
+        manager.notifyListeners();
+        await tester.pump();
+        expect(tester.getSemantics(action).label, label);
+        expect(tester.getTopLeft(summary), reading);
+        expect(tester.getRect(action), button);
+      }
+
+      for (final done in [10, 99, 100, 9, 0]) {
+        chapter.done = done;
+        await checkLabel('翻译中 $done%');
+      }
+      chapter.total = 0;
+      await checkLabel('翻译中');
+      manager.currentTasks.remove(task);
+      await checkLabel('预翻译');
+    } finally {
+      await close(tester);
+    }
+  });
 
   final cases = <({String name, ComicChapters before, ComicChapters after})>[
     (name: 'unchanged', before: original, after: original),

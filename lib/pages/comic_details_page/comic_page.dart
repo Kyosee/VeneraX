@@ -1313,35 +1313,30 @@ class _ComicPageState extends LoadingState<ComicPage, ComicDetails>
                 ))
                   Builder(
                     builder: (context) {
-                      var manager = PreTranslationTaskManager.instance;
-                      var task = manager.runningTaskFor(
+                      final manager = PreTranslationTaskManager.instance;
+                      final task = manager.runningTaskFor(
                         comic.id,
                         comic.sourceKey,
                       );
-                      if (task != null) {
-                        // Same live figure the tasks page shows: committed
-                        // counters alone sit still for minutes while a group
-                        // is in flight.
-                        var progress =
+                      final translating = 'Translating'.tl;
+                      var label = task == null
+                          ? 'Pre-translate'.tl
+                          : translating;
+                      if (task != null && task.total != 0) {
+                        // Include in-flight groups, just like the tasks page.
+                        final progress =
                             manager.activityOf(task.id)?.liveProgress(task) ??
                             task.progress;
-                        var pct = task.total == 0
-                            ? null
-                            : (progress * 100).clamp(0, 100).toStringAsFixed(0);
-                        return _ActionButton(
-                          icon: const Icon(Icons.translate_rounded),
-                          activeIcon: const Icon(Icons.translate_rounded),
-                          isActive: true,
-                          text: pct == null
-                              ? 'Translating'.tl
-                              : '${'Translating'.tl} $pct%',
-                          onPressed: preTranslate,
-                          onLongPressed: showTranslationMenu,
-                        );
+                        final pct = (progress * 100)
+                            .clamp(0, 100)
+                            .toStringAsFixed(0);
+                        label = '$translating $pct%';
                       }
                       return _ActionButton(
                         icon: const Icon(Icons.translate_rounded),
-                        text: 'Pre-translate'.tl,
+                        isActive: task != null,
+                        text: label,
+                        reserveText: '$translating 100%',
                         onPressed: preTranslate,
                         onLongPressed: showTranslationMenu,
                       );
@@ -2011,6 +2006,7 @@ class _ActionButton extends StatelessWidget {
     required this.icon,
     required this.text,
     required this.onPressed,
+    this.reserveText,
     this.onLongPressed,
     this.activeIcon,
     this.isActive,
@@ -2025,6 +2021,8 @@ class _ActionButton extends StatelessWidget {
 
   final String text;
 
+  final String? reserveText;
+
   final void Function() onPressed;
 
   final bool? isLoading;
@@ -2037,6 +2035,13 @@ class _ActionButton extends StatelessWidget {
     final foreground = active
         ? context.colorScheme.primary
         : context.colorScheme.onSurfaceVariant;
+    final compact = reserveText != null;
+    final style = TextStyle(
+      color: active ? context.colorScheme.onPrimaryContainer : foreground,
+      fontWeight: FontWeight.w600,
+      fontFeatures: compact ? const [FontFeature.tabularFigures()] : null,
+    );
+    final label = Text(text, style: style);
     return Material(
       color: active
           ? context.colorScheme.primaryContainer
@@ -2055,7 +2060,7 @@ class _ActionButton extends StatelessWidget {
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 44),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14),
+              padding: EdgeInsets.symmetric(horizontal: compact ? 8 : 14),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -2070,15 +2075,18 @@ class _ActionButton extends StatelessWidget {
                     )
                   else
                     active ? (activeIcon ?? icon) : icon,
-                  const SizedBox(width: 8),
-                  Text(
-                    text,
-                    style: TextStyle(
-                      color: active
-                          ? context.colorScheme.onPrimaryContainer
-                          : context.colorScheme.onSurfaceVariant,
-                      fontWeight: FontWeight.w600,
-                    ),
+                  SizedBox(width: compact ? 4 : 8),
+                  Flexible(
+                    // Only the live label is painted and read aloud.
+                    child: reserveText == null
+                        ? label
+                        : IndexedStack(
+                            alignment: AlignmentDirectional.centerStart,
+                            children: [
+                              label,
+                              Text(reserveText!, style: style),
+                            ],
+                          ),
                   ),
                 ],
               ),
