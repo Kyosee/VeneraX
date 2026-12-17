@@ -54,7 +54,7 @@ class _CustomSliderState extends State<CustomSlider> {
                     _reported = value;
                     widget.onChanged(value);
                   },
-                ),
+                ).withLocalOverlay(),
               ),
             )
           : null,

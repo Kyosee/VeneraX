@@ -116,6 +116,7 @@ jobs:
           test/glossary_editor_test.dart
           test/reader_rotation_transition_test.dart
           test/reader_settings_search_test.dart
+          test/slider_semantics_test.dart
           test/reader_image_actions_test.dart
           test/reader_empty_chapter_test.dart
           test/ocr_detector_preprocess_test.dart

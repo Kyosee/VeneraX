@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:venera/components/app_slider_theme.dart';
 import 'package:venera/foundation/appdata.dart';
 import 'package:venera/utils/translations.dart';
 
@@ -119,7 +120,7 @@ class _ReaderNightModeButtonState extends State<ReaderNightModeButton> {
                       widget.onChanged();
                     },
                     onChangeEnd: (_) => _save(),
-                  ),
+                  ).withLocalOverlay(),
                 ),
               ],
             ),
