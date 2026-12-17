@@ -121,21 +121,7 @@ class _ReadLaterPageState extends State<ReadLaterPage>
   @override
   Widget build(BuildContext context) {
     List<Widget> selectActions = [
-      IconButton(
-        icon: const Icon(Icons.select_all),
-        tooltip: "Select All".tl,
-        onPressed: selectAll,
-      ),
-      IconButton(
-        icon: const Icon(Icons.deselect),
-        tooltip: "Deselect".tl,
-        onPressed: deSelect,
-      ),
-      IconButton(
-        icon: const Icon(Icons.flip),
-        tooltip: "Invert Selection".tl,
-        onPressed: invertSelection,
-      ),
+      ...selectionButtons,
       IconButton(
         icon: const Icon(Icons.delete),
         tooltip: "Delete".tl,
@@ -147,6 +133,7 @@ class _ReadLaterPageState extends State<ReadLaterPage>
       ),
       MenuButton(
         entries: [
+          ...selectionMenuEntries,
           MenuEntry(
             icon: Icons.favorite_border,
             text: "Add to favorites".tl,
@@ -229,7 +216,7 @@ class _ReadLaterPageState extends State<ReadLaterPage>
                 ),
               ),
               title: multiSelectMode
-                  ? Text(selectedItems.length.toString())
+                  ? SelectionCountTitle(selectedItems.length)
                   : Text('Read Later'.tl),
               actions: multiSelectMode ? selectActions : normalActions,
             ),

@@ -393,21 +393,7 @@ class _HistoryPageState extends State<HistoryPage>
   @override
   Widget build(BuildContext context) {
     List<Widget> selectActions = [
-      IconButton(
-        icon: const Icon(Icons.select_all),
-        tooltip: "Select All".tl,
-        onPressed: selectAll,
-      ),
-      IconButton(
-        icon: const Icon(Icons.deselect),
-        tooltip: "Deselect".tl,
-        onPressed: deSelect,
-      ),
-      IconButton(
-        icon: const Icon(Icons.flip),
-        tooltip: "Invert Selection".tl,
-        onPressed: invertSelection,
-      ),
+      ...selectionButtons,
       IconButton(
         icon: const Icon(Icons.delete),
         tooltip: "Delete".tl,
@@ -419,6 +405,7 @@ class _HistoryPageState extends State<HistoryPage>
       ),
       MenuButton(
         entries: [
+          ...selectionMenuEntries,
           MenuEntry(
             icon: Icons.favorite_border,
             text: "Add to favorites".tl,
@@ -530,7 +517,7 @@ class _HistoryPageState extends State<HistoryPage>
                 ),
               ),
               title: multiSelectMode
-                  ? Text(selectedItems.length.toString())
+                  ? SelectionCountTitle(selectedItems.length)
                   : Text('History'.tl),
               actions: multiSelectMode ? selectActions : normalActions,
             ),

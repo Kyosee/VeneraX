@@ -210,6 +210,7 @@ class _LocalComicsPageState extends State<LocalComicsPage>
 
   Widget buildMultiSelectMenu() {
     return MenuButton(entries: [
+      ...selectionMenuEntries,
       MenuEntry(
         icon: Icons.delete_outline,
         text: "Delete".tl,
@@ -267,18 +268,7 @@ class _LocalComicsPageState extends State<LocalComicsPage>
   @override
   Widget build(BuildContext context) {
     List<Widget> selectActions = [
-      IconButton(
-          icon: const Icon(Icons.select_all),
-          tooltip: "Select All".tl,
-          onPressed: selectAll),
-      IconButton(
-          icon: const Icon(Icons.deselect),
-          tooltip: "Deselect".tl,
-          onPressed: deSelect),
-      IconButton(
-          icon: const Icon(Icons.flip),
-          tooltip: "Invert Selection".tl,
-          onPressed: invertSelection),
+      ...selectionButtons,
       buildMultiSelectMenu(),
     ];
 
@@ -350,7 +340,7 @@ class _LocalComicsPageState extends State<LocalComicsPage>
                 ),
               ),
               title: multiSelectMode
-                  ? Text(selectedItems.length.toString())
+                  ? SelectionCountTitle(selectedItems.length)
                   : Text("Local".tl),
               actions: multiSelectMode ? selectActions : normalActions,
             )
@@ -376,7 +366,7 @@ class _LocalComicsPageState extends State<LocalComicsPage>
                 ),
               ),
               title: multiSelectMode
-                  ? Text(selectedItems.length.toString())
+                  ? SelectionCountTitle(selectedItems.length)
                   : AppSearchField(
                       autofocus: true,
                       height: AppSearchField.toolbarHeight,

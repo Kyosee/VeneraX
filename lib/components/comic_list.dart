@@ -282,7 +282,7 @@ class ComicListState extends State<ComicList> {
         message: "Cancel".tl,
         child: IconButton(icon: const Icon(Icons.close), onPressed: _exitSelect),
       ),
-      title: Text(_selected.length.toString()),
+      title: SelectionCountTitle(_selected.length),
       actions: [
         IconButton(
           icon: const Icon(Icons.select_all),

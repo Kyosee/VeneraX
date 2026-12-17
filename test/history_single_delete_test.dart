@@ -300,6 +300,32 @@ void main() {
     });
   }
 
+  testWidgets('narrow history toolbar shows the selected count in Chinese', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    appdata.settings['language'] = 'zh-CN';
+    manager.addHistory(_history());
+    manager.addHistory(_history(id: 'other'));
+    await _showHistory(tester);
+
+    await tester.tap(find.byTooltip('Multi-Select'.tl));
+    await tester.pumpAndSettle();
+    expect(find.text('已选择 0'), findsOneWidget);
+    await tester.tap(find.byTooltip('Select All'.tl));
+    await tester.pumpAndSettle();
+    expect(find.text('已选择 2').hitTestable(), findsOneWidget);
+    await tester.tap(find.byTooltip('more'.tl));
+    await tester.pumpAndSettle();
+    expect(find.text('Deselect'.tl), findsOneWidget);
+    await tester.tap(find.text('Invert Selection'.tl));
+    await tester.pumpAndSettle();
+    expect(find.text('已选择 0'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('batch deletion keeps progress with the setting enabled', (
     tester,
   ) async {
@@ -316,6 +342,8 @@ void main() {
     await tester.tap(find.text(first.title));
     await tester.tap(find.text(second.title));
     await tester.pumpAndSettle();
+    expect(find.text('Selected 2'), findsOneWidget);
+    expect(find.byTooltip('Invert Selection'), findsOneWidget);
     await tester.tap(find.byTooltip('Delete'));
     await tester.pumpAndSettle();
     expect(find.text('Delete 2 history entries?'), findsOneWidget);

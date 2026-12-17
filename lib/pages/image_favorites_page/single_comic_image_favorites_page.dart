@@ -166,7 +166,7 @@ class _SingleComicImageFavoritesPageState
                 onPressed: exitMultiSelect,
               ),
             ),
-            title: Text(selectedImageFavorites.length.toString()),
+            title: SelectionCountTitle(selectedImageFavorites.length),
             actions: [
               IconButton(
                 icon: const Icon(Icons.select_all),

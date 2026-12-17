@@ -337,7 +337,7 @@ class _ImageFavoritesPageState extends State<ImageFavoritesPage> {
                 },
               ),
             ),
-            title: Text(selectedImageFavorites.length.toString()),
+            title: SelectionCountTitle(selectedImageFavorites.length),
             actions: selectActions,
           )
         else if (searchMode)

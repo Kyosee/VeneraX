@@ -12,6 +12,7 @@ import 'package:venera/foundation/comic_type.dart';
 import 'package:venera/foundation/favorites.dart';
 import 'package:venera/foundation/history.dart';
 import 'package:venera/foundation/read_later.dart';
+import 'package:venera/foundation/res.dart';
 import 'package:venera/pages/comic_collections_page.dart';
 import 'package:venera/pages/comic_collection_edit_page.dart';
 import 'package:venera/pages/comic_details_page/comic_page.dart';
@@ -134,6 +135,34 @@ void main() {
     null,
   );
 
+  testWidgets('comic list labels the selection count and clears it on exit', (
+    tester,
+  ) async {
+    appdata.settings['language'] = 'zh-TW';
+    final comics = ComicCollectionStore.all().take(2).map(asComic).toList();
+    late VoidCallback enterSelection;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ComicList(
+            enableSelection: true,
+            selectionHandlerCallback: (enter) => enterSelection = enter,
+            loadPage: (_) async => Res(comics, subData: 1),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    enterSelection();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Select All'.tl));
+    await tester.pumpAndSettle();
+    expect(find.text('已選擇 2'), findsOneWidget);
+    await tester.tap(find.byTooltip('Cancel'.tl));
+    await tester.pumpAndSettle();
+    expect(find.text('已選擇 2'), findsNothing);
+  });
+
   for (final mode in ['detailed', 'brief']) {
     testWidgets(
       '$mode selection follows visible results and survives refresh',
@@ -147,6 +176,7 @@ void main() {
         await tester.tap(tile('alpha'));
         await tester.pumpAndSettle();
         expect(selectedIds(tester), {'alpha'});
+        expect(find.text('Selected 1'), findsOneWidget);
         expect(find.byType(ComicPage), findsNothing);
 
         await tester.tap(
@@ -163,6 +193,7 @@ void main() {
         expect(selectedIds(tester), {'beta'});
         await batchAction(tester, 'Deselect');
         expect(selectedIds(tester), isEmpty);
+        expect(find.text('Selected 0'), findsOneWidget);
         await expectBatchDeleteDisabled(tester);
         ComicCollectionStore.notifyChanged();
         await tester.pumpAndSettle();
@@ -170,6 +201,7 @@ void main() {
 
         await batchAction(tester, 'Select All');
         expect(selectedIds(tester), {'alpha', 'beta'});
+        expect(find.text('Selected 2'), findsOneWidget);
         await tester.enterText(find.byType(TextField), 'Alpha');
         await tester.pumpAndSettle();
         expect(selectedIds(tester), {'alpha'});

@@ -364,7 +364,7 @@ class _ComicCollectionsPageState extends State<ComicCollectionsPage>
             ),
           ),
           title: multiSelectMode
-              ? Text(selectedItems.length.toString())
+              ? SelectionCountTitle(selectedItems.length)
               : Text('Collections'.tl),
           actions: [
             if (multiSelectMode)
