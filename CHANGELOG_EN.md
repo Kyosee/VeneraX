@@ -4,6 +4,27 @@
 
 [中文](CHANGELOG.md) | English
 
+## [v3.0.6](https://github.com/Kyosee/VeneraX/releases/tag/v3.0.6) - 2026-12-18
+
+### Added
+- On Windows, turn on “Portable mode” in Settings → Downloads & storage → Storage locations to keep your data in the app folder. It’s off by default. Choose “Copy existing data” or “Start fresh” the first time, then fully quit and reopen VeneraX. (#419)
+- Select multiple titles in Local comics and choose More → Add to collection to add them to a new or existing collection. Titles already in the collection are skipped. (#421)
+- Settings → AI Translation → More settings → Advanced translation settings → Local OCR acceleration defaults to “Automatic”. It uses acceleration only when text detection is faster on your device and the results match. You can also choose “CPU only” or another available mode and see which modes were used last time.
+- Under Local OCR acceleration, Windows x64 users can download DirectML or CUDA, and Linux x64 users can download CUDA. Select an available mode after installation.
+- With “Image actions” selected, supported phones and tablets vibrate briefly when you can lift your finger. This is on by default. To turn it off, go to Settings → Reading settings → Gesture settings and disable “Vibrate on image long press”.
+
+### Changed
+- Paste a library URL into “Add comic source” under Settings → Browsing & filters → Comic Source to save it automatically. Libraries with matching names get a number. Open “Source Libraries” to choose which sources to add. (#414)
+- With “Long press action” set to the default “Image actions”, hold an image for about 0.7 seconds and lift your finger to open the menu. You can still swipe to turn the page after the vibration.
+- Multi-select now shows a labeled count. On narrow screens, Local comics, History and Read later move “Deselect” and “Invert Selection” into “More” to keep the count visible.
+
+### Fixed
+- Fixed a problem that prevented the web sign-in window for some comic sources from opening on Windows with a manual proxy. (#418)
+- Fixed a possible crash when switching between pages with sliders on Windows. (#420)
+- Fixed buttons wrapping and shifting the reading history on the comic details page as pre-translation progress changed. (#417)
+
+**Full Changelog**: https://github.com/Kyosee/VeneraX/compare/v3.0.5...v3.0.6
+
 ## [v3.0.5](https://github.com/Kyosee/VeneraX/releases/tag/v3.0.5) - 2026-12-12
 
 ### Added
