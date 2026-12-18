@@ -549,8 +549,8 @@ Comic detail page:
 - Long-press a chapter: enter chapter multi-select for bulk mark-as-read, download or re-translate.
 - Long-press a chapter tab (collections only): rename, reorder or remove that member.
 
-**Image actions in the reader**
+**Long-press gestures in the reader**
 
-- Under Settings → Reading settings → Gesture settings → "Long press action", choose "Image actions". Hold an image still for about 0.7 seconds, then release to open the menu. Swipe to turn the page and cancel the menu, even after you feel the vibration.
-- On phones and tablets, "Vibrate on image long press" is on by default. Supported devices vibrate once when you can release. Turning off the vibration keeps the menu available. You can set this separately for each device or comic.
-- You can also set "Long press action" to "Zoom image" or "Not enable". On desktop, right-click an image to open the menu.
+- In Settings → Reading settings → Gesture settings, set "Long press action" to "Image actions". Hold an image still for about 0.7 seconds, then release to open the menu. Swipe to cancel and turn the page, even after you feel the vibration.
+- On phones and tablets, "Vibrate on image long press" is on by default. A light vibration tells you when to release if your device supports it. You can turn it off globally, per device or per comic. The menu still works with vibration off.
+- Other options for "Long press action" are "Zoom image" and "Not enable". On desktop, right-click an image to open the menu.
