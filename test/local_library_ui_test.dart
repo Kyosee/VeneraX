@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
@@ -11,11 +12,13 @@ import 'package:venera/foundation/app.dart';
 import 'package:venera/foundation/app_page_route.dart';
 import 'package:venera/foundation/appdata.dart';
 import 'package:venera/foundation/cache_manager.dart';
+import 'package:venera/foundation/comic_collection_store.dart';
 import 'package:venera/foundation/comic_source/comic_source.dart';
 import 'package:venera/foundation/comic_type.dart';
 import 'package:venera/foundation/favorites.dart';
 import 'package:venera/foundation/history.dart';
 import 'package:venera/foundation/home_layout.dart';
+import 'package:venera/foundation/image_provider/cached_image.dart';
 import 'package:venera/foundation/js_engine.dart';
 import 'package:venera/foundation/local.dart';
 import 'package:venera/foundation/sqlite_connection.dart';
@@ -24,6 +27,7 @@ import 'package:venera/pages/home_page.dart';
 import 'package:venera/pages/local_comics_page.dart';
 import 'package:venera/pages/reader/reader.dart';
 import 'package:venera/pages/settings/settings_page.dart';
+import 'package:venera/utils/data_sync.dart';
 import 'package:venera/utils/translations.dart';
 
 class _RouteObserver extends NavigatorObserver {
@@ -90,12 +94,21 @@ void main() {
   late String initialClickBehavior;
   late List<int> cover;
 
-  Future<LocalComic> addComic(String id, {int? size}) async {
+  Future<LocalComic> addComic(
+    String id, {
+    int? size,
+    ComicChapters? chapters,
+  }) async {
     final directory = '${root.path}/comics/$id';
     if (size != null) {
       await Directory(directory).create(recursive: true);
       await File('$directory/cover.png').writeAsBytes(cover);
-      await File('$directory/page.bin').writeAsBytes(List.filled(size, 0));
+      for (final chapter in chapters?.ids ?? const ['']) {
+        final pages = Directory(p.join(directory, chapter));
+        await pages.create(recursive: true);
+        final page = File(p.join(pages.path, 'page.bin'));
+        await page.writeAsBytes(List.filled(size, 0));
+      }
     }
     final comic = LocalComic(
       id: id,
@@ -103,10 +116,10 @@ void main() {
       subtitle: 'Author',
       tags: const [],
       directory: directory,
-      chapters: null,
+      chapters: chapters,
       cover: 'cover.png',
       comicType: ComicType.local,
-      downloadedChapters: const [],
+      downloadedChapters: chapters?.ids.toList() ?? const [],
       createdAt: DateTime.utc(2026),
     );
     await local.add(comic);
@@ -147,7 +160,11 @@ void main() {
       image.dispose();
       picture.dispose();
     }
-    await addComic('small', size: 1);
+    await addComic(
+      'small',
+      size: 1,
+      chapters: const ComicChapters({'1': 'First', '2': 'Second'}),
+    );
     await addComic('large', size: 100);
     await addComic('missing');
   });
@@ -340,6 +357,180 @@ void main() {
     expect(find.byType(Reader), findsNothing);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  group('local batch collection', () {
+    Finder tile(String id) => find.byKey(ValueKey(id));
+
+    setUpAll(() {
+      // Initialize before desktop variants try to register a window listener.
+      DataSync();
+    });
+
+    Future<void> selectVolumes(WidgetTester tester) async {
+      await tester.longPress(tile('large'));
+      await tester.pumpAndSettle();
+      await tester.tap(tile('small'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Selected @count'.tlParams({'count': 2})),
+        findsOneWidget,
+      );
+    }
+
+    Future<void> openCollectionDialog(WidgetTester tester) async {
+      await tester.tap(find.byType(MenuButton));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Add to collection'.tl));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('collection-target')), findsOneWidget);
+      expect(grid(tester).selections, isEmpty);
+    }
+
+    Future<void> confirm(WidgetTester tester) async {
+      var saved = false;
+      void onSaved() => saved = true;
+      appdata.addListener(onSaved);
+      addTearDown(() => appdata.removeListener(onSaved));
+      await tester.tap(find.text('Confirm'));
+      // The picker can start reading a new member's cover as it closes.
+      await waitFor(
+        tester,
+        () => saved && CachedImageProvider.loadingCount == 0,
+      );
+    }
+
+    tearDown(() {
+      appdata.settings[ComicCollectionStore.settingsKey] = [];
+      ComicSourceManager().refreshCollectionSources();
+    });
+
+    testWidgets(
+      'long press creates a collection in selection order and keeps chapters',
+      (tester) async {
+        final comic = local.find('small', ComicType.local)!;
+        history.addHistory(History.fromModel(model: comic, ep: 2, page: 1));
+        await open(tester, const LocalComicsPage());
+        await selectVolumes(tester);
+        await openCollectionDialog(tester);
+        await confirm(tester);
+
+        final saved = ComicCollectionStore.all().single;
+        expect(saved.members.map((m) => m.refKey), [
+          'local/large',
+          'local/small',
+        ]);
+        final source = ComicSource.find(saved.sourceKey)!;
+        final details = await source.loadComicInfo!(saved.id);
+        final chapters = details.data.chapters!;
+        expect(chapters.titles, ['Comic large', 'First', 'Second']);
+        final pages = await tester.runAsync(
+          () => source.loadComicPages!(saved.id, chapters.ids.last),
+        );
+        final path = p.join(comic.chapterDirectory('2'), 'page.bin');
+        expect(pages!.data, ['file://$path']);
+        expect(history.find(comic.id, comic.comicType)!.ep, 2);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+      variant: const TargetPlatformVariant({
+        TargetPlatform.iOS,
+        TargetPlatform.android,
+      }),
+    );
+
+    testWidgets(
+      'search adds only missing results to an existing collection',
+      (tester) async {
+        appdata.settings[ComicCollectionStore.settingsKey] = [
+          {
+            'id': 'series',
+            'name': 'Series',
+            'members': [
+              {'sourceKey': 'local', 'comicId': 'large'},
+            ],
+          },
+        ];
+        // The missing comic is filtered out before its thumbnail can load.
+        final missing = local.find('missing', ComicType.local)!;
+        final pixels = await tester.runAsync(() => createTestImage());
+        final provider = findImageProvider(missing)!;
+        imageCache.evict(provider);
+        addTearDown(() => imageCache.evict(provider));
+        imageCache.putIfAbsent(
+          provider,
+          () => OneFrameImageStreamCompleter(
+            SynchronousFuture(ImageInfo(image: pixels!)),
+          ),
+        );
+        await open(
+          tester,
+          const LocalComicsPage(),
+          width: App.isDesktop ? 1100 : 390,
+        );
+        await tester.tap(find.byTooltip('Search'));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField), 'l');
+        await tester.pumpAndSettle();
+        expect(ids(tester), unorderedEquals(['small', 'large']));
+        if (App.isDesktop) {
+          await tester.tap(
+            tile('small'),
+            buttons: kSecondaryMouseButton,
+            kind: PointerDeviceKind.mouse,
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Multi-Select'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.byTooltip('Deselect'));
+          await tester.pumpAndSettle();
+          final menu = tester.widget<MenuButton>(find.byType(MenuButton));
+          expect(
+            menu.entries.map((e) => e.text),
+            isNot(contains('Add to collection')),
+          );
+        } else {
+          await tester.longPress(tile('small'));
+          await tester.pumpAndSettle();
+        }
+        await tester.tap(find.byTooltip('Select All'));
+        await tester.pumpAndSettle();
+        await openCollectionDialog(tester);
+        await tester.tap(find.byKey(const ValueKey('collection-target')));
+        await tester.pumpAndSettle();
+        expect(find.text('Already included: 1 / 2'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('series')));
+        await tester.pumpAndSettle();
+        await confirm(tester);
+        final saved = ComicCollectionStore.all().single;
+        expect(saved.id, 'series');
+        expect(saved.members.map((m) => m.comicId), ['large', 'small']);
+        expect(saved.displayMode, CollectionDisplayMode.flat);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+      variant: const TargetPlatformVariant({
+        TargetPlatform.iOS,
+        TargetPlatform.android,
+        TargetPlatform.windows,
+        TargetPlatform.macOS,
+        TargetPlatform.linux,
+      }),
+    );
+
+    testWidgets(
+      'cancel leaves the library and collections untouched',
+      (tester) async {
+        appdata.settings['language'] = 'zh-CN';
+        await open(tester, const LocalComicsPage(), width: 320);
+        final original = ids(tester);
+        await selectVolumes(tester);
+        await openCollectionDialog(tester);
+        await tester.tap(find.byTooltip('取消'));
+        await tester.pumpAndSettle();
+        expect(ComicCollectionStore.all(), isEmpty);
+        expect(ids(tester), original);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+    );
   });
 
   testWidgets(

@@ -229,6 +229,16 @@ class _LocalComicsPageState extends State<LocalComicsPage>
           addFavorite(selectedItems.keys.toList());
         },
       ),
+      if (selectedItems.isNotEmpty)
+        MenuEntry(
+          icon: Icons.library_books_outlined,
+          text: "Add to collection".tl,
+          onClick: () {
+            final comics = selectedItems.keys.toList();
+            exitSelectMode();
+            showAddToCollectionDialog(context, comics);
+          },
+        ),
       if (selectedItems.length == 1)
         MenuEntry(
           icon: Icons.folder_open,
