@@ -16,9 +16,13 @@ class _ReaderGestureDetectorState
   static const _kDoubleTapMaxTime = Duration(milliseconds: 200);
 
   static const _kLongPressMinTime = Duration(milliseconds: 250);
+  static const _kImageMenuDelay = Duration(milliseconds: 700);
+  static const _kImageMenuSlopSquared = 10.0 * 10.0;
 
   Timer? _longPressTimer;
 
+  Offset? _imageMenuOrigin;
+  bool _imageMenuReady = false;
   bool _imageActionsOpen = false;
 
   static const _kDoubleTapMaxDistanceSquared = 20.0 * 20.0;
@@ -74,6 +78,7 @@ class _ReaderGestureDetectorState
     return Listener(
       behavior: HitTestBehavior.translucent,
       onPointerDown: (event) {
+        _cancelImageMenu();
         if (event.position == Offset.zero) {
           _previousEvent = null;
           return;
@@ -111,8 +116,9 @@ class _ReaderGestureDetectorState
             (action == 'menu' && event.kind == PointerDeviceKind.mouse)) {
           return;
         }
+        if (action == 'menu') _imageMenuOrigin = event.position;
         _longPressTimer = Timer(
-          action == 'menu' ? kLongPressTimeout : _kLongPressMinTime,
+          action == 'menu' ? _kImageMenuDelay : _kLongPressMinTime,
           () {
             if (!mounted || _lastTapPointer != event.pointer || fingers != 1) {
               return;
@@ -121,12 +127,21 @@ class _ReaderGestureDetectorState
             if (_dragInProgress) {
               return;
             }
+            if (action == 'menu') {
+              // A held finger can still start a swipe. Only commit on release.
+              _previousEvent = null;
+              _suppressNextTapUp = true;
+              _imageMenuReady = _canOpenImageMenu(
+                event.position + _lastTapMoveDistance!,
+              );
+              return;
+            }
             final moveDistance = _lastTapMoveDistance;
             if (moveDistance != null) {
               if (moveDistance.distanceSquared < 20.0 * 20.0) {
                 _longPressInProgress = true;
                 _previousEvent = null;
-                onLongPressedDown(event.position, target: target);
+                reader._imageViewController?.handleLongPressDown(event.position);
               } else {
                 _dragInProgress = true;
                 for (var dragListener in _dragListeners) {
@@ -141,6 +156,10 @@ class _ReaderGestureDetectorState
       onPointerMove: (event) {
         if (event.pointer == _lastTapPointer && _lastTapMoveDistance != null) {
           _lastTapMoveDistance = event.delta + _lastTapMoveDistance!;
+          if (_imageMenuOrigin != null &&
+              _lastTapMoveDistance!.distanceSquared > _kImageMenuSlopSquared) {
+            _cancelImageMenu();
+          }
           if (_lastTapMoveDistance!.distanceSquared >
               _kDragStartThresholdSquared) {
             _longPressTimer?.cancel();
@@ -174,6 +193,11 @@ class _ReaderGestureDetectorState
       onPointerUp: (event) {
         _longPressTimer?.cancel();
         _decreaseFingers();
+        if (_imageMenuReady &&
+            event.pointer == _lastTapPointer &&
+            _canOpenImageMenu(event.position)) {
+          _showImageActions(_imageMenuOrigin!, _lastTapImageTarget);
+        }
         _finishActivePointer(event.position);
       },
       onPointerCancel: (event) {
@@ -202,9 +226,35 @@ class _ReaderGestureDetectorState
     }
   }
 
+  void _cancelImageMenu() {
+    _imageMenuOrigin = null;
+    _imageMenuReady = false;
+  }
+
+  bool _canOpenImageMenu(Offset position) {
+    final origin = _imageMenuOrigin;
+    final target = _lastTapImageTarget;
+    if (origin == null ||
+        target == null ||
+        (position - origin).distanceSquared > _kImageMenuSlopSquared ||
+        !reader._readerRouteVisible ||
+        !reader._appIsForeground ||
+        reader.effectiveSetting('longPressAction') != 'menu') {
+      return false;
+    }
+    // Auto-turning can replace the image without moving the pointer.
+    final current = reader._imageViewController?.getImageTargetByOffset(
+      position,
+    );
+    return current != null &&
+        current.provider == target.provider &&
+        current.provider.page == target.provider.page;
+  }
+
   void _finishActivePointer(Offset position, {bool canceled = false}) {
+    _cancelImageMenu();
     if (_longPressInProgress) {
-      onLongPressedUp(position);
+      reader._imageViewController?.handleLongPressUp(position);
       _longPressInProgress = false;
       _suppressNextTapUp = !canceled;
     }
@@ -565,18 +615,6 @@ class _ReaderGestureDetectorState
       );
     } finally {
       _imageActionsOpen = false;
-    }
-  }
-
-  void onLongPressedUp(Offset location) {
-    context.reader._imageViewController?.handleLongPressUp(location);
-  }
-
-  void onLongPressedDown(Offset location, {_ReaderImageTarget? target}) {
-    if (reader.effectiveSetting('longPressAction') == 'menu') {
-      _showImageActions(location, target);
-    } else if (reader.effectiveSetting('longPressAction') == 'zoom') {
-      context.reader._imageViewController?.handleLongPressDown(location);
     }
   }
 

@@ -782,7 +782,7 @@ void main() {
 
   Future<void> longPress(WidgetTester tester, Offset point) async {
     final gesture = await tester.startGesture(point);
-    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump(const Duration(milliseconds: 750));
     await gesture.up();
     await tester.pumpAndSettle();
   }
@@ -946,6 +946,150 @@ void main() {
       TargetPlatform.iOS,
       TargetPlatform.windows,
     }),
+  );
+
+  final mobilePlatforms = TargetPlatformVariant({
+    TargetPlatform.android,
+    TargetPlatform.iOS,
+  });
+
+  testWidgets(
+    'image menu waits for release and does not also turn the page',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final opened = await openReader(tester);
+      try {
+        appdata.settings['enableTapToTurnPages'] = true;
+        final point = imagePoint(tester, 'first', 1) + const Offset(115, 0);
+        final finger = await tester.startGesture(point);
+        await finger.moveBy(const Offset(-6, 8));
+        await tester.pump(const Duration(milliseconds: 699));
+        expect(find.text('Save Image'), findsNothing);
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.pump();
+        expect(find.text('Save Image'), findsNothing);
+        await finger.up();
+        await tester.pumpAndSettle();
+        expectActions(desktop: false);
+        expect(opened.reader.page, 1);
+      } finally {
+        await closeReader(tester, opened.history);
+      }
+    },
+    variant: mobilePlatforms,
+  );
+
+  testWidgets(
+    'shorter holds turn pages and a changed image cancels a ready menu',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final opened = await openReader(tester);
+      try {
+        appdata.settings['enableTapToTurnPages'] = true;
+        final point = imagePoint(tester, 'first', 1) + const Offset(115, 0);
+        final tap = await tester.startGesture(point);
+        await tester.pump(const Duration(milliseconds: 600));
+        await tap.up();
+        await tester.pump(const Duration(milliseconds: 250));
+        await tester.pumpAndSettle();
+        expect(opened.reader.page, 2);
+        expect(find.text('Save Image'), findsNothing);
+
+        final held = await tester.startGesture(point);
+        await tester.pump(const Duration(milliseconds: 750));
+        opened.reader.toNextPage();
+        await tester.pumpAndSettle();
+        expect(opened.reader.page, 3);
+        await held.up();
+        await tester.pump(const Duration(milliseconds: 250));
+        await tester.pumpAndSettle();
+        expect(find.text('Save Image'), findsNothing);
+        expect(opened.reader.page, 3);
+
+        await tester.tapAt(point);
+        await tester.pump(const Duration(milliseconds: 250));
+        await tester.pumpAndSettle();
+        expect(opened.reader.page, 4);
+      } finally {
+        await closeReader(tester, opened.history);
+      }
+    },
+    variant: mobilePlatforms,
+  );
+
+  testWidgets(
+    'slow page swipes before and after the long press delay stay in the reader',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final opened = await openReader(tester);
+      try {
+        for (final page in [1, 2]) {
+          final point = imagePoint(tester, 'first', page) + const Offset(115, 0);
+          final finger = await tester.startGesture(point);
+          if (page == 1) {
+            for (var step = 0; step < 6; step++) {
+              await tester.pump(const Duration(milliseconds: 80));
+              await finger.moveBy(const Offset(-2, 0));
+            }
+          }
+          await tester.pump(const Duration(milliseconds: 750));
+          for (var step = 0; step < 14; step++) {
+            await finger.moveBy(const Offset(-20, 0));
+            await tester.pump(const Duration(milliseconds: 16));
+          }
+          await finger.up();
+          await tester.pumpAndSettle();
+          expect(find.text('Save Image'), findsNothing);
+          expect(opened.reader.page, page + 1);
+        }
+      } finally {
+        await closeReader(tester, opened.history);
+      }
+    },
+    variant: mobilePlatforms,
+  );
+
+  testWidgets(
+    'moving away and back, a second finger or cancellation dismisses the hold',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final opened = await openReader(tester);
+      try {
+        final point = imagePoint(tester, 'first', 1);
+        for (final delay in [400, 750]) {
+          final finger = await tester.startGesture(point);
+          await tester.pump(Duration(milliseconds: delay));
+          await finger.moveBy(const Offset(8, 8));
+          await finger.moveTo(point);
+          await tester.pump(const Duration(milliseconds: 400));
+          await finger.up();
+          await tester.pumpAndSettle();
+          expect(find.text('Save Image'), findsNothing);
+        }
+        final canceled = await tester.startGesture(point);
+        await tester.pump(const Duration(milliseconds: 750));
+        await canceled.cancel();
+        final first = await tester.startGesture(point);
+        await tester.pump(const Duration(milliseconds: 750));
+        final second = await tester.startGesture(point + const Offset(40, 0));
+        await second.up();
+        await first.up();
+        await tester.pumpAndSettle();
+        expect(find.text('Save Image'), findsNothing);
+        expect(opened.reader.page, 1);
+      } finally {
+        await closeReader(tester, opened.history);
+      }
+    },
+    variant: mobilePlatforms,
   );
 
   testWidgets(
