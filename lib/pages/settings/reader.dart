@@ -912,7 +912,7 @@ class _ReaderSettingsState extends State<ReaderSettings> {
                   'none': 'Not enable'.tl,
                 },
                 help:
-                    'Long press an image to open its actions. On desktop, right-click the image.'
+                    'Hold an image still for 0.7 seconds, then release to open the menu. Swipe to cancel. On desktop, right-click the image.'
                         .tl,
                 onChanged: () {
                   setState(() {});
@@ -924,6 +924,21 @@ class _ReaderSettingsState extends State<ReaderSettings> {
                     : null,
                 useDeviceSettings: useDeviceSpecificSettings,
               ),
+              if (App.isMobile &&
+                  _effectiveSetting('longPressAction') == 'menu')
+                _SwitchSetting(
+                  title: 'Vibrate on image long press'.tl,
+                  subtitle:
+                      'Feel a light vibration when you can release to open the menu.'
+                          .tl,
+                  settingKey: 'imageMenuHaptics',
+                  onChanged: () => widget.onChanged?.call('imageMenuHaptics'),
+                  comicId: isEnabledSpecificSettings ? widget.comicId : null,
+                  comicSource: isEnabledSpecificSettings
+                      ? widget.comicSource
+                      : null,
+                  useDeviceSettings: useDeviceSpecificSettings,
+                ),
               if (_effectiveSetting('longPressAction') == 'zoom')
                 SelectSetting(
                   title: "Long press zoom position".tl,

@@ -954,6 +954,59 @@ void main() {
   });
 
   testWidgets(
+    'image menu haptics fire once when ready and can be disabled',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final opened = await openReader(tester);
+      final impacts = <Object?>[];
+      final messenger = binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'HapticFeedback.vibrate') {
+          impacts.add(call.arguments);
+          throw PlatformException(code: 'unavailable');
+        }
+        return null;
+      });
+      try {
+        final point = imagePoint(tester, 'first', 1);
+        final drift = await tester.startGesture(point);
+        await drift.moveBy(const Offset(11, 0));
+        await drift.moveTo(point);
+        await tester.pump(const Duration(milliseconds: 750));
+        await drift.up();
+        expect(impacts, isEmpty);
+
+        final finger = await tester.startGesture(point);
+        await tester.pump(const Duration(milliseconds: 699));
+        expect(impacts, isEmpty);
+        await tester.pump(const Duration(milliseconds: 1));
+        expect(impacts, ['HapticFeedbackType.lightImpact']);
+        await tester.pump(const Duration(seconds: 1));
+        expect(find.text('Save Image'), findsNothing);
+        await finger.up();
+        await tester.pumpAndSettle();
+        expectActions(desktop: false);
+        await tester.tapAt(const Offset(20, 20));
+        await tester.pumpAndSettle();
+        expect(find.text('Save Image'), findsNothing);
+
+        appdata.settings['imageMenuHaptics'] = false;
+        await longPress(tester, point);
+        expectActions(desktop: false);
+        expect(impacts, ['HapticFeedbackType.lightImpact']);
+        expect(tester.takeException(), isNull);
+      } finally {
+        messenger.setMockMethodCallHandler(SystemChannels.platform, null);
+        appdata.settings['imageMenuHaptics'] = true;
+        await closeReader(tester, opened.history);
+      }
+    },
+    variant: mobilePlatforms,
+  );
+
+  testWidgets(
     'image menu waits for release and does not also turn the page',
     (tester) async {
       tester.view.physicalSize = const Size(390, 844);
@@ -1030,7 +1083,8 @@ void main() {
       final opened = await openReader(tester);
       try {
         for (final page in [1, 2]) {
-          final point = imagePoint(tester, 'first', page) + const Offset(115, 0);
+          final point =
+              imagePoint(tester, 'first', page) + const Offset(115, 0);
           final finger = await tester.startGesture(point);
           if (page == 1) {
             for (var step = 0; step < 6; step++) {
@@ -1048,6 +1102,38 @@ void main() {
           expect(find.text('Save Image'), findsNothing);
           expect(opened.reader.page, page + 1);
         }
+      } finally {
+        await closeReader(tester, opened.history);
+      }
+    },
+    variant: mobilePlatforms,
+  );
+
+  testWidgets(
+    'continuous reading still scrolls after holding an image',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final opened = await openReader(
+        tester,
+        mode: ReaderMode.continuousTopToBottom,
+      );
+      try {
+        final controller = opened.view.scrollController as ScrollController;
+        final start = controller.offset;
+        final finger = await tester.startGesture(
+          imagePoint(tester, 'first', 1),
+        );
+        await tester.pump(const Duration(milliseconds: 750));
+        for (var step = 0; step < 8; step++) {
+          await finger.moveBy(const Offset(0, -24));
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        await finger.up();
+        await tester.pumpAndSettle();
+        expect(controller.offset, greaterThan(start + 50));
+        expect(find.text('Save Image'), findsNothing);
       } finally {
         await closeReader(tester, opened.history);
       }

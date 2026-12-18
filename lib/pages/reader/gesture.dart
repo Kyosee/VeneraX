@@ -134,6 +134,12 @@ class _ReaderGestureDetectorState
               _imageMenuReady = _canOpenImageMenu(
                 event.position + _lastTapMoveDistance!,
               );
+              if (_imageMenuReady &&
+                  App.isMobile &&
+                  reader.effectiveSetting('imageMenuHaptics') == true) {
+                // Optional feedback must never delay or prevent the menu.
+                HapticFeedback.lightImpact().ignore();
+              }
               return;
             }
             final moveDistance = _lastTapMoveDistance;
@@ -141,7 +147,9 @@ class _ReaderGestureDetectorState
               if (moveDistance.distanceSquared < 20.0 * 20.0) {
                 _longPressInProgress = true;
                 _previousEvent = null;
-                reader._imageViewController?.handleLongPressDown(event.position);
+                reader._imageViewController?.handleLongPressDown(
+                  event.position,
+                );
               } else {
                 _dragInProgress = true;
                 for (var dragListener in _dragListeners) {

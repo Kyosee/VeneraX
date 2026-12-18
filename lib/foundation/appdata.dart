@@ -458,6 +458,7 @@ class Settings with ChangeNotifier {
     'minimizeToTray': false, // Windows 关闭窗口时最小化到系统托盘
     'enableLongPressToZoom': true,
     'longPressAction': 'menu', // menu, zoom, none
+    'imageMenuHaptics': true,
     'longPressZoomPosition': "press", // press, center
     'checkUpdateOnStart': true,
     'autoCleanHistoryDays': '0', // retention days; '0' keeps history forever

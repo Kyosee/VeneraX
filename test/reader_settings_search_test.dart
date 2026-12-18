@@ -32,6 +32,7 @@ void main() {
     appdata.settings['readerNightModeFollowSystem'] = false;
     appdata.settings['showPageNumberInReader'] = true;
     appdata.settings['longPressAction'] = 'menu';
+    appdata.settings['imageMenuHaptics'] = true;
   });
 
   Future<void> open(
@@ -85,7 +86,68 @@ void main() {
     });
   }
 
+  testWidgets(
+    'desktop search omits image menu vibration',
+    (tester) async {
+      await open(tester);
+      await search(tester, 'long press');
+      expect(
+        find.byKey(
+          const ValueKey('settings-result-Vibrate on image long press'),
+        ),
+        findsNothing,
+      );
+      await select(tester, 'Long press action');
+      expect(find.text('Vibrate on image long press'), findsNothing);
+    },
+    variant: TargetPlatformVariant({
+      TargetPlatform.windows,
+      TargetPlatform.macOS,
+      TargetPlatform.linux,
+    }),
+  );
+
   for (final scope in ['global', 'device', 'comic']) {
+    testWidgets('image menu vibration edits the $scope scope', (tester) async {
+      if (scope != 'global') {
+        appdata.settings.setEnabledDeviceSpecificSettings(true);
+      }
+      if (scope == 'comic') {
+        appdata.settings.setEnabledComicSpecificSettings(
+          'comic',
+          'source',
+          true,
+        );
+      }
+      await open(tester);
+      await search(tester, 'vibration');
+      await select(tester, 'Vibrate on image long press');
+      final toggle = find.descendant(
+        of: find.widgetWithText(ListTile, 'Vibrate on image long press'),
+        matching: find.byType(Switch),
+      );
+      expect(tester.widget<Switch>(toggle).value, isTrue);
+      await tester.runAsync(() async {
+        await tester.tap(toggle);
+        await appdata.saveData(false);
+      });
+      await tester.pumpAndSettle();
+      expect(tester.widget<Switch>(toggle).value, isFalse);
+      expect(
+        appdata.settings.getReaderSetting(
+          'comic',
+          'source',
+          'imageMenuHaptics',
+        ),
+        isFalse,
+      );
+      expect(appdata.settings['imageMenuHaptics'], scope != 'global');
+      expect(
+        appdata.settings.getDeviceReaderSetting('imageMenuHaptics'),
+        scope == 'comic',
+      );
+    });
+
     testWidgets('long press action edits the $scope scope', (tester) async {
       if (scope != 'global') {
         appdata.settings.setEnabledDeviceSpecificSettings(true);
@@ -131,6 +193,7 @@ void main() {
         );
       }
       expect(find.text('Long press zoom position'), findsOneWidget);
+      expect(find.text('Vibrate on image long press'), findsNothing);
       expect(changed, ['longPressAction']);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
@@ -138,6 +201,19 @@ void main() {
   }
 
   for (final locale in ['en-US', 'zh-CN', 'zh-TW']) {
+    testWidgets('hidden image vibration links to long press in $locale', (
+      tester,
+    ) async {
+      appdata.settings['language'] = locale;
+      appdata.settings['longPressAction'] = 'none';
+      await open(tester);
+      await search(tester, 'Vibrate on image long press'.tl);
+      await select(tester, 'Vibrate on image long press');
+      expect(find.text('Long press action'.tl).hitTestable(), findsOneWidget);
+      expect(find.text('Vibrate on image long press'.tl), findsNothing);
+      expect(appdata.settings['longPressAction'], 'none');
+    });
+
     testWidgets('hidden long press zoom option links to action in $locale', (
       tester,
     ) async {

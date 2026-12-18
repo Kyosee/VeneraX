@@ -39,6 +39,7 @@ class _SettingsSearchEntry {
   String? get fallbackTitle => switch (title) {
     'Paged comic reading mode' => 'Adaptive reading mode',
     'Night mode color' || 'Night mode intensity' => 'Night mode',
+    'Vibrate on image long press' ||
     'Long press zoom position' => 'Long press action',
     'Custom tap-to-turn zones' => 'Page turn mode',
     'Top edge tap' ||
@@ -106,6 +107,7 @@ class _SettingsSearchEntry {
         'Page turn mode',
         'Double tap to zoom',
         'Long press action',
+        'Vibrate on image long press',
         'Long press zoom position',
         'Turn page by volume keys',
         'Custom tap-to-turn zones',
@@ -393,6 +395,12 @@ final _settingsSearchIndex = <_SettingsSearchEntry>[
     'Long press action',
     1,
     keywords: ['gesture', 'zoom', 'image actions', 'right-click'],
+  ),
+  _SettingsSearchEntry(
+    'Vibrate on image long press',
+    1,
+    keywords: ['haptics', 'vibration', '震动', '振动', '震動', '振動'],
+    visible: () => App.isMobile,
   ),
   _SettingsSearchEntry("Long press zoom position", 1, keywords: ["zoom"]),
   _SettingsSearchEntry('Custom tap-to-turn zones', 1, keywords: ['gesture']),
