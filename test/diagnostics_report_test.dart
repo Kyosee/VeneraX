@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:venera/foundation/diagnostics.dart';
 import 'package:venera/foundation/log.dart';
@@ -139,6 +141,25 @@ void main() {
         redactor.redact('/Users/carol/Library/Application Support'),
         '/Users/<user>/Library/Application Support',
       );
+    });
+
+    test('home folders and nested JSON are redacted before export', () {
+      const path = r'C:\Users\Sample Person\Documents';
+      for (final input in [path, jsonEncode({'path': path})]) {
+        final result = redactor.redact(input);
+        expect(result, contains('<user>'));
+        expect(result, isNot(contains('Person')));
+        expect(result, contains('Documents'));
+      }
+      for (final key in ['password', 'Authorization', 'title']) {
+        final input = jsonEncode({
+          'message': jsonEncode({key: 'private value with "quotes"'}),
+        });
+        final result = redactor.redact('$input\n#0 Reader.build');
+        expect(result, isNot(contains('private')));
+        expect(result, endsWith('\n#0 Reader.build'));
+        expect(redactor.redact(result), result);
+      }
     });
 
     test('installed script names read as numbered aliases', () {
@@ -397,6 +418,10 @@ void main() {
       const older = 'APP_CRASH: {"time":900000}\nold stack';
       const freeze = 'APP_FREEZE: {"time":1099999}\nfrozen';
       expect(pick([older, mine, freeze]), '$mine\n\n$freeze');
+      const before = 'APP_CRASH: {"time":999999}';
+      const start = 'APP_CRASH: {"time":1000000}';
+      const next = 'APP_FREEZE: {"time":1100000}';
+      expect(pick([before, start, freeze, next]), '$start\n\n$freeze');
       expect(pick([older]), isNull);
       // A stored exit line carries no time and belongs to no run in particular.
       expect(pick(['Previous process exit (3): Signal']), isNull);

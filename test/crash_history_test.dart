@@ -52,6 +52,21 @@ void main() {
   }
 
   test(
+    'native report windows stop at the next launch, including older archives',
+    () {
+      write('100.json', '{"id":100,"version":"1","archivedAt":210}');
+      write(
+        '200.json',
+        '{"id":200,"version":"1","archivedAt":420,"nextRunAt":300}',
+      );
+      archive(400);
+      final runs = SessionGuard.reports();
+      expect(runs[1].nextRunAt, 300);
+      expect(runs[2].nextRunAt, 200);
+    },
+  );
+
+  test(
     'distinguishes system reports, circumstantial evidence and unknowns',
     () {
       archive(1, reason: 'LOW_MEMORY (3)', warning: 'memory.pressure');

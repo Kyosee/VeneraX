@@ -46,15 +46,26 @@ class Redactor {
 
   // Header values contain spaces and separators, so they go to the line's end.
   static final _credentialLine = RegExp(
-    r'''\b((?:proxy-)?authorization|(?:set-)?cookie2?(?: header)?)\b(["']?\s*[:=]\s*)[^\n]*''',
+    r'''\b((?:proxy-)?authorization|(?:set-)?cookie2?(?: header)?)\b((?:\\*["'])?[ \t]*[:=][ \t]*)[^\n]*''',
     caseSensitive: false,
   );
 
   static final _bearer = RegExp(r'\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}');
 
+  static const _sensitiveKey =
+      r'\b(token|access_token|refresh_token|id_token|api[_-]?key|x-api-key|password|passwd|pwd|secret|client_secret|signature|session_?id|sid|account|username|comic_?title|comic_?name|title)\b';
+
+  // Escaped JSON can be nested or truncated. Do not guess the closing quote.
+  static final _nestedSecret = RegExp(
+    '$_sensitiveKey'
+    r'''(\\+["'][ \t]*[:=][ \t]*)[^\r\n]*''',
+    caseSensitive: false,
+  );
+
   // Log limits can cut a quoted value short, even just after an escape.
   static final _secretPair = RegExp(
-    r'''\b(token|access_token|refresh_token|id_token|api[_-]?key|x-api-key|password|passwd|pwd|secret|client_secret|signature|session_?id|sid|account|username|comic_?title|comic_?name|title)\b(["']?[ \t]*[:=][ \t]*)'''
+    '$_sensitiveKey'
+    r'''(["']?[ \t]*[:=][ \t]*)'''
     r'''("(?:\\[^\r\n]|[^"\\\r\n])*["\\]?|'(?:\\[^\r\n]|[^'\\\r\n])*['\\]?|[^\s"'&;,}\]]+)''',
     caseSensitive: false,
   );
@@ -106,7 +117,8 @@ class Redactor {
   static final _quotedPath = RegExp(r"(path\s*=\s*')([^']*)'");
 
   static final _homeDirectory = RegExp(
-    r'''((?:[A-Za-z]:[\\/]Users[\\/])|(?:/Users/)|(?:/home/))([^\\/\s"']+)''',
+    r'''((?:[A-Za-z]:[\\/]+Users[\\/]+)|(?:/Users/)|(?:/home/))[^\\/\r\n"']+''',
+    caseSensitive: false,
   );
 
   static final _extension = RegExp(r'\.[A-Za-z0-9]{1,5}$');
@@ -125,6 +137,7 @@ class Redactor {
       );
     }
     return text
+        .replaceAllMapped(_nestedSecret, (m) => '${m[1]}${m[2]}$hidden')
         .replaceAllMapped(_credentialLine, (m) => '${m[1]}${m[2]}$hidden')
         .replaceAllMapped(_bearer, (m) => '${m[1]} $hidden')
         .replaceAllMapped(_url, _replaceUrl)

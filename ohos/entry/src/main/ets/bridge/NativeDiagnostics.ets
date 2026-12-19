@@ -74,7 +74,7 @@ export class NativeDiagnostics {
       const match = /^APP_(?:CRASH|FREEZE): \{"time":(\d+)/.exec(entry);
       if (!match) return true;
       const time = Number(match[1]);
-      return time < from - 1000 || time > to + 1000;
+      return time < from || time >= to;
     });
     this.save(kept);
   }

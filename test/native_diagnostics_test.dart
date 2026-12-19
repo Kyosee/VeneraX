@@ -281,4 +281,27 @@ void main() {
       );
     },
   );
+
+  test('removing one native report keeps retained records deduplicated', () async {
+    const channel = MethodChannel('venera/method_channel');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    const removed = 'APP_CRASH: {"time":109999}';
+    const kept = 'APP_FREEZE: {"time":110000}';
+    final records = [removed, kept];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'deleteNativeDiagnostics') {
+        expect(call.arguments, {'from': 100000, 'to': 110000});
+        records.remove(removed);
+        return null;
+      }
+      return records;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    await readOhosNativeDiagnostics();
+    await deleteOhosNativeRecords(from: 100000, to: 110000);
+    expect(records, [kept]);
+    await readOhosNativeDiagnostics();
+    expect(Log.logs.where((entry) => entry.content == kept), hasLength(1));
+  });
 }

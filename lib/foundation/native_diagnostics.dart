@@ -330,9 +330,15 @@ Future<List<String>> readOhosNativeRecords() async {
   }
 }
 
+final _recordTime = RegExp(r'^APP_(?:CRASH|FREEZE): \{"time":(\d+)');
+
+bool ohosRecordInRun(String record, int from, int to) {
+  final time = int.tryParse(_recordTime.firstMatch(record)?[1] ?? '');
+  return time != null && time >= from && time < to;
+}
+
 /// Only the application's cached copies. OS-owned records are untouched.
 Future<void> deleteOhosNativeRecords({int? from, int? to}) async {
-  if (!App.isOhos) return;
   try {
     await _channel
         .invokeMethod<void>('deleteNativeDiagnostics', {
@@ -340,7 +346,13 @@ Future<void> deleteOhosNativeRecords({int? from, int? to}) async {
           'to': to ?? 0,
         })
         .timeout(const Duration(seconds: 2));
-    _reportedNativeDiagnostics.clear();
+    if (from == null && to == null) {
+      _reportedNativeDiagnostics.clear();
+    } else if (from != null && to != null) {
+      _reportedNativeDiagnostics.removeWhere(
+        (r) => ohosRecordInRun(r, from, to),
+      );
+    }
   } on MissingPluginException {
     // Older hosts have no local cache management.
   }

@@ -108,7 +108,7 @@ abstract final class DiagnosticsReport {
           ? systemReportFor(
               await readOhosNativeRecords(),
               from: report.record.id,
-              to: report.archivedAt,
+              to: report.nextRunAt,
             )
           : App.isIOS || App.isMacOS
           ? readSystemDiagnostics(
@@ -123,8 +123,6 @@ abstract final class DiagnosticsReport {
     );
   }
 
-  static final _recordTime = RegExp(r'^APP_(?:CRASH|FREEZE): \{"time":(\d+)');
-
   /// The system's crash and freeze reports that fall within one run.
   ///
   /// The host keeps the last few across launches, so which run a report is
@@ -134,10 +132,7 @@ abstract final class DiagnosticsReport {
     required int from,
     required int to,
   }) {
-    final matching = records.where((record) {
-      final time = int.tryParse(_recordTime.firstMatch(record)?[1] ?? '');
-      return time != null && time >= from - 1000 && time <= to + 1000;
-    }).toList();
+    final matching = records.where((r) => ohosRecordInRun(r, from, to)).toList();
     return matching.isEmpty ? null : matching.join('\n\n');
   }
 

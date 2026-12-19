@@ -180,6 +180,7 @@ class SessionRecord {
 typedef SessionReport = ({
   SessionRecord record,
   int archivedAt,
+  int nextRunAt,
   File log,
   File trace,
   String? osExit,
@@ -665,6 +666,7 @@ abstract final class SessionGuard {
         jsonEncode({
           ...prev.toJson(),
           'archivedAt': archivedAt,
+          'nextRunAt': _current?.id,
           if (os != null) 'osExit': redactor.redact(os.description),
           if (os?.crashed != null) 'osCrashed': os!.crashed,
           if (os?.at != null) 'endedAt': os!.at,
@@ -781,9 +783,14 @@ abstract final class SessionGuard {
           final record = SessionRecord.fromJson(json);
           final endedAt = json['endedAt'] as int?;
           DateTime.fromMillisecondsSinceEpoch(endedAt ?? record.lastRecordedAt);
+          // Older archives were written after the next process had started.
+          final archivedAt = json['archivedAt'] as int? ?? id;
+          final next = reports.lastOrNull?.record.id ?? _current?.id;
+          final bound = json['nextRunAt'] as int? ?? archivedAt;
           reports.add((
             record: record,
-            archivedAt: json['archivedAt'] as int? ?? id,
+            archivedAt: archivedAt,
+            nextRunAt: next != null && next < bound ? next : bound,
             log: File('${dir.path}/$id.log'),
             trace: File('${dir.path}/$id.trace.txt'),
             osExit: json['osExit'] as String?,
@@ -813,7 +820,9 @@ abstract final class SessionGuard {
     final index = all.indexWhere((r) => r.record.id == id);
     if (index >= 0) {
       final report = all[index];
-      await deleteOhosNativeRecords(from: id, to: report.archivedAt);
+      if (App.isOhos) {
+        await deleteOhosNativeRecords(from: id, to: report.nextRunAt);
+      }
       final associated = pickSystemDiagnostics(
         dir
             .listSync(followLinks: false)
@@ -836,7 +845,7 @@ abstract final class SessionGuard {
     await archivePreviousRun();
     final dir = _reportsDirectory;
     await _removeExports(dir);
-    await deleteOhosNativeRecords();
+    if (App.isOhos) await deleteOhosNativeRecords();
     final archived = RegExp(
       r'^(?:\d+\.(?:json|log|trace\.txt)|system-\d+-\d+\.json)$',
     );

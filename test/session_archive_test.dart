@@ -71,6 +71,7 @@ void main() {
     expect(latest.record.samples, isNotEmpty);
     expect(latest.finding, ExitFinding.crash);
     expect(latest.archivedAt, greaterThanOrEqualTo(crashed));
+    expect(latest.nextRunAt, SessionGuard.current!.id);
     // What the system said about the exit is kept with it.
     expect(latest.osExit, 'CRASH_NATIVE (5): crash');
     expect(latest.trace.readAsStringSync(), 'signal 11 (SIGSEGV)');

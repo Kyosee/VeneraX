@@ -62,6 +62,17 @@ test('deleting a run preserves other reports and clearing removes the cache', ()
   assert.equal(h.service.read().length, 0);
 });
 
+test('deleting either adjacent run keeps the other native record', () => {
+  for (const [from, to, remaining] of [[100000, 110000, 110000], [110000, 140000, 109999]]) {
+    const h = harness(2);
+    h.emit({ name: 'APP_CRASH', params: { time: 109999 } });
+    h.emit({ name: 'APP_FREEZE', params: { time: 110000 } });
+    h.service.remove(from, to);
+    assert.equal(h.service.read().length, 1);
+    assert.ok(h.service.read()[0].includes(`"time":${remaining}`));
+  }
+});
+
 test('native reports retain stacks, exclude unrelated paths, deduplicate and bound history', () => {
   const h = harness(2);
   const report = '/data/storage/el2/log/hiappevent/APP_CRASH.log';
