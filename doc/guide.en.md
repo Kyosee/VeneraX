@@ -48,9 +48,13 @@ Open Settings: wide windows show categories on the left and their contents on th
 | Sync & backup | WebDAV, sync mode and backup retention; "Sync preferences", "Import, export & history" and the WebDAV comic library |
 | Network | Proxy and DNS overrides; download options are under "Downloads & storage" |
 | Privacy & device | App lock, background behavior, and window, tray and keyboard shortcut options on supported platforms |
-| About & help | Check for updates, Changelog and Guide; app logs and debugging tools are under "Diagnostics & debugging" |
+| About & help | Check for updates, Changelog and Guide. Under "Diagnostics & debugging" you can view app logs and crash history, export a diagnostic report or open debugging tools |
 
 Open **Settings → About & help → Version and updates → Changelog** to see what changed in the installed version. Select the version at the top to read notes for earlier stable releases, even offline. The link in the top right opens all releases on GitHub and requires an internet connection.
+
+After a crash, reopen VeneraX and select **View** in the startup notice or open **Settings → About & help → Diagnostics & debugging → Crashes & unexpected exits**. Choose a report by time, review the redacted preview, then copy, save or share it where supported. If the system did not record the exit time, the list shows the last observation. A memory warning is only a clue. To inspect the current session, open **Export diagnostic report** and select **This run**.
+
+While the app is in use, it checks memory, image cache, reading page and task counts every 5 seconds and records changes over the last 60 seconds. Turn on **Detailed diagnostics** before reproducing an issue to sample every second for 10 minutes. The latest 5 reports stay on this device. You can delete one or clear them all. VeneraX does not upload reports automatically or sync them with WebDAV. Check for private details such as book titles in error messages before sharing.
 
 While reading on desktop, press `F8` to turn AI translation on or off for the current comic and compare it with the original. Change or clear the binding in "Privacy & device → Keyboard shortcuts → Toggle AI translation". If you previously assigned `F8` to another action, that binding is preserved; choose another key for translation. When setup is incomplete, enabling translation follows your existing translation-guide preference.
 

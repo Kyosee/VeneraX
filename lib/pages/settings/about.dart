@@ -141,6 +141,18 @@ class _AboutSettingsState extends State<AboutSettings> {
               onTap: () => context.to(() => const LogsPage()),
             ),
             _SettingsLink(
+              title: 'Crashes & unexpected exits',
+              subtitle: 'View recent reports or turn on detailed diagnostics',
+              icon: Icons.bug_report_outlined,
+              onTap: () => context.to(() => const CrashHistoryPage()),
+            ),
+            _SettingsLink(
+              title: 'Export diagnostic report',
+              subtitle: 'Preview a redacted report before sharing it',
+              icon: Icons.ios_share_outlined,
+              onTap: () => context.to(() => const DiagnosticsPage()),
+            ),
+            _SettingsLink(
               title: 'Debug',
               subtitle: 'Advanced tools for troubleshooting',
               icon: Icons.code,

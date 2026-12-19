@@ -82,6 +82,15 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('the logs menu links to history and report export', (tester) async {
+    await pumpLogs(tester);
+    await tester.tap(find.byIcon(Icons.more_horiz));
+    await tester.pumpAndSettle();
+    expect(find.text('Crashes & unexpected exits'), findsOneWidget);
+    expect(find.text('Export diagnostic report'), findsOneWidget);
+    expect(find.text('Previous run logs'), findsOneWidget);
+  });
+
   testWidgets('level chips count entries and narrow the list', (tester) async {
     Log.error('Network', 'connection reset');
     Log.warning('Image Loading', 'slow decode');

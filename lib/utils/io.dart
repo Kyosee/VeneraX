@@ -685,6 +685,19 @@ T overrideIO<T>(T Function() f) {
 }
 
 class Share {
+  static Future<void> sharePath(
+    File file, {
+    required String mime,
+    Rect? origin,
+  }) async {
+    await s.SharePlus.instance.share(
+      s.ShareParams(
+        files: [s.XFile(file.path, mimeType: mime)],
+        sharePositionOrigin: origin,
+      ),
+    );
+  }
+
   static void shareFile({
     required Uint8List data,
     required String filename,

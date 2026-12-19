@@ -88,6 +88,22 @@ void main() {
       );
     });
 
+    test('truncated and escaped secrets stop at the line boundary', () {
+      for (final value in [
+        '{"token":"privatePartial',
+        r'{"password":"abc\"privateSuffix","more":1}',
+        r"secret='abc\'privateSuffix'",
+        'api_key="private with spaces\\',
+      ]) {
+        final redacted = redactor.redact('$value\n#0 Reader.build');
+        expect(redacted, isNot(contains('private')));
+        expect(redacted, contains('<hidden>'));
+        expect(redacted, endsWith('\n#0 Reader.build'));
+        expect(redactor.redact(redacted), redacted);
+      }
+      expect(redactor.redact('token="partial'), 'token="<hidden>"');
+    });
+
     test('quoted credentials and titles do not leak into reports', () {
       final text = redactor.redact(
         '{"Cookie": "session=hiddenCookie"}\n'
@@ -294,11 +310,13 @@ void main() {
         entries: [
           entry(LogLevel.error, 'Old', 'from an earlier run', -60000),
           entry(LogLevel.error, 'Mine', 'from this run'),
+          entry(LogLevel.error, 'HarmonyOS native diagnostics', 'old stack fragment'),
           entry(LogLevel.error, 'Later', 'from a later run', 200000),
         ],
       );
       expect(report, contains('from this run'));
       expect(report, isNot(contains('from an earlier run')));
+      expect(report, isNot(contains('old stack fragment')));
       expect(report, isNot(contains('from a later run')));
     });
 

@@ -145,6 +145,7 @@ function harness(options = {}) {
     NativeDiagnostics: class {
       constructor() { lifecycle.push('diagnostics.create'); }
       read() { return ['NativeCrash: test stack']; }
+      remove(from, to) { lifecycle.push('diagnostics.remove.' + from + '.' + to); }
       lastExit() { return '3\nSignal:SIGSEGV'; }
       dispose() { lifecycle.push('diagnostics.dispose'); }
     },
@@ -389,6 +390,10 @@ test('EntryAbility captures diagnostics before startup, exposes them and dispose
   assert.deepEqual(invoke(system.handler, 'readLastExit'), [
     { kind: 'success', value: '3\nSignal:SIGSEGV' },
   ]);
+  assert.deepEqual(invoke(system.handler, 'deleteNativeDiagnostics', { from: 100, to: 200 }), [
+    { kind: 'success', value: null },
+  ]);
+  assert.ok(h.lifecycle.includes('diagnostics.remove.100.200'));
   ability.onDestroy();
   assert.ok(h.lifecycle.indexOf('diagnostics.dispose') < h.lifecycle.indexOf('super.destroy'));
 });

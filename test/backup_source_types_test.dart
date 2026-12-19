@@ -266,6 +266,35 @@ void main() {
     await importAppData(backup(type: 0, includeMap: false, id: 'device'));
   });
 
+  test('manual and WebDAV backups exclude session and diagnostic files', () async {
+    final files = [
+      for (final name in [
+        'session.json',
+        'diagnostics/current.samples',
+        'diagnostics/123.json',
+        'diagnostics/123.trace.txt',
+        'diagnostics/exports/123/temp/report.txt',
+      ])
+        File('${root.path}/$name')
+          ..createSync(recursive: true)
+          ..writeAsStringSync('private diagnostic data'),
+    ];
+    addTearDown(() {
+      for (final file in files) {
+        if (file.existsSync()) file.deleteSync();
+      }
+    });
+    for (final sync in [false, true]) {
+      final backup = await exportAppData(sync: sync, includeTranslations: false);
+      final archive = ZipDecoder().decodeBytes(backup.readAsBytesSync());
+      final names = archive.files.map((entry) => entry.name);
+      expect(names, contains('appdata.json'));
+      expect(names, isNot(contains('session.json')));
+      expect(names.where((name) => name.startsWith('diagnostics')), isEmpty);
+      expect(files.every((file) => file.existsSync()), isTrue);
+    }
+  });
+
   group('follow update mode backups', () {
     const modesKey = 'followUpdatesSourceModes';
     const script =

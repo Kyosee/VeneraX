@@ -345,6 +345,11 @@ abstract final class SessionGuard {
         osCrashed: os?.crashed,
       );
       final diagnostics = Directory('${dir.path}/diagnostics');
+      try {
+        await _removeExports(diagnostics);
+      } catch (_) {
+        // A share target may still have a file open. Retry next launch.
+      }
       final samples = RunSnapshots.take(
         diagnostics,
         exit == PreviousExit.suspectedCrash ? prev?.id : null,
@@ -624,6 +629,23 @@ abstract final class SessionGuard {
   static Directory get _reportsDirectory =>
       Directory('${App.dataPath}/diagnostics');
 
+  /// System share sheets may read the file after returning to the app.
+  /// Keep these copies with their report until removal or the next launch.
+  static Future<Directory> createExportDirectory(int? reportId) async {
+    final parent = Directory(
+      '${_reportsDirectory.path}/exports/${reportId ?? 'current'}',
+    );
+    await parent.create(recursive: true);
+    return parent.createTemp();
+  }
+
+  static Future<void> _removeExports(Directory dir, [int? reportId]) async {
+    final exports = Directory(
+      '${dir.path}/exports${reportId == null ? '' : '/$reportId'}',
+    );
+    if (exports.existsSync()) await exports.delete(recursive: true);
+  }
+
   /// Sets aside the previous run's record and the end of its log when it ended
   /// abnormally, before the next launch rotates that log away. Needs the app
   /// paths, so call it after [App.init].
@@ -649,9 +671,6 @@ abstract final class SessionGuard {
           if (sdk != null) 'androidSdk': sdk,
         }),
       );
-      for (final id in _reportIds(dir).skip(_maxReports)) {
-        await _deleteFiles(dir, id);
-      }
       if (os?.crashed == true) {
         try {
           final trace = await _osTrace().timeout(const Duration(seconds: 5));
@@ -677,7 +696,7 @@ abstract final class SessionGuard {
           final text = await compute(_archiveErrors, (
             tail,
             prev.id,
-            archivedAt,
+            os?.at ?? archivedAt,
           ));
           if (text.isNotEmpty) {
             await File('${dir.path}/${prev.id}.log').writeAsString(text);
@@ -688,6 +707,20 @@ abstract final class SessionGuard {
       }
     } catch (e, s) {
       Log.error('Diagnostics', 'Failed to archive the previous run: $e', s);
+    }
+    // Housekeeping must not interfere with capturing the new evidence.
+    try {
+      final dir = _reportsDirectory;
+      for (final id in _reportIds(dir).skip(_maxReports)) {
+        try {
+          await _deleteFiles(dir, id);
+        } catch (_) {
+          // Retry a locked attachment on a later run.
+          Log.warning('Diagnostics', 'Could not remove an old report');
+        }
+      }
+    } on FileSystemException {
+      Log.warning('Diagnostics', 'Could not list old reports');
     }
   }
 
@@ -775,6 +808,7 @@ abstract final class SessionGuard {
   }
 
   static Future<void> _deleteFiles(Directory dir, int id) async {
+    await _removeExports(dir, id);
     final all = reports();
     final index = all.indexWhere((r) => r.record.id == id);
     if (index >= 0) {
@@ -801,6 +835,7 @@ abstract final class SessionGuard {
   static Future<void> clearReports() async {
     await archivePreviousRun();
     final dir = _reportsDirectory;
+    await _removeExports(dir);
     await deleteOhosNativeRecords();
     final archived = RegExp(
       r'^(?:\d+\.(?:json|log|trace\.txt)|system-\d+-\d+\.json)$',

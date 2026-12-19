@@ -257,6 +257,9 @@ abstract final class DiagnosticsReport {
     // A previous run's file can hold entries from before or after that run.
     final from = abnormal && run != null ? run.id - 2000 : null;
     final shown = entries.where((entry) {
+      // Native logs may be split mid-secret and refer to an earlier run.
+      // Only include the complete, time-matched report above.
+      if (entry.title == 'HarmonyOS native diagnostics') return false;
       final at = entry.time.millisecondsSinceEpoch;
       if (from != null && at < from) return false;
       if (endedBefore != null && at > endedBefore) return false;

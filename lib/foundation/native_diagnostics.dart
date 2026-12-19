@@ -319,7 +319,9 @@ OhosExit? parseOhosExit(String? text) {
 /// The crash and freeze reports HarmonyOS has delivered so far, oldest first.
 Future<List<String>> readOhosNativeRecords() async {
   try {
-    return await _channel.invokeListMethod<String>('readNativeDiagnostics') ??
+    return await _channel
+            .invokeListMethod<String>('readNativeDiagnostics')
+            .timeout(const Duration(seconds: 2), onTimeout: () => null) ??
         const [];
   } on MissingPluginException {
     return const [];
@@ -332,10 +334,12 @@ Future<List<String>> readOhosNativeRecords() async {
 Future<void> deleteOhosNativeRecords({int? from, int? to}) async {
   if (!App.isOhos) return;
   try {
-    await _channel.invokeMethod<void>('deleteNativeDiagnostics', {
-      'from': from ?? 0,
-      'to': to ?? 0,
-    });
+    await _channel
+        .invokeMethod<void>('deleteNativeDiagnostics', {
+          'from': from ?? 0,
+          'to': to ?? 0,
+        })
+        .timeout(const Duration(seconds: 2));
     _reportedNativeDiagnostics.clear();
   } on MissingPluginException {
     // Older hosts have no local cache management.

@@ -9,7 +9,10 @@ import 'package:venera/foundation/appdata.dart';
 import 'package:venera/foundation/cache_manager.dart';
 import 'package:venera/foundation/local.dart';
 import 'package:venera/foundation/portable_storage.dart';
+import 'package:venera/foundation/session_guard.dart';
 import 'package:venera/foundation/sqlite_connection.dart';
+import 'package:venera/pages/crash_history_page.dart';
+import 'package:venera/pages/diagnostics_page.dart';
 import 'package:venera/pages/settings/settings_page.dart';
 import 'package:venera/utils/translations.dart';
 
@@ -31,6 +34,7 @@ void main() {
     await temporary.delete(recursive: true);
   });
   setUp(() {
+    addTearDown(SessionGuard.reset);
     appdata.settings['language'] = 'en-US';
     appdata.settings['deviceSpecificSettings'] = <String, dynamic>{};
     appdata.settings['comicSpecificSettings'] = <String, dynamic>{};
@@ -64,6 +68,34 @@ void main() {
   }
 
   for (final locale in ['en-US', 'zh-CN', 'zh-TW']) {
+    testWidgets('crash history is searchable and opens in $locale', (tester) async {
+      appdata.settings['language'] = locale;
+      await open(tester, locale == 'en-US' ? 1100 : 390);
+      await tester.enterText(find.byType(TextField).first, switch (locale) {
+        'zh-CN' => '闪退',
+        'zh-TW' => '閃退',
+        _ => 'detailed diagnostics',
+      });
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('settings-result-Crashes & unexpected exits')));
+      await tester.pumpAndSettle();
+      expect(find.text('Diagnostics & debugging'.tl), findsOneWidget);
+      await openSection(tester, 'Crashes & unexpected exits');
+      expect(find.byType(CrashHistoryPage), findsOneWidget);
+      expect(find.text('No crashes or unexpected exits recorded'.tl), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('direct report export is reachable in $locale', (tester) async {
+      appdata.settings['language'] = locale;
+      await open(tester, locale == 'en-US' ? 1100 : 390);
+      await search(tester, 'Export diagnostic report');
+      await openSection(tester, 'Export diagnostic report');
+      expect(find.byType(DiagnosticsPage), findsOneWidget);
+      expect(find.text('Save'.tl), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('portable mode is searchable and opt-in on Windows in $locale', (
       tester,
     ) async {

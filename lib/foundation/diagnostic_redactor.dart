@@ -52,8 +52,10 @@ class Redactor {
 
   static final _bearer = RegExp(r'\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}');
 
+  // Log limits can cut a quoted value short, even just after an escape.
   static final _secretPair = RegExp(
-    r'''\b(token|access_token|refresh_token|id_token|api[_-]?key|x-api-key|password|passwd|pwd|secret|client_secret|signature|session_?id|sid|account|username|comic_?title|comic_?name|title)\b(["']?\s*[:=]\s*)("[^"\n]*"|'[^'\n]*'|[^\s"'&;,}\]]+)''',
+    r'''\b(token|access_token|refresh_token|id_token|api[_-]?key|x-api-key|password|passwd|pwd|secret|client_secret|signature|session_?id|sid|account|username|comic_?title|comic_?name|title)\b(["']?[ \t]*[:=][ \t]*)'''
+    r'''("(?:\\[^\r\n]|[^"\\\r\n])*["\\]?|'(?:\\[^\r\n]|[^'\\\r\n])*['\\]?|[^\s"'&;,}\]]+)''',
     caseSensitive: false,
   );
 

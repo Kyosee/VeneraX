@@ -232,8 +232,13 @@ class _LogsPageState extends State<LogsPage> {
       ),
       MenuEntry(
         icon: Icons.bug_report_outlined,
+        text: 'Crashes & unexpected exits'.tl,
+        onClick: () => context.to(() => const CrashHistoryPage()),
+      ),
+      MenuEntry(
+        icon: Icons.ios_share_outlined,
         text: 'Export diagnostic report'.tl,
-        subtitle: 'For reporting a crash; addresses and accounts are hidden'.tl,
+        subtitle: 'Preview a redacted report before sharing it'.tl,
         onClick: () => context.to(() => const DiagnosticsPage()),
       ),
       MenuEntry(

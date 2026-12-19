@@ -218,7 +218,9 @@ class _SettingsSearchEntry {
         'Check for updates' ||
         'Changelog' ||
         'Check for updates on startup' => 'Version and updates',
-        'App logs' => 'Diagnostics & debugging',
+        'App logs' ||
+        'Crashes & unexpected exits' ||
+        'Export diagnostic report' => 'Diagnostics & debugging',
         _ => 'Help',
       };
     }
@@ -710,6 +712,19 @@ final _settingsSearchIndex = <_SettingsSearchEntry>[
     "App logs",
     7,
     keywords: ["log", "logs", "crash", "error", "diagnostics"],
+  ),
+  _SettingsSearchEntry(
+    'Crashes & unexpected exits',
+    7,
+    keywords: [
+      'crash logs', 'detailed diagnostics', 'ANR', 'OOM',
+      '闪退', '閃退', '崩溃日志', '崩潰日誌', '详细诊断', '詳細診斷',
+    ],
+  ),
+  _SettingsSearchEntry(
+    'Export diagnostic report',
+    7,
+    keywords: ['crash report', 'feedback', '反馈', '回報', '导出日志', '匯出日誌'],
   ),
 
   // --- 6: Debug ---
