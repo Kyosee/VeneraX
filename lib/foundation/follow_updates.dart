@@ -359,6 +359,7 @@ void updateFoldersBase(
       final batch = backgroundQueue.takeBatch(
         remaining.keys.toSet(),
         updateTimes,
+        sourceName: (key) => remaining[key]?.comic.type.comicSource?.name,
       );
       if (batch.isEmpty) break;
       for (final key in batch) {

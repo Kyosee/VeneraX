@@ -293,6 +293,8 @@ class FavoriteItemWithFolderInfo extends FavoriteItem {
 
 class FavoriteItemWithUpdateInfo extends FavoriteItem {
   String? updateTime;
+  // Only for retries before the background worker initializes sources.
+  String? fallbackSourceName;
   final int? lastFailedCheckTime;
 
   DateTime? get lastCheckDateTime => lastCheckTime == null
@@ -335,7 +337,7 @@ class FavoriteItemWithUpdateInfo extends FavoriteItem {
   @override
   String get description {
     var updateTime = this.updateTime ?? "Unknown";
-    var sourceName = type.comicSource?.name ?? "Unknown";
+    var sourceName = type.comicSource?.name ?? fallbackSourceName ?? "Unknown";
     return "$updateTime | $sourceName";
   }
 
@@ -1935,6 +1937,7 @@ class LocalFavoritesManager with ChangeNotifier {
         // flag_update_time so a cross-device merge can rank this read against a
         // remote unread mark (see mergeUpdateInfoInto). Same as markAsRead.
         if (followedFolders.contains(folder)) {
+          _ensureUpdateColumns(_db, folder);
           _markFollowRowRead(folder, id, type);
         }
         _db.execute(
@@ -2761,6 +2764,7 @@ class LocalFavoritesManager with ChangeNotifier {
     List<String> folders,
     CommonDatabase db, {
     ({String id, ComicType type})? onlyComic,
+    bool onlyUpdated = false,
   }) {
     if (folders.isEmpty) {
       // Growable: callers sort the result, and sort() throws on an
@@ -2785,7 +2789,7 @@ class LocalFavoritesManager with ChangeNotifier {
       select $columns, max(coalesce("has_new_update", 0)) as any_update
       from (${branches.join(' union all ')})
       ${onlyComic == null ? '' : 'where id = ? and type = ?'}
-      group by "id", "type";
+      group by "id", "type" ${onlyUpdated ? 'having any_update = 1' : ''};
     ''', [if (onlyComic != null) ...[onlyComic.id, onlyComic.type.value]]);
     return res
         .map(
@@ -2805,10 +2809,14 @@ class LocalFavoritesManager with ChangeNotifier {
   List<FavoriteItemWithUpdateInfo> getComicsWithUpdatesInfoIn(
     List<String> folders, {
     ({String id, ComicType type})? onlyComic,
+    bool onlyUpdated = false,
   }) {
     if (!isInitialized) return [];
     return queryComicsWithUpdatesInfoIn(
-      _existingFolders(folders), _db, onlyComic: onlyComic,
+      _existingFolders(folders),
+      _db,
+      onlyComic: onlyComic,
+      onlyUpdated: onlyUpdated,
     );
   }
 
@@ -2924,7 +2932,6 @@ class LocalFavoritesManager with ChangeNotifier {
   }
 
   void _markFollowRowRead(String folder, String id, ComicType type) {
-    _ensureUpdateColumns(_db, folder);
     final row = _db.select(
       'select follow_state from "$folder" where id = ? and type = ?',
       [id, type.value],
@@ -2939,27 +2946,28 @@ class LocalFavoritesManager with ChangeNotifier {
     );
   }
 
-  void markAsRead(String id, ComicType type) {
-    // Reading any comic funnels through here (onRead), so this stays cheap and
-    // silent when follow-updates isn't configured at all.
-    var folders = FollowUpdateScope.folders();
-    if (folders.isEmpty) {
-      return;
+  void markAsRead(String id, ComicType type) => markUpdatesAsRead([(id, type)]);
+
+  /// Clear all folder copies together, then refresh the badge and list once.
+  void markUpdatesAsRead(List<(String, ComicType)> comics) {
+    if (!isInitialized || comics.isEmpty) return;
+    final folders = _existingFolders(FollowUpdateScope.folders());
+    if (folders.isEmpty) return;
+    _db.execute('begin');
+    try {
+      for (final folder in folders) {
+        _ensureUpdateColumns(_db, folder);
+        for (final (id, type) in comics) {
+          _markFollowRowRead(folder, id, type);
+        }
+      }
+      _db.execute('commit');
+    } catch (_) {
+      _db.execute('rollback');
+      rethrow;
     }
-    // Stamp flag_update_time so this clear can out-rank a remote flag on the
-    // next sync merge: reading a comic on one device must propagate "read" to
-    // the others, which the old sticky-OR merge could never express.
-    for (var folder in _existingFolders(folders)) {
-      _markFollowRowRead(folder, id, type);
-    }
-    // Refresh the follow-updates count badge on the home screen and the
-    // follow-updates page list. Without this, reading a comic (which calls
-    // onRead -> markAsRead when moveFavoriteAfterRead is "none") clears
-    // has_new_update in the database but leaves the UI showing the stale
-    // entry/count until the page is rebuilt. notifyListeners keeps any other
-    // LocalFavoritesManager listeners in sync as well.
-    updateFollowUpdatesUI();
     notifyListeners();
+    updateFollowUpdatesUI();
   }
 
   void close() {

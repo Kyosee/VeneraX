@@ -551,31 +551,13 @@ class _ComicPageState extends LoadingState<ComicPage, ComicDetails>
         onlyComic: (id: id, type: type),
       ),
     ];
-    final words = entries.expand(matchingBlockedWords).toSet();
-    final tags = entries.expand((item) => matchingBlockedTags(item.tags)).toSet();
     showDialog<void>(
       context: context,
       builder: (context) => ContentDialog(
         title: 'Matched blocking rules'.tl,
         tone: DialogTone.info,
         icon: Icons.info_outline,
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (words.isEmpty && tags.isEmpty)
-              Text('No matching blocking rules'.tl),
-            if (words.isNotEmpty) ...[
-              Text('Keyword blocking'.tl, style: Theme.of(context).textTheme.titleSmall),
-              SelectableText(words.join('\n')),
-            ],
-            if (words.isNotEmpty && tags.isNotEmpty) const SizedBox(height: 16),
-            if (tags.isNotEmpty) ...[
-              Text('Tag blocking'.tl, style: Theme.of(context).textTheme.titleSmall),
-              SelectableText(tags.join('\n')),
-            ],
-          ],
-        ),
+        content: MatchedBlockingRules(comics: entries),
         actions: [
           FilledButton(
             onPressed: () => Navigator.pop(context),

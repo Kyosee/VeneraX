@@ -5,8 +5,8 @@
 | 卡片 | 显示内容 | 点击标题 |
 |---|---|---|
 | 最近阅读 | 可见的最近阅读记录和进度 | 阅读历史 |
-| 追更 | 追更范围内的漫画，优先显示有更新的漫画 | 全部追更漫画 |
-| 有更新 | 尚未读过的新更新，以及最近检查时间 | 更新列表 |
+| 追更 | 有未读更新的可见漫画 | 追更页 |
+| 最近检查 | 最近一次检查发现更新的可见漫画，可能包含已读作品 | 追更页 |
 | 本地漫画 | 最近入库且本机文件可用的漫画 | 本地漫画 |
 
 点击漫画继续阅读；本机已有的内容优先离线打开。删除、隐藏或屏蔽后的失效入口会返回相应列表。开启应用锁后，所有卡片只显示打开应用的入口。
@@ -25,8 +25,8 @@ Open VeneraX once, then add it from your system's widget or service-card picker.
 | Widget | Content | Header destination |
 |---|---|---|
 | Recent reading | Visible reading history and progress | Reading history |
-| Following | Followed comics, with updates first | All followed comics |
-| New updates | Unread updates and the latest check time | Updates |
+| Follow Updates | Visible comics with unread updates | Follow Updates |
+| Latest check | Visible comics updated in the last check, including any read since then | Follow Updates |
 | Local comics | Recent additions with available local files | Local library |
 
 Tap a comic to continue reading, preferring available offline files. Removed, hidden or blocked entries fall back to their list. Enabling the app lock hides titles and covers on every widget.

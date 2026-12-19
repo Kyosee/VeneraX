@@ -7,6 +7,7 @@ import 'package:venera/foundation/background_follow_queue.dart';
 import 'package:venera/foundation/favorites.dart';
 import 'package:venera/foundation/follow_update_result.dart';
 import 'package:venera/foundation/follow_update_scope.dart';
+import 'package:venera/foundation/follow_update_visibility.dart';
 import 'package:venera/foundation/follow_updates.dart';
 import 'package:venera/foundation/session_guard.dart';
 import 'package:venera/utils/data_sync.dart';
@@ -342,14 +343,22 @@ class FollowUpdateTaskManager with ChangeNotifier {
       if (backgroundQueue == null &&
           task.status == FollowUpdateTaskStatus.completed &&
           task.updated > 0) {
-        unawaited(
-          BackgroundKeepAlive.instance.completeFollowUpdate(
-            formatTaskStatus(
-              title: 'Follow Updates'.tl,
-              detail: '@c updates'.tlParams({'c': task.updated.toString()}),
-            ),
-          ),
+        final count = visibleFollowNotificationCount(
+          folders: task.folders,
+          updatedKeys: task.updatedComicKeys,
+          updated: task.updated,
+          startedAt: task.createdAt,
         );
+        if (count > 0) {
+          unawaited(
+            BackgroundKeepAlive.instance.completeFollowUpdate(
+              formatTaskStatus(
+                title: 'Follow Updates'.tl,
+                detail: '@c updates'.tlParams({'c': count}),
+              ),
+            ),
+          );
+        }
       }
       onTaskFinished?.call(task);
       notifyListeners();

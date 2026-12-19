@@ -72,16 +72,24 @@ void main() {
     () {
       var times = <String, String?>{'a': 'old', 'b': null, 'c': 'old'};
       var queue = BackgroundFollowQueue(path)..reconcile(times);
-      queue.takeBatch(times.keys.toSet(), times);
+      queue.takeBatch(
+        times.keys.toSet(),
+        times,
+        sourceName: (key) => 'Source $key',
+      );
       queue.complete('a', updated: true);
       // b was committed to the DB, but the worker died before complete().
       times = {'a': 'new', 'b': 'first', 'c': 'old'};
       queue = BackgroundFollowQueue(path)..reconcile(times);
       expect(queue.pending, {'a', 'b'});
+      expect(queue.sourceNameFor('a'), 'Source a');
+      expect(queue.sourceNameFor('b'), 'Source b');
+      expect(queue.sourceNameFor('c'), isNull);
       // Failed/blocked notification: no acknowledgement.
       expect(BackgroundFollowQueue(path).pending, {'a', 'b'});
       queue.acknowledge({'a', 'b'});
       expect(BackgroundFollowQueue(path).pending, isEmpty);
+      expect(BackgroundFollowQueue(path).sourceNameFor('a'), isNull);
       queue = BackgroundFollowQueue(path)..reconcile(times);
       expect(queue.pending, isEmpty);
     },

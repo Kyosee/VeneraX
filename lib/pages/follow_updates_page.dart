@@ -11,6 +11,7 @@ import 'package:venera/foundation/comic_type.dart';
 import 'package:venera/foundation/favorites.dart';
 import 'package:venera/foundation/follow_update_scope.dart';
 import 'package:venera/foundation/follow_update_tasks.dart';
+import 'package:venera/foundation/follow_update_visibility.dart';
 import 'package:venera/foundation/follow_updates_scheduler.dart';
 import 'package:venera/foundation/background_follow_queue.dart';
 import 'package:venera/utils/data_sync.dart';
@@ -38,35 +39,93 @@ class FollowUpdatesWidget extends StatefulWidget {
   State<FollowUpdatesWidget> createState() => _FollowUpdatesWidgetState();
 }
 
-class _FollowUpdatesWidgetState
-    extends AutomaticGlobalState<FollowUpdatesWidget> {
-  int _count = 0;
+// Block settings are also edited in place, then saved via appdata.
+mixin _FollowBlockListener<T extends StatefulWidget>
+    on AutomaticGlobalState<T> {
+  late List<dynamic> _words;
+  late List<dynamic> _tags;
+  Timer? _favoritesRefresh;
 
-  void getCount() {
-    // A folder that no longer exists is filtered out by the scope rather than
-    // clearing the setting: with "all folders" on there is nothing to clear,
-    // and a store that is merely still initializing reads as "no folders".
-    _count = LocalFavoritesManager().countUpdatesIn(
-      FollowUpdateScope.folders(),
+  void refreshVisibility();
+
+  void _rememberRules() {
+    _words = List.of(comicBlockedWords);
+    _tags = List.of(comicBlockedTags);
+  }
+
+  void _checkRules() {
+    if (listEquals(_words, comicBlockedWords) &&
+        listEquals(_tags, comicBlockedTags)) {
+      return;
+    }
+    _rememberRules();
+    refreshVisibility();
+  }
+
+  // Refreshing favorites can change many titles and tags in one operation.
+  void _onFavoritesChanged() {
+    if (!hasFollowBlockRules) return;
+    _favoritesRefresh?.cancel();
+    _favoritesRefresh = Timer(
+      const Duration(milliseconds: 150),
+      refreshVisibility,
     );
   }
 
-  void updateCount() {
-    setState(() {
-      getCount();
-    });
+  @override
+  void initState() {
+    super.initState();
+    _rememberRules();
+    appdata.addListener(_checkRules);
+    appdata.settings.addListener(_checkRules);
+    LocalFavoritesManager().addListener(_onFavoritesChanged);
+  }
+
+  @override
+  void dispose() {
+    appdata.removeListener(_checkRules);
+    appdata.settings.removeListener(_checkRules);
+    LocalFavoritesManager().removeListener(_onFavoritesChanged);
+    _favoritesRefresh?.cancel();
+    super.dispose();
+  }
+}
+
+class _FollowUpdatesWidgetState
+    extends AutomaticGlobalState<FollowUpdatesWidget>
+    with _FollowBlockListener {
+  int _count = 0;
+  int _flagged = 0;
+
+  void getCount({bool progress = false}) {
+    final scope = FollowUpdateScope.folders();
+    final flagged = LocalFavoritesManager().countUpdatesIn(scope);
+    // Frequent progress ticks should not reload unchanged favorite metadata.
+    if (progress && flagged == _flagged) return;
+    _flagged = flagged;
+    _count = flagged > 0 && hasFollowBlockRules
+        ? visibleFollowUpdates(scope).length
+        : flagged;
+  }
+
+  void _onProgress() => setState(() => getCount(progress: true));
+
+  @override
+  void refreshVisibility() {
+    _favoritesRefresh?.cancel();
+    setState(getCount);
   }
 
   @override
   void initState() {
     super.initState();
     getCount();
-    FollowUpdateTaskManager.instance.addListener(updateCount);
+    FollowUpdateTaskManager.instance.addListener(_onProgress);
   }
 
   @override
   void dispose() {
-    FollowUpdateTaskManager.instance.removeListener(updateCount);
+    FollowUpdateTaskManager.instance.removeListener(_onProgress);
     super.dispose();
   }
 
@@ -349,14 +408,24 @@ class FollowUpdatesPage extends StatefulWidget {
   State<FollowUpdatesPage> createState() => _FollowUpdatesPageState();
 }
 
-class _FollowUpdatesPageState extends AutomaticGlobalState<FollowUpdatesPage> {
+class _FollowTab {
+  final visible = <FavoriteItemWithUpdateInfo>[];
+  final hidden = <FavoriteItemWithUpdateInfo>[];
+
+  void add(FavoriteItemWithUpdateInfo comic, bool isVisible) {
+    (isVisible ? visible : hidden).add(comic);
+  }
+}
+
+class _FollowUpdatesPageState extends AutomaticGlobalState<FollowUpdatesPage>
+    with _FollowBlockListener {
   List<String> get folders => FollowUpdateScope.folders();
 
   bool get isConfigured => FollowUpdateScope.isConfigured;
 
-  var updatedComics = <FavoriteItemWithUpdateInfo>[];
-  var completedComics = <FavoriteItemWithUpdateInfo>[];
-  var unreadComics = <FavoriteItemWithUpdateInfo>[];
+  var updatedComics = _FollowTab();
+  var completedComics = _FollowTab();
+  var unreadComics = _FollowTab();
   var allComics = <FavoriteItemWithUpdateInfo>[];
 
   /// Most recent check across the loaded rows, or null if nothing was ever
@@ -453,7 +522,7 @@ class _FollowUpdatesPageState extends AutomaticGlobalState<FollowUpdatesPage> {
       // Cheap change signal: reload only when the flagged count moved, so an
       // idle notify doesn't re-read and re-sort the whole scope.
       if (LocalFavoritesManager().countUpdatesIn(scope) ==
-          updatedComics.length) {
+          updatedComics.visible.length + updatedComics.hidden.length) {
         return;
       }
       if (_rowCountOf(scope) >= _asyncDataFetchLimit) {
@@ -464,22 +533,12 @@ class _FollowUpdatesPageState extends AutomaticGlobalState<FollowUpdatesPage> {
     });
   }
 
-  /// Recompute the cached tab lists from [allComics]. `updated` (has-new-update)
-  /// and `completed` (comic status) only change when the folder data reloads, so
-  /// they're cached here. `completed` is the expensive filter (status lookup per
-  /// item); caching it is the main win. `unread` depends on read history (changes
-  /// whenever the user reads a comic), so it is NOT cached — it's recomputed in
-  /// build(), where each lookup is O(1) via the history-id cache.
+  // A comic may belong to more than one tab. Match its rules only once.
   void _recomputeDerived() {
-    updatedComics = allComics.where((c) => c.hasNewUpdate == true).toList();
-    completedComics = allComics.where(_isReadCompleted).toList();
-    // `unread` and the last-check stamp used to be derived in build(). That was
-    // affordable while the scope was one folder, but a scope covering every
-    // folder made both a full scan of the library on every frame — and the page
-    // rebuilds several times a second while a check runs (#263). Reading a comic
-    // routes through updateFollowUpdatesUI(), so recomputing on load stays
-    // correct.
-    unreadComics = allComics.where(_isUnread).toList();
+    updatedComics = _FollowTab();
+    completedComics = _FollowTab();
+    unreadComics = _FollowTab();
+    final filter = hasFollowBlockRules;
     lastCheckTime = null;
     for (final comic in allComics) {
       final time = comic.lastCheckDateTime;
@@ -487,6 +546,14 @@ class _FollowUpdatesPageState extends AutomaticGlobalState<FollowUpdatesPage> {
       if (time != null && (latest == null || time.isAfter(latest))) {
         lastCheckTime = time;
       }
+      final updated = comic.hasNewUpdate == true;
+      final unread = _isUnread(comic);
+      final completed = _isReadCompleted(comic);
+      if (!updated && !unread && !completed) continue;
+      final visible = !filter || isFollowComicVisible(comic);
+      if (updated) updatedComics.add(comic, visible);
+      if (unread) unreadComics.add(comic, visible);
+      if (completed) completedComics.add(comic, visible);
     }
   }
 
@@ -624,7 +691,7 @@ class _FollowUpdatesPageState extends AutomaticGlobalState<FollowUpdatesPage> {
                       Text(
                         "@a comics · @b updates".tlParams({
                           'a': allComics.length,
-                          'b': updatedComics.length,
+                          'b': updatedComics.visible.length,
                         }),
                         style: ts.s12.withColor(
                           context.colorScheme.onSurfaceVariant,
@@ -696,9 +763,9 @@ class _FollowUpdatesPageState extends AutomaticGlobalState<FollowUpdatesPage> {
           Material(
             child: AppTabBar(
               tabs: [
-                Tab(text: "${"Updates".tl} ${updatedComics.length}"),
-                Tab(text: "${"Unread".tl} ${unreadComics.length}"),
-                Tab(text: "${"Ended".tl} ${completedComics.length}"),
+                Tab(text: "${"Updates".tl} ${updatedComics.visible.length}"),
+                Tab(text: "${"Unread".tl} ${unreadComics.visible.length}"),
+                Tab(text: "${"Ended".tl} ${completedComics.visible.length}"),
               ],
             ),
           ),
@@ -755,7 +822,7 @@ class _FollowUpdatesPageState extends AutomaticGlobalState<FollowUpdatesPage> {
   }
 
   Widget buildUpdatedComicsHint() {
-    if (updatedComics.isEmpty) {
+    if (updatedComics.visible.isEmpty) {
       return const SizedBox.shrink();
     }
     return Row(
@@ -767,16 +834,23 @@ class _FollowUpdatesPageState extends AutomaticGlobalState<FollowUpdatesPage> {
         ),
         IconButton(
           icon: Icon(Icons.done_all),
+          tooltip: 'Mark all as read'.tl,
           onPressed: () {
+            final shown = updatedComics.visible.map((c) => c.identityKey).toSet();
             showConfirmDialog(
               context: App.rootContext,
               title: "Mark all as read".tl,
-              content: "Do you want to mark all as read?".tl,
+              content: updatedComics.hidden.isEmpty
+                  ? "Do you want to mark all as read?".tl
+                  : "Mark all visible updates as read? Hidden updates will be kept."
+                        .tl,
               onConfirm: () {
-                for (var comic in updatedComics) {
-                  LocalFavoritesManager().markAsRead(comic.id, comic.type);
-                }
-                updateFollowUpdatesUI();
+                // Rules and metadata may have changed during confirmation.
+                final comics = visibleFollowUpdates(folders)
+                    .where((c) => shown.contains(c.identityKey))
+                    .map((c) => (c.id, c.type))
+                    .toList();
+                LocalFavoritesManager().markUpdatesAsRead(comics);
                 appdata.saveData();
               },
             );
@@ -788,150 +862,53 @@ class _FollowUpdatesPageState extends AutomaticGlobalState<FollowUpdatesPage> {
   }
 
   Widget buildComicsTab(
-    List<FavoriteItemWithUpdateInfo> comics, {
+    _FollowTab tab, {
     required String emptyText,
     Widget? top,
   }) {
     return SmoothCustomScrollView(
+      scrollbarTopPadding: top != null && tab.visible.isNotEmpty
+          ? kMinInteractiveDimension
+          : 0,
       slivers: [
         if (top != null) SliverToBoxAdapter(child: top),
-        if (comics.isNotEmpty)
-          SliverGridComics(comics: comics)
-        else
+        if (tab.hidden.isNotEmpty)
           SliverToBoxAdapter(
-            child: Row(
-              children: [
-                Container(
-                  margin: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 8,
-                  ),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.surfaceContainerLow,
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: Text(emptyText, style: ts.s16),
-                ),
-              ],
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton.icon(
+                onPressed: () =>
+                    context.to(() => _HiddenFollowComics(tab.hidden)),
+                icon: const Icon(Icons.visibility_off_outlined, size: 18),
+                label: Text('@c hidden'.tlParams({'c': tab.hidden.length})),
+              ).paddingHorizontal(8),
             ),
           ),
-      ],
-    );
-  }
-
-  Widget buildUpdatedComics() {
-    return SliverMainAxisGroup(
-      slivers: [
-        SliverToBoxAdapter(
-          child: Container(
-            margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            decoration: BoxDecoration(
-              border: Border(
-                bottom: BorderSide(
-                  color: Theme.of(context).colorScheme.outlineVariant,
-                  width: 0.6,
+        if (tab.visible.isNotEmpty)
+          SliverGridComics(comics: tab.visible, hideBlocked: false)
+        else
+          SliverToBoxAdapter(
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: Container(
+                margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.surfaceContainerLow,
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Text(
+                  tab.hidden.isEmpty
+                      ? emptyText
+                      : 'All comics in this list are hidden'.tl,
+                  style: ts.s16,
                 ),
               ),
             ),
-            child: Row(
-              children: [
-                Icon(Icons.update),
-                const SizedBox(width: 8),
-                Text("Updates".tl, style: ts.s18),
-                const Spacer(),
-                if (updatedComics.isNotEmpty)
-                  IconButton(
-                    icon: Icon(Icons.done_all),
-                    onPressed: () {
-                      showConfirmDialog(
-                        context: App.rootContext,
-                        title: "Mark all as read".tl,
-                        content: "Do you want to mark all as read?".tl,
-                        onConfirm: () {
-                          for (var comic in updatedComics) {
-                            LocalFavoritesManager().markAsRead(
-                              comic.id,
-                              comic.type,
-                            );
-                          }
-                          updateFollowUpdatesUI();
-                          appdata.saveData();
-                        },
-                      );
-                    },
-                  ),
-              ],
-            ),
           ),
-        ),
-        if (updatedComics.isNotEmpty)
-          SliverToBoxAdapter(
-            child: Text(
-              "The comic will be marked as no updates as soon as you read it."
-                  .tl,
-            ).paddingHorizontal(16).paddingVertical(4),
-          ),
-        if (updatedComics.isNotEmpty)
-          SliverGridComics(comics: updatedComics)
-        else
-          SliverToBoxAdapter(
-            child: Row(
-              children: [
-                Container(
-                  margin: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 8,
-                  ),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.surfaceContainerLow,
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [Text("No updates found".tl, style: ts.s16)],
-                  ),
-                ),
-              ],
-            ),
-          ),
-      ],
-    );
-  }
-
-  Widget buildAllComics() {
-    return SliverMainAxisGroup(
-      slivers: [
-        SliverToBoxAdapter(
-          child: Container(
-            margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            decoration: BoxDecoration(
-              border: Border(
-                bottom: BorderSide(
-                  color: Theme.of(context).colorScheme.outlineVariant,
-                  width: 0.6,
-                ),
-              ),
-            ),
-            child: Row(
-              children: [
-                Icon(Icons.list),
-                const SizedBox(width: 8),
-                Text("All Comics".tl, style: ts.s18),
-              ],
-            ),
-          ),
-        ),
-        SliverGridComics(comics: allComics),
       ],
     );
   }
@@ -965,7 +942,9 @@ class _FollowUpdatesPageState extends AutomaticGlobalState<FollowUpdatesPage> {
     }
   }
 
-  void updateComics() {
+  @override
+  void refreshVisibility() {
+    _favoritesRefresh?.cancel();
     // Refreshes fire per read and per task tick. They always reload in place:
     // the list is already on screen, and an isolate spawn per notification cost
     // far more than the (now cheap) query it was meant to move off-thread.
@@ -974,6 +953,49 @@ class _FollowUpdatesPageState extends AutomaticGlobalState<FollowUpdatesPage> {
 
   @override
   Object? get key => 'FollowUpdatesPage';
+}
+
+class _HiddenFollowComics extends StatelessWidget {
+  const _HiddenFollowComics(this.comics);
+
+  final List<FavoriteItemWithUpdateInfo> comics;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: Appbar(title: Text('Hidden comics'.tl)),
+      body: SafeArea(
+        top: false,
+        child: ListView.separated(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          itemCount: comics.length,
+          separatorBuilder: (_, _) => const Divider(height: 32),
+          itemBuilder: (context, index) {
+            final comic = comics[index];
+            final source = comic.type == ComicType.local
+                ? 'Local comics'.tl
+                : comic.type.comicSource?.name;
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  comic.title,
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                if (source != null || comic.author.isNotEmpty)
+                  Text([
+                    ?source,
+                    if (comic.author.isNotEmpty) comic.author,
+                  ].join(' · ')),
+                const SizedBox(height: 8),
+                MatchedBlockingRules(comics: [comic]),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
 }
 
 /// Background service for checking updates
@@ -1017,17 +1039,7 @@ abstract class FollowUpdatesService {
       await _check(backgroundQueue: queue);
       deadline.cancel();
       _systemCheck = false;
-      final pending = queue.pending;
-      if (pending.isNotEmpty) {
-        final sent = await FollowUpdatesScheduler.channel.invokeMethod<bool>(
-          'notify',
-          {
-            'status':
-                '${"Follow Updates".tl} · ${"@c updates".tlParams({'c': pending.length})}',
-          },
-        );
-        if (sent == true) queue.acknowledge(pending);
-      }
+      await notifyPendingFollowUpdates(queue);
     } finally {
       deadline.cancel();
       _systemCheck = false;
@@ -1167,8 +1179,8 @@ abstract class FollowUpdatesService {
 
 /// Update the UI of follow updates.
 void updateFollowUpdatesUI() {
-  GlobalState.findOrNull<_FollowUpdatesWidgetState>()?.updateCount();
-  GlobalState.findOrNull<_FollowUpdatesPageState>()?.updateComics();
+  GlobalState.findOrNull<_FollowUpdatesWidgetState>()?.refreshVisibility();
+  GlobalState.findOrNull<_FollowUpdatesPageState>()?.refreshVisibility();
 }
 
 /// What a settings dialog was closed with: the folder scope plus the schedule

@@ -76,9 +76,13 @@ class _FailingQueue extends BackgroundFollowQueue {
   final bool failOnComplete;
 
   @override
-  List<String> takeBatch(Set<String> due, Map<String, String?> updateTimes) {
+  List<String> takeBatch(
+    Set<String> due,
+    Map<String, String?> updateTimes, {
+    String? Function(String key)? sourceName,
+  }) {
     if (!failOnComplete) throw const FileSystemException('Queue write failed');
-    return super.takeBatch(due, updateTimes);
+    return super.takeBatch(due, updateTimes, sourceName: sourceName);
   }
 
   @override
@@ -638,6 +642,89 @@ void main() {
     response.complete(Res(_details(comic.id)));
     await checking.timeout(const Duration(seconds: 2));
     expect(result?.updated, isTrue);
+  });
+
+  test('manual notifications use new titles without dropping hidden updates', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    const folder = 'Manual visibility';
+    favorites.createFolder(folder);
+    favorites.prepareTableForFollowUpdates(folder);
+    final oldRules = appdata.settings['blockedWords'];
+    addTearDown(() => appdata.settings['blockedWords'] = oldRules);
+    appdata.settings['blockedWords'] = ['Updated hidden'];
+    ComicSourceManager().add(_source((id) async => Res(_details(id))));
+    final shown = add('visible', folder: folder);
+    final hidden = add('hidden', folder: folder);
+    final notifications = <String>[];
+    binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      FollowUpdatesScheduler.channel,
+      (call) async {
+        if (call.method == 'notify') notifications.add(call.arguments['status']);
+        return true;
+      },
+    );
+    final manager = FollowUpdateTaskManager.instance;
+    Future<FollowUpdateTask> check() async {
+      final finished = Completer<FollowUpdateTask>();
+      manager.onTaskFinished = finished.complete;
+      manager.startCheck([folder], manual: true);
+      return finished.future.timeout(const Duration(seconds: 3));
+    }
+
+    expect((await check()).updated, 2);
+    expect(notifications, ['Follow Updates · 1 updates']);
+    expect(FollowUpdateResult.latest!.updatedKeys, {
+      shown.identityKey,
+      hidden.identityKey,
+    });
+    expect(read(hidden.id, folder: folder).name, 'Updated hidden');
+    expect(favorites.countUpdatesIn([folder]), 2);
+
+    // A previous visible unread update must not enter this round's count.
+    final next = add('hidden-again', folder: folder);
+    expect((await check()).updated, 1);
+    expect(FollowUpdateResult.latest!.updatedKeys, {next.identityKey});
+    expect(favorites.countUpdatesIn([folder]), 3);
+    expect(notifications, hasLength(1));
+  });
+
+  test('denied scheduled notifications retry only the visible events', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    const folder = 'Scheduled visibility';
+    favorites.createFolder(folder);
+    favorites.prepareTableForFollowUpdates(folder);
+    appdata.settings[FollowUpdateScope.allFoldersKey] = false;
+    appdata.settings[FollowUpdateScope.foldersKey] = [folder];
+    appdata.settings[FollowUpdateScope.checkOnStartKey] = false;
+    appdata.settings[FollowUpdateScope.fixedTimeKey] = '';
+    appdata.settings[FollowUpdateScope.intervalKey] = 24;
+    final oldRules = appdata.settings['blockedWords'];
+    addTearDown(() => appdata.settings['blockedWords'] = oldRules);
+    appdata.settings['blockedWords'] = ['Updated hidden'];
+    ComicSourceManager().add(_source((id) async => Res(_details(id))));
+    final shown = add('visible-scheduled', folder: folder);
+    add('hidden-scheduled', folder: folder);
+    final notifications = <String>[];
+    binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      FollowUpdatesScheduler.channel,
+      (call) async {
+        if (call.method == 'notify') notifications.add(call.arguments['status']);
+        return false;
+      },
+    );
+    FollowUpdatesService.initChecker();
+    await nativeCall('check').timeout(const Duration(seconds: 3));
+    final path = '${App.dataPath}/android_follow_queue.json';
+    expect(notifications, ['Follow Updates · 1 updates']);
+    expect(BackgroundFollowQueue(path).pending, {shown.identityKey});
+    expect(favorites.countUpdatesIn([folder]), 2);
+
+    // Blocking the pending comic before retry must suppress the notification.
+    appdata.settings['blockedWords'] = ['Updated'];
+    await nativeCall('check').timeout(const Duration(seconds: 3));
+    expect(BackgroundFollowQueue(path).pending, isEmpty);
+    expect(notifications, hasLength(1));
+    expect(favorites.countUpdatesIn([folder]), 2);
   });
 
   for (final failOnComplete in [false, true]) {

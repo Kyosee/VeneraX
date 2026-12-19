@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
+import 'package:venera/components/components.dart' show comicBlockedTags;
 import 'package:venera/foundation/app.dart';
 import 'package:venera/foundation/appdata.dart';
 import 'package:venera/foundation/background_follow_queue.dart';
@@ -8,6 +9,7 @@ import 'package:venera/foundation/comic_source/comic_source.dart';
 import 'package:venera/foundation/favorites.dart';
 import 'package:venera/foundation/follow_update_scope.dart';
 import 'package:venera/foundation/follow_update_result.dart';
+import 'package:venera/foundation/follow_update_visibility.dart';
 import 'package:venera/foundation/follow_updates.dart';
 import 'package:venera/foundation/log.dart';
 import 'package:venera/foundation/js_engine.dart';
@@ -18,6 +20,7 @@ import 'package:venera/network/app_dio_io.dart';
 import 'package:venera/network/cookie_jar.dart';
 import 'package:venera/utils/io.dart';
 import 'package:venera/utils/data_sync.dart';
+import 'package:venera/utils/tags_translation.dart';
 import 'package:venera/utils/translations.dart';
 
 /// Runs only inside the native extension's exclusive data lease.
@@ -69,6 +72,13 @@ void runFollowUpdatesWorker(List<String> args) {
           }
           markStage('translation');
           await AppTranslation.init();
+          if (comicBlockedTags.isNotEmpty) {
+            try {
+              await TagsTranslation.readData();
+            } catch (_) {
+              // Raw tags still work if the translation asset is unavailable.
+            }
+          }
           markStage('stores');
           await LocalFavoritesManager().init();
           if (cancelled) {
@@ -94,18 +104,8 @@ void runFollowUpdatesWorker(List<String> args) {
             for (final entry in entries)
               entry.comic.identityKey: entry.comic.updateTime,
           });
-          Future<void> notifyPending() async {
-            final pending = queue.pending;
-            if (pending.isEmpty) return;
-            final sent = await channel.invokeMethod<bool>('notify', {
-              'status':
-                  '${"Follow Updates".tl} · ${"@c updates".tlParams({'c': pending.length})}',
-            });
-            if (sent == true) queue.acknowledge(pending);
-          }
-
           // New slow requests must not delay previously committed results.
-          await notifyPending();
+          await notifyPendingFollowUpdates(queue);
           if (FollowUpdateScope.isAutomaticCheckDeferred()) {
             outcome = 'disabled';
             return;
@@ -134,7 +134,11 @@ void runFollowUpdatesWorker(List<String> args) {
           var failed = 0;
           var checked = 0;
           while (!cancelled && due.isNotEmpty) {
-            final batch = queue.takeBatch(due, updateTimes);
+            final batch = queue.takeBatch(
+              due,
+              updateTimes,
+              sourceName: (key) => byKey[key]?.comic.type.comicSource?.name,
+            );
             if (batch.isEmpty) break;
             due.removeAll(batch);
             await Future.wait(
@@ -160,7 +164,7 @@ void runFollowUpdatesWorker(List<String> args) {
               await Future<void>.delayed(const Duration(milliseconds: 500));
             }
           }
-          await notifyPending();
+          await notifyPendingFollowUpdates(queue);
           outcome = cancelled ? 'cancelled' : 'checked';
           if (!cancelled && due.isEmpty && checked > 0) {
             await FollowUpdateResult(

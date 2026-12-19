@@ -74,6 +74,12 @@ Expand a source on the **Comic Source** page and choose **Update detection metho
 
 Chapter comparison uses the source's existing catalog; no script change is needed to enable it. The first chapter check or a method change initializes comparison data without raising an update, while keeping existing unread marks. Later, only previously unseen chapter IDs trigger an update; renaming, reordering, or removing and restoring known chapters does not. Chapter IDs must remain stable. A missing catalog, an explicitly incomplete catalog, or duplicate IDs fails the check and preserves previous records, without falling back to dates.
 
+### Hidden comics in Follow Updates
+
+The home badge, the update count in the summary, and the tab counts include only visible comics. A comic in several followed folders counts once. The total number of comics in the summary includes hidden titles. Completion notifications count visible updates found by that check.
+
+Select the hidden count in a tab to see which comics were hidden and which rules matched. **Mark all as read** applies only to visible updates. To show a comic again, edit **Keyword blocking** or **Tag blocking** under **Settings → Browsing & filters → Content filters**. Its unread updates will reappear.
+
 <!--anchor:ai-translation-->
 ## AI Translation
 

@@ -28,6 +28,8 @@ void main() {
       appdata.settings[FollowUpdateScope.allFoldersKey] = true;
       appdata.settings[FollowUpdateScope.fixedTimeKey] = '';
       appdata.settings['language'] = 'en-US';
+      appdata.settings['blockedTags'] = ['扶她'];
+      appdata.settings['blockedWords'] = ['Muted source'];
       appdata.implicitData[FollowUpdateScope.lastUserCancellationKey] =
           DateTime.now().toUtc().toIso8601String();
       addTearDown(() {
@@ -48,12 +50,40 @@ void main() {
         tags: const [],
       );
       store.addComic('Following', comic, null, '2026-11-21');
+      final blocked = FavoriteItem(
+        id: 'blocked',
+        name: 'Blocked',
+        coverPath: '',
+        author: '',
+        type: comic.type,
+        tags: const ['female:futanari'],
+      );
+      store.addComic('Following', blocked, null, '2026-11-21');
+      final muted = FavoriteItem(
+        id: 'muted',
+        name: 'Updated',
+        coverPath: '',
+        author: '',
+        type: ComicType.fromKey('muted_source'),
+        tags: const [],
+      );
+      store.addComic('Following', muted, null, '2026-11-21');
       final prefix = App.isOhos ? 'ohos' : 'android';
       final queuePath = '${directory.path}/${prefix}_follow_queue.json';
-      BackgroundFollowQueue(queuePath).complete(
-        comic.identityKey,
-        updated: true,
+      // The queue survives independently of unread flags and source loading.
+      final markers = {
+        for (final item in [comic, blocked, muted]) item.identityKey: null,
+      };
+      final queue = BackgroundFollowQueue(queuePath)..reconcile(markers);
+      final batch = queue.takeBatch(
+        markers.keys.toSet(),
+        markers,
+        sourceName: (key) =>
+            key == muted.identityKey ? 'Muted source' : 'Source',
       );
+      for (final key in batch) {
+        queue.complete(key, updated: true);
+      }
       store.close();
 
       final stages = <String>[];
@@ -84,6 +114,10 @@ void main() {
       expect(stages, isNot(contains('network')));
       expect(notifications, ['Follow Updates · 1 updates']);
       expect(BackgroundFollowQueue(queuePath).pending, isEmpty);
+      expect(
+        BackgroundFollowQueue(queuePath).sourceNameFor(muted.identityKey),
+        isNull,
+      );
       expect(store.isInitialized, isFalse);
     },
   );

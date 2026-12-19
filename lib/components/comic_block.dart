@@ -174,17 +174,63 @@ void showBlockDialog({
   );
 }
 
+class MatchedBlockingRules extends StatelessWidget {
+  const MatchedBlockingRules({super.key, required this.comics});
+
+  final Iterable<Comic> comics;
+
+  @override
+  Widget build(BuildContext context) {
+    final words = comics.expand(matchingBlockedWords).toSet();
+    final tags = comics.expand((item) => matchingBlockedTags(item.tags)).toSet();
+    final style = Theme.of(context).textTheme.titleSmall;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (words.isEmpty && tags.isEmpty)
+          Text('No matching blocking rules'.tl),
+        if (words.isNotEmpty) ...[
+          Text('Keyword blocking'.tl, style: style),
+          SelectableText(words.join('\n')),
+        ],
+        if (words.isNotEmpty && tags.isNotEmpty) const SizedBox(height: 16),
+        if (tags.isNotEmpty) ...[
+          Text('Tag blocking'.tl, style: style),
+          SelectableText(tags.join('\n')),
+        ],
+      ],
+    );
+  }
+}
+
+List<dynamic> _blockList(String key) {
+  final value = appdata.settings[key];
+  return value is List ? value : const [];
+}
+
+List<dynamic> get comicBlockedWords => _blockList('blockedWords');
+List<dynamic> get comicBlockedTags => _blockList('blockedTags');
+
 String? isBlocked(Comic item) =>
     matchingBlockedWords(item).firstOrNull ?? blockedTagOf(item.tags);
 
 Iterable<String> matchingBlockedWords(Comic item) sync* {
-  for (final word in appdata.settings['blockedWords']) {
+  // The description may resolve a comic source. Do it at most once per item.
+  late final description = item.description;
+  late final subtitle = item.subtitle;
+  late final tags = {
+    for (final tag in item.tags ?? const <String>[]) ...[
+      tag,
+      if (tag.contains(':')) tag.split(':')[1],
+    ],
+  };
+  for (final word in comicBlockedWords) {
     if (word is! String || word.isEmpty) continue;
     if (item.title.contains(word) ||
-        (item.subtitle?.contains(word) ?? false) ||
-        item.description.contains(word) ||
-        (item.tags?.any((tag) =>
-            tag == word || (tag.contains(':') && tag.split(':')[1] == word)) ?? false)) {
+        (subtitle?.contains(word) ?? false) ||
+        description.contains(word) ||
+        tags.contains(word)) {
       yield word;
     }
   }
@@ -201,8 +247,8 @@ String? blockedTagOf(List<String>? tags) => matchingBlockedTags(tags).firstOrNul
 
 Iterable<String> matchingBlockedTags(List<String>? tags) sync* {
   if (tags == null || tags.isEmpty) return;
-  var blocked = appdata.settings['blockedTags'];
-  if (blocked is! List || blocked.isEmpty) return;
+  final blocked = comicBlockedTags;
+  if (blocked.isEmpty) return;
   // Comparable forms of each tag, built once instead of per blocklist entry.
   var whole = <String>[]; // raw tag, for namespace-qualified entries
   var plain = <String>[]; // value half + localized text, for bare entries
