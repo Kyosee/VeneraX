@@ -47,6 +47,11 @@ void main(List<String> args) {
         await SessionGuard.start(
           directory: App.isWindows ? Directory(App.dataPath) : null,
         );
+        final previousHandler = FlutterError.onError;
+        FlutterError.onError = (details) {
+          SessionGuard.recordError(details.exception, framework: true);
+          previousHandler?.call(details);
+        };
         if (SessionGuard.offerRecovery) await runRecovery();
       }
       try {
@@ -101,6 +106,7 @@ void main(List<String> args) {
         });
       }
     }, (error, stack) {
+      SessionGuard.recordError(error);
       Log.error("Unhandled Exception", error, stack);
     });
   });

@@ -86,6 +86,8 @@ void main() {
         save(system.data, entry.key, entry.value);
       }
       save(system.cache, 'cache/01/image', 'image');
+      save(system.data, 'session.json', 'original session');
+      save(system.data, 'diagnostics/current.samples', 'local only');
       final saved = save(system.data, 'large', '')
         ..writeAsBytesSync(Uint8List(2300000));
       final progress = <CopyProgress>[];
@@ -100,6 +102,18 @@ void main() {
       expect(progress.last.verifying, isTrue);
       expect(progress.last.done, progress.last.total);
       expect(progress.last.total, greaterThan(saved.lengthSync()));
+      expect(
+        File(p.join(storage.paths.data, 'session.json')).existsSync(),
+        isFalse,
+      );
+      expect(
+        Directory(p.join(storage.paths.data, 'diagnostics')).existsSync(),
+        isFalse,
+      );
+      expect(
+        File(p.join(system.data, 'diagnostics/current.samples')).readAsStringSync(),
+        'local only',
+      );
       expect(storage.mode, PortableMode.enabled);
       for (final entry in items.entries) {
         for (final folder in [system.data, storage.paths.data]) {

@@ -43,6 +43,7 @@ import 'package:venera/foundation/image_translation/translation_service.dart';
 import 'package:venera/foundation/image_translation/translation_types.dart';
 import 'package:venera/foundation/local.dart';
 import 'package:venera/foundation/log.dart';
+import 'package:venera/foundation/run_snapshots.dart';
 import 'package:venera/foundation/session_guard.dart';
 import 'package:venera/foundation/read_later.dart';
 import 'package:venera/foundation/reading_statistics.dart';
@@ -335,6 +336,12 @@ class _ReaderState extends State<Reader>
   bool _appIsForeground = true;
   bool _readingStatisticsChanged = false;
 
+  ReaderSnapshot? _readerSnapshot() {
+    if (!mounted || !_readerRouteVisible) return null;
+    final image = _scaffoldState?._currentPageImage()?.image;
+    return (mode: mode, page: page, width: image?.width, height: image?.height);
+  }
+
   @override
   void initState() {
     SessionGuard.begin('reader');
@@ -399,6 +406,7 @@ class _ReaderState extends State<Reader>
       }
     });
     ImageTranslationService.instance.addListener(_onPageTranslated);
+    SessionGuard.snapshots?.readers.add(_readerSnapshot);
     super.initState();
   }
 
@@ -497,6 +505,7 @@ class _ReaderState extends State<Reader>
 
   @override
   void dispose() {
+    SessionGuard.snapshots?.readers.remove(_readerSnapshot);
     SessionGuard.end('reader');
     _stopReadingTimer();
     _notifyReadingStatisticsChanged();

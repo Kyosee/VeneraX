@@ -10,6 +10,7 @@ import 'package:venera/foundation/app.dart';
 import 'package:venera/foundation/boot_time.dart';
 import 'package:venera/foundation/log.dart';
 import 'package:venera/foundation/native_diagnostics.dart';
+import 'package:venera/foundation/run_snapshots.dart';
 
 /// How the previous run ended, as far as this one can tell.
 enum PreviousExit {
@@ -50,12 +51,14 @@ class SessionRecord {
     int? lastAt,
     List<String>? active,
     List<SessionStep>? steps,
+    List<RunSample>? samples,
     this.earlyFailures = 0,
     this.fragile = false,
     this.pendingReport,
   }) : lastAt = lastAt ?? id,
        active = active ?? [],
-       steps = steps ?? [];
+       steps = steps ?? [],
+       samples = samples ?? [];
 
   static const front = 'front';
   static const away = 'away';
@@ -95,6 +98,12 @@ class SessionRecord {
 
   final List<SessionStep> steps;
 
+  /// Attached at archival only. A live run writes its samples independently.
+  final List<RunSample> samples;
+
+  int get lastRecordedAt =>
+      samples.isNotEmpty && samples.last.at > lastAt ? samples.last.at : lastAt;
+
   /// Runs in a row, before this one, that ended abnormally before settling.
   int earlyFailures;
 
@@ -115,6 +124,7 @@ class SessionRecord {
     'recovery': recovery,
     'safeMode': safeMode,
     'lastAt': lastAt,
+    if (samples.isNotEmpty) 'samples': samples,
     'active': active,
     'steps': [
       for (final step in steps) [step.at, step.name],
@@ -135,6 +145,7 @@ class SessionRecord {
     recovery: json['recovery'] == true,
     safeMode: json['safeMode'] == true,
     lastAt: json['lastAt'] as int?,
+    samples: RunSample.decode(json['samples']),
     active: [...(json['active'] as List? ?? const []).whereType<String>()],
     steps: [
       for (final step in json['steps'] as List? ?? const [])
@@ -202,6 +213,9 @@ abstract final class SessionGuard {
   static _LifecycleObserver? _observer;
   static Future<void>? _archive;
   static bool _offerRecovery = false;
+  static RunSnapshots? _snapshots;
+  static RunSnapshots? get snapshots => _snapshots;
+  static final _lastWarnings = <String, int>{};
 
   /// The record the previous run left, when there was a readable one.
   static SessionRecord? previous;
@@ -254,6 +268,12 @@ abstract final class SessionGuard {
         bootAt: boot,
         osCrashed: os?.crashed,
       );
+      final diagnostics = Directory('${dir.path}/diagnostics');
+      final samples = RunSnapshots.take(
+        diagnostics,
+        exit == PreviousExit.suspectedCrash ? prev?.id : null,
+      );
+      prev?.samples.addAll(samples);
       final record = SessionRecord(
         id: DateTime.now().millisecondsSinceEpoch,
         version: appVersion,
@@ -268,6 +288,11 @@ abstract final class SessionGuard {
       _osTrace = osTrace;
       _file = file;
       _current = record;
+      _snapshots = RunSnapshots(
+        diagnostics,
+        record.id,
+        () => record.active.any((name) => name.startsWith('sync.')),
+      );
       if (observeLifecycle) {
         final binding = WidgetsBinding.instance;
         _applyLifecycle(binding.lifecycleState);
@@ -379,16 +404,42 @@ abstract final class SessionGuard {
     if (record == null) return;
     final before = record.presence;
     _applyLifecycle(state);
-    if (record.presence != before) _commit();
+    if (record.presence != before) {
+      if (_settleTimer != null) {
+        _snapshots?.setForeground(record.presence == SessionRecord.front);
+      }
+      _commit(clean: record.clean && record.presence != SessionRecord.front);
+    }
   }
 
   /// Call once the real app is on screen.
   static void appStarted() {
     if (_current == null) return;
+    _snapshots?.setForeground(_current?.presence == SessionRecord.front);
     _settleTimer ??= Timer(settleAfter, () {
       _current?.settled = true;
-      _commit();
+      _commit(clean: _current?.clean == true);
     });
+  }
+
+  static void recordError(Object error, {bool framework = false}) {
+    _warning(
+      error is OutOfMemoryError
+          ? 'memory.exhausted'
+          : framework
+          ? 'flutter.error'
+          : 'dart.unhandled',
+    );
+  }
+
+  static void _warning(String name) {
+    if (_current == null || _current!.clean) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final last = _lastWarnings[name];
+    if (last != null && now >= last && now - last < 5000) return;
+    _lastWarnings[name] = now;
+    step(name);
+    unawaited(_snapshots?.capture());
   }
 
   /// Notes a moment worth knowing about if this run ends badly.
@@ -439,6 +490,7 @@ abstract final class SessionGuard {
   /// Call right before the app closes itself.
   static void markCleanExit() {
     if (_current == null) return;
+    _snapshots?.setForeground(false);
     _commit(clean: true);
   }
 
@@ -499,7 +551,8 @@ abstract final class SessionGuard {
   /// Sets aside the previous run's record and the end of its log when it ended
   /// abnormally, before the next launch rotates that log away. Needs the app
   /// paths, so call it after [App.init].
-  static Future<void> archivePreviousRun() => _archive ??= _archivePreviousRun();
+  static Future<void> archivePreviousRun() =>
+      _archive ??= _archivePreviousRun();
 
   static Future<void> _archivePreviousRun() async {
     final prev = previous;
@@ -568,7 +621,9 @@ abstract final class SessionGuard {
     try {
       final dir = _reportsDirectory;
       for (final id in _reportIds(dir)) {
-        final json = jsonDecode(File('${dir.path}/$id.json').readAsStringSync());
+        final json = jsonDecode(
+          File('${dir.path}/$id.json').readAsStringSync(),
+        );
         if (json is! Map<String, dynamic>) continue;
         reports.add((
           record: SessionRecord.fromJson(json),
@@ -586,6 +641,9 @@ abstract final class SessionGuard {
 
   @visibleForTesting
   static void reset() {
+    _snapshots?.dispose();
+    _snapshots = null;
+    _lastWarnings.clear();
     _settleTimer?.cancel();
     _settleTimer = null;
     final observer = _observer;
@@ -605,6 +663,9 @@ abstract final class SessionGuard {
 }
 
 class _LifecycleObserver with WidgetsBindingObserver {
+  @override
+  void didHaveMemoryPressure() => SessionGuard._warning('memory.pressure');
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) =>
       SessionGuard.onLifecycle(state);

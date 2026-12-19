@@ -12,8 +12,10 @@ import 'package:venera/foundation/eink_screen.dart';
 import 'package:venera/foundation/history.dart';
 import 'package:venera/foundation/image_enhance_shader.dart';
 import 'package:venera/foundation/image_translation/pre_translation_tasks.dart';
+import 'package:venera/foundation/image_translation/translation_service.dart';
 import 'package:venera/foundation/js_engine.dart';
 import 'package:venera/foundation/launcher_icon.dart';
+import 'package:venera/foundation/local.dart';
 import 'package:venera/foundation/log.dart';
 import 'package:venera/foundation/onboarding.dart';
 import 'package:venera/foundation/follow_updates_scheduler.dart';
@@ -102,7 +104,18 @@ Future<void> initDeferred() async {
     if (App.isAndroid) {
       await trySetHighRefreshRate();
     }
+    SessionGuard.snapshots?.tasks = () {
+      final service = ImageTranslationService.instance;
+      return (
+        downloads: LocalManager().downloadingTasks
+            .where((task) => !task.isPaused && !task.isError)
+            .length,
+        translating: service.activeCount,
+        queued: service.queuedCount,
+      );
+    };
     FlutterError.onError = (details) {
+      SessionGuard.recordError(details.exception, framework: true);
       Log.error(
           "Unhandled Exception", "${details.exception}\n${details.stack}");
     };

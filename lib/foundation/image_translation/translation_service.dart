@@ -104,6 +104,8 @@ class ImageTranslationService with ChangeNotifier {
 
   final _queue = <_TranslationTask>[];
   final _active = <_TranslationTask>{};
+  int get activeCount => _active.length;
+  int get queuedCount => _queue.where((task) => !_active.contains(task)).length;
   final _retranslating = <String>{};
   final _pendingText = <String, Future<void>>{};
 

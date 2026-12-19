@@ -1556,7 +1556,10 @@ class _ReaderScaffoldState extends State<_ReaderScaffold> {
 
   /// A caller-owned copy of the decoded page nearest the reader's centre, for
   /// the enhancement preview. Null when no page has been decoded yet.
-  ImageInfo? _snapshotCurrentPageImage() {
+  ImageInfo? _snapshotCurrentPageImage() => _currentPageImage()?.clone();
+
+  /// Borrowed only for synchronous access, without retaining image data.
+  ImageInfo? _currentPageImage() {
     if (!mounted) return null;
     final readerBox = context.findRenderObject();
     if (readerBox is! RenderBox || !readerBox.hasSize) return null;
@@ -1589,7 +1592,7 @@ class _ReaderScaffoldState extends State<_ReaderScaffold> {
         best = info;
       }
     }
-    return best?.clone();
+    return best;
   }
 
   void _openSideBar(

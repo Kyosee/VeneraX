@@ -339,7 +339,10 @@ void _copyProfile(String data, String cache, String target, SendPort send) {
         final name = p.relative(entry.path, from: dir.path);
         if (!destination &&
             root.key == 'Data' &&
-            name == PortableStorage._lockName) {
+            (name == PortableStorage._lockName ||
+                name == 'session.json' ||
+                name == 'session.json.tmp' ||
+                p.split(name).first == 'diagnostics')) {
           continue;
         }
         final key = p.join(root.key, name);
