@@ -28,7 +28,10 @@ void main() {
     }
 
     File('${dir.path}/logs.txt').writeAsStringSync(
-      LogItem(LogLevel.error, 'Sync', 'last words').toString(),
+      LogItem(LogLevel.error, 'Sync', 'last words').toString() +
+          LogItem(LogLevel.info, 'Reader', 'private book').toString() +
+          LogItem(LogLevel.error, 'Network', 'private network').toString() +
+          LogItem(LogLevel.error, 'JS Console', 'private script').toString(),
     );
     await SessionGuard.start(
       directory: dir,
@@ -38,6 +41,7 @@ void main() {
       observeLifecycle: false,
     );
     SessionGuard.begin('sync');
+    await SessionGuard.snapshots!.capture();
     final crashed = SessionGuard.current!.id;
     SessionGuard.reset();
 
@@ -64,6 +68,8 @@ void main() {
 
     final latest = kept.first;
     expect(latest.record.active, ['sync']);
+    expect(latest.record.samples, isNotEmpty);
+    expect(latest.finding, ExitFinding.crash);
     expect(latest.archivedAt, greaterThanOrEqualTo(crashed));
     // What the system said about the exit is kept with it.
     expect(latest.osExit, 'CRASH_NATIVE (5): crash');
@@ -73,6 +79,7 @@ void main() {
     final entries = Log.parse(latest.log.readAsStringSync());
     expect(entries.single.title, 'Sync');
     expect(entries.single.content, 'last words');
+    expect(latest.log.readAsStringSync(), isNot(contains('private')));
 
     Log.flush();
     SessionGuard.reset();

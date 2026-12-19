@@ -3,12 +3,15 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' show AppExitResponse;
 
+import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/widgets.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:venera/foundation/app.dart';
 import 'package:venera/foundation/boot_time.dart';
+import 'package:venera/foundation/diagnostic_redactor.dart';
 import 'package:venera/foundation/log.dart';
+import 'package:venera/foundation/metrickit.dart';
 import 'package:venera/foundation/native_diagnostics.dart';
 import 'package:venera/foundation/run_snapshots.dart';
 
@@ -166,9 +169,7 @@ class SessionRecord {
     try {
       if (!file.existsSync()) return null;
       final json = jsonDecode(file.readAsStringSync());
-      return json is Map<String, dynamic>
-          ? SessionRecord.fromJson(json)
-          : null;
+      return json is Map<String, dynamic> ? SessionRecord.fromJson(json) : null;
     } catch (_) {
       return null;
     }
@@ -182,7 +183,72 @@ typedef SessionReport = ({
   File log,
   File trace,
   String? osExit,
+  bool? osCrashed,
+  int? endedAt,
+  int? androidSdk,
 });
+
+enum ExitFinding {
+  crash('Crash recorded by the system or app'),
+  freeze('System reported an unresponsive app'),
+  lowMemory('System reclaimed memory'),
+  resources('System reported resource limits'),
+  memoryPressure('Possible memory pressure'),
+  exception('Recent exception, exit cause uncertain'),
+  unknown('Unexpected exit, cause unknown');
+
+  const ExitFinding(this.label);
+  final String label;
+}
+
+extension ExitEvidence on SessionReport {
+  int get displayTime => endedAt ?? record.lastRecordedAt;
+
+  ExitFinding get finding {
+    final reason = osExit?.split(' ').first;
+    if (reason == 'LOW_MEMORY') return ExitFinding.lowMemory;
+    if (const {
+      'ANR',
+      'APP_FREEZE',
+      'ABILITY_NOT_RESPONDING',
+    }.contains(reason)) {
+      return ExitFinding.freeze;
+    }
+    if (osCrashed == true ||
+        const {
+          'CRASH',
+          'CRASH_NATIVE',
+          'CPP_CRASH',
+          'JS_ERROR',
+          'INITIALIZATION_FAILURE',
+        }.contains(reason)) {
+      return ExitFinding.crash;
+    }
+    if (const {
+      'RESOURCE_CONTROL',
+      'PERFORMANCE_CONTROL',
+      'EXCESSIVE_RESOURCE_USAGE',
+    }.contains(reason)) {
+      return ExitFinding.resources;
+    }
+    final recent = record.steps.where(
+      (step) =>
+          step.at >= displayTime - RunSnapshots.window.inMilliseconds &&
+          step.at <= displayTime + 1000,
+    );
+    if (recent.any(
+      (s) => s.name == 'memory.pressure' || s.name == 'memory.exhausted',
+    )) {
+      return ExitFinding.memoryPressure;
+    }
+    if (recent.any(
+      (s) => s.name == 'dart.unhandled' || s.name == 'flutter.error',
+    )) {
+      return ExitFinding.exception;
+    }
+    return ExitFinding.unknown;
+  }
+}
 
 /// Records enough about each run for the next one to tell whether it crashed,
 /// and what it was doing.
@@ -245,7 +311,7 @@ abstract final class SessionGuard {
     String? version,
     int? Function() bootTime = bootTimeMillis,
     Future<OsExit?> Function() osExit = readOsExit,
-    Future<String?> Function() osTrace = readOsExitTrace,
+    Future<String?> Function()? osTrace,
     bool observeLifecycle = true,
   }) async {
     try {
@@ -254,12 +320,22 @@ abstract final class SessionGuard {
       final file = File('${dir.path}/$_fileName');
       final prev = SessionRecord.tryRead(file);
       final boot = bootTime();
-      var os = prev == null ? null : await osExit();
+      OsExit? os;
+      if (prev != null) {
+        try {
+          os = await osExit().timeout(const Duration(seconds: 2));
+        } catch (_) {
+          // A failed platform query must not disable the session guard.
+        }
+      }
       // An exit the system recorded before the previous run began is about an
       // earlier process: this one ended unnoticed, or the app was started
       // again inside a process that never died.
       final endedAt = os?.at;
-      if (prev != null && endedAt != null && endedAt < prev.id - 1000) {
+      if (prev != null &&
+          endedAt != null &&
+          (endedAt < prev.id - 1000 ||
+              endedAt > DateTime.now().millisecondsSinceEpoch + 1000)) {
         os = null;
       }
       final exit = classify(
@@ -285,7 +361,7 @@ abstract final class SessionGuard {
       previous = prev;
       previousExit = exit;
       previousOsExit = os;
-      _osTrace = osTrace;
+      _osTrace = osTrace ?? () => readOsExitTrace(expectedAt: os?.at);
       _file = file;
       _current = record;
       _snapshots = RunSnapshots(
@@ -558,24 +634,38 @@ abstract final class SessionGuard {
     final prev = previous;
     if (prev == null || previousExit != PreviousExit.suspectedCrash) return;
     try {
-      // The file being written now must not be the one copied.
-      Log.ensureOpen();
       final dir = _reportsDirectory..createSync(recursive: true);
       final os = previousOsExit;
+      final redactor = Redactor();
+      final archivedAt = DateTime.now().millisecondsSinceEpoch;
+      final sdk = await readAndroidSdk();
       File('${dir.path}/${prev.id}.json').writeAsStringSync(
         jsonEncode({
           ...prev.toJson(),
-          'archivedAt': DateTime.now().millisecondsSinceEpoch,
-          if (os != null) 'osExit': os.description,
+          'archivedAt': archivedAt,
+          if (os != null) 'osExit': redactor.redact(os.description),
+          if (os?.crashed != null) 'osCrashed': os!.crashed,
+          if (os?.at != null) 'endedAt': os!.at,
+          if (sdk != null) 'androidSdk': sdk,
         }),
       );
+      for (final id in _reportIds(dir).skip(_maxReports)) {
+        await _deleteFiles(dir, id);
+      }
       if (os?.crashed == true) {
-        // Kept as the system wrote it; the report redacts it when shown.
-        final trace = await _osTrace();
-        if (trace != null) {
-          File('${dir.path}/${prev.id}.trace.txt').writeAsStringSync(trace);
+        try {
+          final trace = await _osTrace().timeout(const Duration(seconds: 5));
+          if (trace != null) {
+            await File('${dir.path}/${prev.id}.trace.txt').writeAsString(
+              redactor.redact(trace.substring(0, trace.length.clamp(0, 48000))),
+            );
+          }
+        } catch (_) {
+          // Keep the app's own report when the platform trace is unavailable.
         }
       }
+      // Rotate the previous log before reading it.
+      Log.ensureOpen();
       final log = Log.previousFile;
       if (await log.exists()) {
         final source = await log.open();
@@ -583,18 +673,17 @@ abstract final class SessionGuard {
           final length = await source.length();
           final start = length > _logTailBytes ? length - _logTailBytes : 0;
           await source.setPosition(start);
-          await File(
-            '${dir.path}/${prev.id}.log',
-          ).writeAsBytes(await source.read(length - start));
+          final tail = await source.read(length - start);
+          final text = await compute(_archiveErrors, (
+            tail,
+            prev.id,
+            archivedAt,
+          ));
+          if (text.isNotEmpty) {
+            await File('${dir.path}/${prev.id}.log').writeAsString(text);
+          }
         } finally {
           await source.close();
-        }
-      }
-      final stale = _reportIds(dir).skip(_maxReports);
-      for (final id in stale) {
-        for (final suffix in const ['json', 'log', 'trace.txt']) {
-          final file = File('${dir.path}/$id.$suffix');
-          if (file.existsSync()) file.deleteSync();
         }
       }
     } catch (e, s) {
@@ -602,11 +691,41 @@ abstract final class SessionGuard {
     }
   }
 
+  /// Do not duplicate raw network, script or native logs in crash history.
+  static String _archiveErrors((List<int>, int, int) input) {
+    final (bytes, start, end) = input;
+    final redactor = Redactor();
+    final entries = Log.parse(utf8.decode(bytes, allowMalformed: true));
+    final buffer = StringBuffer();
+    for (final item in entries) {
+      final at = item.time.millisecondsSinceEpoch;
+      if (at < start - 2000 ||
+          at > end ||
+          item.level == LogLevel.info ||
+          const {
+            'JS Console',
+            'Network',
+            'HarmonyOS native diagnostics',
+          }.contains(item.title)) {
+        continue;
+      }
+      buffer.write(
+        LogItem(
+          item.level,
+          redactor.redact(item.title),
+          redactor.redact(item.content),
+          item.time,
+        ),
+      );
+    }
+    return buffer.toString();
+  }
+
   /// Newest first.
   static List<int> _reportIds(Directory dir) {
     if (!dir.existsSync()) return const [];
     final ids = <int>[];
-    for (final entry in dir.listSync()) {
+    for (final entry in dir.listSync(followLinks: false)) {
       final name = entry.uri.pathSegments.last;
       if (entry is! File || !name.endsWith('.json')) continue;
       final id = int.tryParse(name.substring(0, name.length - 5));
@@ -621,22 +740,79 @@ abstract final class SessionGuard {
     try {
       final dir = _reportsDirectory;
       for (final id in _reportIds(dir)) {
-        final json = jsonDecode(
-          File('${dir.path}/$id.json').readAsStringSync(),
-        );
-        if (json is! Map<String, dynamic>) continue;
-        reports.add((
-          record: SessionRecord.fromJson(json),
-          archivedAt: json['archivedAt'] as int? ?? id,
-          log: File('${dir.path}/$id.log'),
-          trace: File('${dir.path}/$id.trace.txt'),
-          osExit: json['osExit'] as String?,
-        ));
+        try {
+          final json = jsonDecode(
+            File('${dir.path}/$id.json').readAsStringSync(),
+          );
+          if (json is! Map<String, dynamic> || json['id'] != id) continue;
+          final record = SessionRecord.fromJson(json);
+          final endedAt = json['endedAt'] as int?;
+          DateTime.fromMillisecondsSinceEpoch(endedAt ?? record.lastRecordedAt);
+          reports.add((
+            record: record,
+            archivedAt: json['archivedAt'] as int? ?? id,
+            log: File('${dir.path}/$id.log'),
+            trace: File('${dir.path}/$id.trace.txt'),
+            osExit: json['osExit'] as String?,
+            osCrashed: json['osCrashed'] as bool?,
+            endedAt: endedAt,
+            androidSdk: json['androidSdk'] as int?,
+          ));
+        } catch (_) {
+          // A damaged report must not hide the remaining ones.
+        }
       }
     } catch (_) {
       // An unreadable archive is simply not offered.
     }
     return reports;
+  }
+
+  static Future<void> deleteReport(int id) async {
+    await archivePreviousRun();
+    await _deleteFiles(_reportsDirectory, id);
+    if (_current?.pendingReport == '$id') takePendingReport();
+  }
+
+  static Future<void> _deleteFiles(Directory dir, int id) async {
+    final all = reports();
+    final index = all.indexWhere((r) => r.record.id == id);
+    if (index >= 0) {
+      final report = all[index];
+      await deleteOhosNativeRecords(from: id, to: report.archivedAt);
+      final associated = pickSystemDiagnostics(
+        dir
+            .listSync(followLinks: false)
+            .whereType<File>()
+            .map((e) => e.uri.pathSegments.last),
+        from: report.record.lastRecordedAt,
+        to: index > 0 ? all[index - 1].record.lastRecordedAt : null,
+      );
+      for (final name in associated) {
+        await File('${dir.path}/$name').delete();
+      }
+    }
+    for (final suffix in const ['log', 'trace.txt', 'json']) {
+      final file = File('${dir.path}/$id.$suffix');
+      if (await file.exists()) await file.delete();
+    }
+  }
+
+  static Future<void> clearReports() async {
+    await archivePreviousRun();
+    final dir = _reportsDirectory;
+    await deleteOhosNativeRecords();
+    final archived = RegExp(
+      r'^(?:\d+\.(?:json|log|trace\.txt)|system-\d+-\d+\.json)$',
+    );
+    if (await dir.exists()) {
+      await for (final entry in dir.list(followLinks: false)) {
+        if (entry is File && archived.hasMatch(entry.uri.pathSegments.last)) {
+          await entry.delete();
+        }
+      }
+    }
+    takePendingReport();
   }
 
   @visibleForTesting

@@ -16,7 +16,7 @@ object ProcessExit {
     private const val MAX_TRACE_BYTES = 512 * 1024
 
     /** Null before Android 11, or when nothing is on record. */
-    fun last(context: Context, withTrace: Boolean): Map<String, Any?>? {
+    fun last(context: Context, withTrace: Boolean, expectedAt: Long? = null): Map<String, Any?>? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
         val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
             ?: return null
@@ -26,12 +26,18 @@ object ProcessExit {
                 .sortedByDescending { it.timestamp },
             { it.pid },
         ) ?: return null
+        // The trace is requested later. Never attach another exit's stack.
+        if (expectedAt != null && info.timestamp != expectedAt) return null
         return mapOf(
             "kind" to kind(info.reason),
             "name" to name(info.reason),
             "reason" to info.reason,
             "description" to (info.description ?: ""),
             "at" to info.timestamp,
+            "status" to info.status,
+            // The last system samples in KiB. Zero means unavailable.
+            "pssKb" to info.pss.takeIf { it > 0 },
+            "rssKb" to info.rss.takeIf { it > 0 },
             "format" to if (info.reason == ApplicationExitInfo.REASON_CRASH_NATIVE) "tombstone" else "text",
             "trace" to if (withTrace) trace(info) else null,
         )

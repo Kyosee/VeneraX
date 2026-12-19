@@ -55,10 +55,28 @@ export class NativeDiagnostics {
       const records = this.read();
       if (records.includes(message)) return;
       records.push(message);
-      const file = fs.openSync(`${this.path}.tmp`, fs.OpenMode.CREATE | fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC);
-      try { fs.writeSync(file.fd, JSON.stringify(records.slice(-4))); } finally { fs.closeSync(file); }
-      fs.renameSync(`${this.path}.tmp`, this.path);
+      this.save(records.slice(-4));
     } catch (_) { console.warn('Unable to persist native diagnostics'); }
+  }
+
+  private save(records: string[]): void {
+    const file = fs.openSync(this.path + '.tmp', fs.OpenMode.CREATE | fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC);
+    try { fs.writeSync(file.fd, JSON.stringify(records)); } finally { fs.closeSync(file); }
+    fs.renameSync(this.path + '.tmp', this.path);
+  }
+
+  remove(from: number, to: number): void {
+    if (from === 0 && to === 0) {
+      this.save([]);
+      return;
+    }
+    const kept = this.read().filter((entry: string): boolean => {
+      const match = /^APP_(?:CRASH|FREEZE): \{"time":(\d+)/.exec(entry);
+      if (!match) return true;
+      const time = Number(match[1]);
+      return time < from - 1000 || time > to + 1000;
+    });
+    this.save(kept);
   }
 
   // Why the system says the previous process ended, as "<reason>\n<message>".

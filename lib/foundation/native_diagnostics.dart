@@ -55,14 +55,17 @@ Future<OsExit?> readOsExit() async {
 /// text: a native crash's stacks or the thread dump of a hang. Android 11 on,
 /// and what the Windows and Linux hosts recorded. On Android an uncaught Java
 /// exception the app recorded stands in where the system keeps no trace.
-Future<String?> readOsExitTrace() async {
+Future<String?> readOsExitTrace({int? expectedAt}) async {
   if (App.isWindows || App.isLinux) return _hostTrace;
   if (!App.isAndroid) return null;
   try {
     final exit = await _channel.invokeMapMethod<String, Object?>(
       'readLastExit',
-      {'trace': true},
+      {'trace': true, if (expectedAt != null) 'expectedAt': expectedAt},
     );
+    if (expectedAt != null && exit?['at'] != expectedAt) {
+      return _androidUncaught;
+    }
     final trace = exit?['trace'];
     if (trace is! Uint8List || trace.isEmpty) return _androidUncaught;
     return exit?['format'] == 'tombstone'
@@ -72,6 +75,18 @@ Future<String?> readOsExitTrace() async {
     return _androidUncaught;
   } on PlatformException {
     return _androidUncaught;
+  }
+}
+
+Future<int?> readAndroidSdk() async {
+  if (!App.isAndroid) return null;
+  try {
+    return await _channel
+        .invokeMethod<int>('getAndroidSdkInt')
+        .timeout(const Duration(seconds: 1));
+  } catch (_) {
+    // A missing host or binding must not prevent local archival.
+    return null;
   }
 }
 
@@ -182,11 +197,20 @@ OsExit? parseAndroidExit(Map<String, Object?>? exit) {
         : kind == 'ended'
         ? false
         : null,
-    description: detail.isEmpty
-        ? '$name ($reason)'
-        : '$name ($reason): $detail',
+    description:
+        '$name ($reason)${detail.isEmpty ? '' : ': $detail'}'
+        '${_androidExitMetrics(exit)}',
     at: exit['at'] as int?,
   );
+}
+
+String _androidExitMetrics(Map<String, Object?> exit) {
+  final values = [
+    if (exit['status'] case final int status) 'status=$status',
+    if (exit['pssKb'] case final int pss when pss > 0) 'PSS=$pss KiB',
+    if (exit['rssKb'] case final int rss when rss > 0) 'RSS=$rss KiB',
+  ];
+  return values.isEmpty ? '' : ' [${values.join(', ')}]';
 }
 
 /// How far apart the app's record of an uncaught exception and the system's
@@ -235,7 +259,9 @@ const _uncaughtMatchWindow = 10000;
   return (
     exit: (
       crashed: system.crashed,
-      description: 'CRASH (${exit['reason']}): ${uncaught.description}',
+      description:
+          'CRASH (${exit['reason']}): ${uncaught.description}'
+          '${_androidExitMetrics(exit)}',
       at: systemAt,
     ),
     trace: uncaughtText,
@@ -299,6 +325,20 @@ Future<List<String>> readOhosNativeRecords() async {
     return const [];
   } on PlatformException {
     return const [];
+  }
+}
+
+/// Only the application's cached copies. OS-owned records are untouched.
+Future<void> deleteOhosNativeRecords({int? from, int? to}) async {
+  if (!App.isOhos) return;
+  try {
+    await _channel.invokeMethod<void>('deleteNativeDiagnostics', {
+      'from': from ?? 0,
+      'to': to ?? 0,
+    });
+    _reportedNativeDiagnostics.clear();
+  } on MissingPluginException {
+    // Older hosts have no local cache management.
   }
 }
 

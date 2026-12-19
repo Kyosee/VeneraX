@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <exclude domain="file" path="diagnostics" />
+    <exclude domain="file" path="session.json" />
+    <exclude domain="file" path="session.json.tmp" />
+    <exclude domain="file" path="uncaught_exception.txt" />
+</full-backup-content>

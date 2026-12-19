@@ -250,6 +250,21 @@ void main() {
       );
       expect(asked, 0);
     });
+
+    test('a host error still allows local detection and a new session', () async {
+      await launch();
+      SessionGuard.onLifecycle(AppLifecycleState.resumed);
+      kill();
+      await SessionGuard.start(
+        directory: dir,
+        version: '1.0.0',
+        bootTime: () => 1000,
+        osExit: () async => throw StateError('host unavailable'),
+        observeLifecycle: false,
+      );
+      expect(SessionGuard.previousExit, PreviousExit.suspectedCrash);
+      expect(SessionGuard.current, isNotNull);
+    });
   });
 
   group('whether the user is looking at the app', () {

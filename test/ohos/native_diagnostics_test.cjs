@@ -51,6 +51,17 @@ test('normal exits are quiet while abnormal exits survive restart', () => {
   h.service.dispose();
 });
 
+test('deleting a run preserves other reports and clearing removes the cache', () => {
+  const h = harness();
+  h.emit({ name: 'APP_CRASH', params: { time: 105000 } });
+  h.emit({ name: 'APP_FREEZE', params: { time: 125000 } });
+  h.service.remove(100000, 110000);
+  assert.equal(h.service.read().length, 2);
+  assert.match(h.service.read().at(-1), /"time":125000/);
+  h.service.remove(0, 0);
+  assert.equal(h.service.read().length, 0);
+});
+
 test('native reports retain stacks, exclude unrelated paths, deduplicate and bound history', () => {
   const h = harness(2);
   const report = '/data/storage/el2/log/hiappevent/APP_CRASH.log';

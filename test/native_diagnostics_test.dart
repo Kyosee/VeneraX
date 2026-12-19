@@ -74,6 +74,13 @@ void main() {
     );
     // Before Android 11, or nothing on record.
     expect(parseAndroidExit(null), isNull);
+    expect(
+      parseAndroidExit({
+        'name': 'LOW_MEMORY', 'kind': 'other', 'reason': 3,
+        'status': 9, 'pssKb': 12000, 'rssKb': 32000,
+      })?.description,
+      'LOW_MEMORY (3) [status=9, PSS=12000 KiB, RSS=32000 KiB]',
+    );
   });
 
   group('an uncaught Java exception the app recorded', () {
@@ -236,6 +243,8 @@ void main() {
       expect(await readOsExitTrace(), uncaught);
       systemTrace = Uint8List.fromList('system trace'.codeUnits);
       expect(await readOsExitTrace(), 'system trace');
+      expect(await readOsExitTrace(expectedAt: exit!.at), 'system trace');
+      expect(await readOsExitTrace(expectedAt: 1700000000001), uncaught);
     });
   });
 

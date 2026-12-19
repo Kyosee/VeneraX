@@ -68,6 +68,15 @@ export default class EntryAbility extends FlutterAbility {
           result.success(this.diagnostics?.read() ?? []);
           return;
         }
+        if (call.method === 'deleteNativeDiagnostics') {
+          try {
+            this.diagnostics?.remove(call.argument('from') as number, call.argument('to') as number);
+            result.success(null);
+          } catch (_) {
+            result.error('DELETE_FAILED', 'Unable to delete diagnostics', null);
+          }
+          return;
+        }
         if (call.method === 'readLastExit') {
           result.success(this.diagnostics?.lastExit() ?? '');
           return;

@@ -33,6 +33,7 @@ import Foundation // 添加此行
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
+    SystemDiagnosticsKeeper.prepareDirectory()
     MXMetricManager.shared.add(systemDiagnostics)
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
@@ -260,14 +261,19 @@ final class SystemDiagnosticsKeeper: NSObject, MXMetricManagerSubscriber {
     return URL(fileURLWithPath: base).appendingPathComponent("diagnostics", isDirectory: true)
   }
 
+  // Dart also writes here, even before the first MetricKit delivery.
+  static func prepareDirectory() {
+    guard var directory = Self.directory else { return }
+    try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    var values = URLResourceValues()
+    values.isExcludedFromBackup = true
+    try? directory.setResourceValues(values)
+  }
+
   // Called on a background queue.
   func didReceive(_ payloads: [MXDiagnosticPayload]) {
     guard let directory = Self.directory else { return }
-    do {
-      try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-    } catch {
-      return
-    }
+    Self.prepareDirectory()
     let time = Int64(Date().timeIntervalSince1970 * 1000)
     for (index, payload) in payloads.enumerated() {
       let data = payload.jsonRepresentation()

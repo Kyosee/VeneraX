@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="diagnostics" />
+        <exclude domain="file" path="session.json" />
+        <exclude domain="file" path="session.json.tmp" />
+        <exclude domain="file" path="uncaught_exception.txt" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="diagnostics" />
+        <exclude domain="file" path="session.json" />
+        <exclude domain="file" path="session.json.tmp" />
+        <exclude domain="file" path="uncaught_exception.txt" />
+    </device-transfer>
+</data-extraction-rules>

@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:venera/foundation/diagnostics.dart';
 import 'package:venera/foundation/log.dart';
+import 'package:venera/foundation/run_snapshots.dart';
 import 'package:venera/foundation/session_guard.dart';
 
 /// Reports are posted on a public tracker, so what identifies a site, an
@@ -85,6 +86,16 @@ void main() {
         redactor.redact('login as someone@example.com failed'),
         'login as <email> failed',
       );
+    });
+
+    test('quoted credentials and titles do not leak into reports', () {
+      final text = redactor.redact(
+        '{"Cookie": "session=hiddenCookie"}\n'
+        'username=hiddenUser\n{"title":"hidden book","password":"two words"}',
+      );
+      for (final value in ['hiddenCookie', 'hiddenUser', 'hidden book', 'two words']) {
+        expect(text, isNot(contains(value)));
+      }
     });
 
     test('a failing file keeps its type but not its folders', () {
@@ -206,6 +217,21 @@ void main() {
     test('the current run is labelled as such', () {
       final report = build(abnormal: false, endedBefore: null);
       expect(report, contains('== Current run =='));
+    });
+
+    test('shows measured state without turning a sample into a crash time', () {
+      final session = run()..samples.add(RunSample(1063000, {
+        'rssMiB': 1200, 'pending': 3, 'page': 50, 'width': 2120, 'height': 4020,
+      }));
+      final report = DiagnosticsReport.build(
+        appVersion: '1', platform: 'android', run: session, abnormal: true,
+        androidSdk: 28, finding: ExitFinding.unknown,
+      );
+      expect(report, contains('Last recorded: +63.000s'));
+      expect(report, contains('Assessment: Unexpected exit, cause unknown'));
+      expect(report, contains('rssMiB=1200 pending=3 page=50 width=2120 height=4020'));
+      expect(report, contains('System process exit history unavailable'));
+      expect(report, isNot(contains('Exit time:')));
     });
 
     test('without a run on record the header still names the version', () {

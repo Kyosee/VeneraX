@@ -242,11 +242,14 @@ class MainActivity : FlutterFragmentActivity() {
                     res.success(ok)
                 }
 
+                "getAndroidSdkInt" -> res.success(Build.VERSION.SDK_INT)
+
                 "readLastExit" -> {
                     val withTrace = call.argument<Boolean>("trace") ?: false
+                    val expectedAt = call.argument<Number>("expectedAt")?.toLong()
                     // A binder call and, with the trace, a read of up to half a megabyte.
                     Thread {
-                        val exit = runCatching { ProcessExit.last(applicationContext, withTrace) }
+                        val exit = runCatching { ProcessExit.last(applicationContext, withTrace, expectedAt) }
                             .onFailure { Log.w("Venera", "read last exit failed: ${it.message}") }
                             .getOrNull()
                         // The app's own record goes along once, with the exit itself.
