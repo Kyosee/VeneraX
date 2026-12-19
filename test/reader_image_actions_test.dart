@@ -12,6 +12,7 @@ import 'package:venera/components/window_frame.dart';
 import 'package:venera/foundation/app.dart';
 import 'package:venera/foundation/appdata.dart';
 import 'package:venera/foundation/cache_manager.dart';
+import 'package:venera/foundation/comic_cover_store.dart';
 import 'package:venera/foundation/comic_source/comic_source.dart';
 import 'package:venera/foundation/comic_type.dart';
 import 'package:venera/foundation/favorites.dart';
@@ -31,6 +32,8 @@ import 'package:venera/network/download.dart';
 import 'package:venera/pages/reader/reader.dart';
 import 'package:venera/utils/translations.dart';
 import 'package:venera/utils/io.dart' show overrideIO;
+
+import 'fixtures/download_png.dart';
 
 class _CachedPage implements File {
   _CachedPage(this.bytes);
@@ -787,6 +790,17 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  Future<void> openImageMenu(WidgetTester tester, Offset point) async {
+    if (!App.isDesktop) return longPress(tester, point);
+    final mouse = await tester.startGesture(
+      point,
+      kind: PointerDeviceKind.mouse,
+      buttons: kSecondaryMouseButton,
+    );
+    await mouse.up();
+    await tester.pumpAndSettle();
+  }
+
   Future<void> doubleTap(WidgetTester tester, Offset point) async {
     await tester.tapAt(point);
     await tester.pump(const Duration(milliseconds: 100));
@@ -797,9 +811,46 @@ void main() {
   void expectActions({required bool desktop}) {
     expect(find.text('Collect the image'), findsOneWidget);
     expect(find.text('Save Image'), findsOneWidget);
+    expect(find.text('Set as cover'), findsOneWidget);
     expect(find.text('Favorite comic'), findsOneWidget);
     expect(find.text('Download chapter'), findsOneWidget);
     expect(find.text('Copy Image'), desktop ? findsOneWidget : findsNothing);
+  }
+
+  Future<void> tapSetAsCover(WidgetTester tester, String expected) async {
+    await tester.tap(find.text('Set as cover'));
+    final message = find.text(expected);
+    for (var i = 0; i < 100 && message.evaluate().isEmpty; i++) {
+      await pumpIo(tester);
+    }
+    expect(message, findsOneWidget);
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> expectCoverFrom(
+    WidgetTester tester,
+    String chapter,
+    int page,
+  ) async {
+    final key = ImageDownloader.imageCacheKey(
+      chapterImages[chapter]![page - 1],
+      sourceKey,
+      comicId,
+      chapter,
+    );
+    // Only the targeted original differs from the rendered pages.
+    final original = cache.pages[key]!;
+    final bytes = downloadPng();
+    cache.pages[key] = _CachedPage(bytes);
+    try {
+      await tapSetAsCover(tester, 'Cover updated');
+      final ref = ComicCoverStore.reference(sourceKey, comicId);
+      expect(ComicCoverStore.fileFor(ref)!.readAsBytesSync(), bytes);
+    } finally {
+      cache.pages[key] = original;
+      await drain(tester, () => ComicCoverStore.reset(sourceKey, comicId));
+      await tester.pump(const Duration(seconds: 3));
+    }
   }
 
   void expectCollected(String chapter, int page, int ep) {
@@ -1220,6 +1271,78 @@ void main() {
   );
 
   testWidgets(
+    'set as cover keeps the selected page after turning a spread',
+    (tester) async {
+      tester.view.physicalSize = const Size(900, 600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final opened = await openReader(tester, perScreen: 2);
+      try {
+        await openImageMenu(tester, imagePoint(tester, 'first', 2));
+        expect(find.text('Set as cover'), findsOneWidget);
+        opened.reader.toNextPage();
+        await tester.pumpAndSettle();
+        expect(opened.reader.pageImageRange, (2, 4));
+        await expectCoverFrom(tester, 'first', 2);
+        expect(opened.reader.pageImageRange, (2, 4));
+      } finally {
+        await closeReader(tester, opened.history);
+      }
+    },
+    variant: TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.windows,
+    }),
+  );
+
+  for (final imported in [true, false]) {
+    testWidgets(
+      'file-backed page sets an independent cover (imported: $imported)',
+      (tester) => overrideIO(() async {
+        final type = imported ? ComicType.local : ComicType(source.intKey);
+        final comic = LocalComic(
+          id: comicId,
+          title: 'Image actions test',
+          subtitle: '',
+          tags: const [],
+          directory: '${temp.path}/reader-cover-$imported',
+          chapters: chapters,
+          cover: 'cover.png',
+          comicType: type,
+          downloadedChapters: const ['first'],
+          createdAt: DateTime.utc(2026),
+        );
+        final page = File('${comic.chapterDirectory('first')}/0.png');
+        page.parent.createSync(recursive: true);
+        page.writeAsBytesSync(imageBytes);
+        await drain(tester, () => LocalManager().add(comic));
+        final opened = await openReader(tester, comicType: type);
+        try {
+          final point = imagePoint(tester, 'first', 1);
+          await longPress(tester, point);
+          expect(find.text('Collect the image'), findsNothing);
+          await tapSetAsCover(tester, 'Cover updated');
+          final ref = ComicCoverStore.reference(type.sourceKey, comicId)!;
+
+          await longPress(tester, point);
+          page.deleteSync();
+          await tapSetAsCover(tester, 'Failed to set the cover');
+          expect(ComicCoverStore.reference(type.sourceKey, comicId), ref);
+          expect(ComicCoverStore.fileFor(ref)!.readAsBytesSync(), imageBytes);
+        } finally {
+          await drain(
+            tester,
+            () => ComicCoverStore.reset(type.sourceKey, comicId),
+          );
+          await closeReader(tester, opened.history);
+          LocalManager().remove(comicId, type);
+        }
+      }),
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
+    );
+  }
+
+  testWidgets(
     'continuous menu uses the pressed image instead of the reading indicator',
     (tester) async {
       tester.view.physicalSize = const Size(430, 900);
@@ -1310,6 +1433,7 @@ void main() {
         expect(opened.view.getImageTargetByOffset(separatorPoint), isNull);
         await longPress(tester, separatorPoint);
         expect(find.text('Collect the image'), findsNothing);
+        expect(find.text('Set as cover'), findsNothing);
         final point = imagePoint(tester, 'second', 1);
         final dynamic target = opened.view.getImageTargetByOffset(point);
         expect(target.chapter, 2);
@@ -1334,6 +1458,8 @@ void main() {
         expect(cache.requests.any((key) => key.endsWith('@first')), isFalse);
         await longPress(tester, point);
         expect(find.text('Chapter 2 · Page 1'), findsOneWidget);
+        await expectCoverFrom(tester, 'second', 1);
+        await longPress(tester, point);
         await tester.tap(find.text('Collect the image'));
         await tester.pumpAndSettle();
         expectCollected('second', 1, 2);
@@ -1491,15 +1617,20 @@ void main() {
         const point = Offset(215, 70);
         expect(imageRect(tester, 'first', 1).contains(point), isFalse);
         expect(opened.view.getImageTargetByOffset(point), isNull);
-        await longPress(tester, point);
+        await openImageMenu(tester, point);
+        if (App.isDesktop) expect(find.text('Settings'), findsOneWidget);
         expect(find.text('Collect the image'), findsNothing);
+        expect(find.text('Set as cover'), findsNothing);
         expect(ImageFavoriteManager().find(comicId, sourceKey), isNull);
         expect(tester.takeException(), isNull);
       } finally {
         await closeReader(tester, opened.history);
       }
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.android),
+    variant: TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.windows,
+    }),
   );
 
   testWidgets(

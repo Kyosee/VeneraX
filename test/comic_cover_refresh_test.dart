@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -8,6 +9,7 @@ import 'package:venera/components/components.dart';
 import 'package:venera/foundation/app.dart';
 import 'package:venera/foundation/appdata.dart';
 import 'package:venera/foundation/cache_manager.dart';
+import 'package:venera/foundation/comic_cover_store.dart';
 import 'package:venera/foundation/comic_details_cache.dart';
 import 'package:venera/foundation/comic_source/comic_source.dart';
 import 'package:venera/foundation/comic_state_repository.dart';
@@ -22,7 +24,10 @@ import 'package:venera/foundation/res.dart';
 import 'package:venera/foundation/sqlite_connection.dart';
 import 'package:venera/network/images.dart';
 import 'package:venera/pages/comic_details_page/comic_page.dart';
+import 'package:venera/utils/file_type.dart';
 import 'package:venera/utils/translations.dart';
+
+import 'fixtures/download_png.dart';
 
 const _sourceKey = 'cover_refresh_test';
 const _comicId = 'cached-comic';
@@ -120,6 +125,40 @@ void main() {
     JsEngine().dispose();
     debugDefaultTargetPlatformOverride = null;
     root.deleteSync(recursive: true);
+  });
+
+  test('reader covers survive invalid replacements and reset locally', () async {
+    const id = 'reader-cover';
+    // A one-pixel BMP is readable but cannot be stored as a BMP cover.
+    final bmp = base64Decode(
+      'Qk06AAAAAAAAADYAAAAoAAAAAQAAAAEAAAABABgAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAD/AA==',
+    );
+    await ComicCoverStore.setBytes('local', id, bmp);
+    final ref = ComicCoverStore.reference('local', id)!;
+    final file = ComicCoverStore.fileFor(ref)!;
+    expect(ref, endsWith('.png'));
+    expect(detectFileType(await file.readAsBytes()).mime, 'image/png');
+    expect(ComicCoverStore.reference(_sourceKey, id), isNull);
+    final detail = comicDetailCoverProvider(
+      sourceKey: 'local',
+      id: id,
+      cover: 'cover.jpg',
+      localComic: null,
+    ) as CachedImageProvider;
+    expect(detail.url, 'file://${file.path}');
+
+    await expectLater(
+      ComicCoverStore.setBytes('local', id, downloadPng().sublist(0, 12)),
+      throwsException,
+    );
+    expect(ComicCoverStore.reference('local', id), ref);
+    final page = downloadPng();
+    await ComicCoverStore.setBytes('local', id, page);
+    final updated = ComicCoverStore.reference('local', id)!;
+    expect(updated, isNot(ref));
+    expect(await ComicCoverStore.fileFor(updated)!.readAsBytes(), page);
+    await ComicCoverStore.reset('local', id);
+    expect(ComicCoverStore.reference('local', id), isNull);
   });
 
   testWidgets('blocked details list all matching rules including saved favorites', (tester) async {

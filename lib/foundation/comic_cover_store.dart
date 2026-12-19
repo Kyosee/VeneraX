@@ -1,10 +1,14 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 import 'package:venera/foundation/app.dart';
 import 'package:venera/foundation/appdata.dart';
 import 'package:venera/foundation/comic_collection_store.dart';
 import 'package:venera/foundation/comic_type.dart';
+import 'package:venera/foundation/image_provider/comic_image_codec.dart';
 import 'package:venera/foundation/local.dart';
+import 'package:venera/utils/file_type.dart';
 import 'package:venera/utils/io.dart';
 
 /// Personal cover choices. Both comic IDs and source keys are opaque strings.
@@ -72,6 +76,41 @@ abstract final class ComicCoverStore {
     String sourceKey, String comicId, FileSelectResult selected,
   ) async {
     final ref = await _storeImage(selected.name, selected.saveTo);
+    await setReference(sourceKey, comicId, ref);
+  }
+
+  static Future<void> setBytes(
+    String sourceKey,
+    String comicId,
+    Uint8List bytes,
+  ) async {
+    var ext = detectFileType(bytes).ext;
+    final keepOriginal = imageExtensions.contains(ext.substring(1));
+    // A reread can return a damaged file. Check the first frame before
+    // replacing the cover, converting page-only formats such as BMP to PNG.
+    final codec = await decodeComicImage(
+      bytes,
+      getTargetSize: keepOriginal
+          ? (_, _) => ui.TargetImageSize(width: 1, height: 1)
+          : null,
+    );
+    ui.Image? image;
+    try {
+      image = (await codec.getNextFrame()).image;
+      if (!keepOriginal) {
+        final png = await image.toByteData(format: ui.ImageByteFormat.png);
+        if (png == null) throw const FormatException('PNG encoding failed');
+        bytes = Uint8List.sublistView(png);
+        ext = '.png';
+      }
+    } finally {
+      image?.dispose();
+      codec.dispose();
+    }
+    final ref = await _storeImage(
+      'page$ext',
+      (path) => File(path).writeAsBytes(bytes),
+    );
     await setReference(sourceKey, comicId, ref);
   }
 

@@ -526,11 +526,12 @@ class _ReaderGestureDetectorState
     if (_imageActionsOpen || !mounted) return;
     if (target == null && !includeReaderActions) return;
     final scaffold = context.readerScaffold;
+    final sourceKey = reader.type.sourceKey;
     final liked =
         target != null &&
         ImageFavoriteManager().has(
           reader.cid,
-          reader.type.sourceKey,
+          sourceKey,
           target.provider.eid,
           target.provider.page,
           target.chapter,
@@ -561,6 +562,11 @@ class _ReaderGestureDetectorState
                 text: 'Copy Image'.tl,
                 onClick: () => copyImage(target),
               ),
+            MenuEntry(
+              icon: Icons.photo_album_outlined,
+              text: 'Set as cover'.tl,
+              onClick: () => _setAsCover(sourceKey, target.provider),
+            ),
             MenuEntry(
               icon: Icons.bookmark_add_outlined,
               text: 'Favorite comic'.tl,
@@ -636,6 +642,20 @@ class _ReaderGestureDetectorState
 
   @override
   Object? get key => "reader_gesture";
+
+  Future<void> _setAsCover(
+    String sourceKey,
+    ReaderImageProvider provider,
+  ) async {
+    try {
+      final image = await provider.loadOriginal();
+      await ComicCoverStore.setBytes(sourceKey, provider.cid, image);
+      if (mounted) context.showMessage(message: 'Cover updated'.tl);
+    } catch (e, stackTrace) {
+      Log.error('Comic cover', e, stackTrace);
+      if (mounted) context.showMessage(message: 'Failed to set the cover'.tl);
+    }
+  }
 
   void copyImage(_ReaderImageTarget target) async {
     try {
