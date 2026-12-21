@@ -31,7 +31,8 @@ VeneraX is a free, open-source comic reader for multiple platforms, maintained a
 
 Choose a package for your operating system and processor architecture, and read the installation notes for that release.
 
-HarmonyOS ships with the [v3.0.0 stable release](https://github.com/Kyosee/VeneraX/releases/tag/v3.0.0): [installation and signing](doc/harmonyos-testing.en.md) · [source builds and adaptation](doc/harmonyos.en.md).
+You need to sign the HarmonyOS package yourself before installing it.\
+[Installation and signing](doc/harmonyos-testing.en.md) · [Source builds and adaptation](doc/harmonyos.en.md)
 
 <details>
 <summary><b>Linux AppImage installation</b></summary>
@@ -59,7 +60,7 @@ To update, download the new AppImage and replace the old file. Application data 
 <details open>
 <summary><b>View all features</b></summary>
 
-> This list reflects the current main branch. Incremental updates, abnormal-exit diagnostics and startup recovery were added after v3.0.0; check the release notes for the features included in each package.
+> This list reflects the current main branch. See the [changelog](CHANGELOG_EN.md) for the features included in each release.
 
 ### Reading
 

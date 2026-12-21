@@ -31,7 +31,8 @@ VeneraX 是一款免费开源的多平台漫画阅读应用，基于 Venera 持�
 
 请按系统和处理器架构选择安装包，并查看对应版本的安装说明。
 
-鸿蒙版随 [v3.0.0 正式版](https://github.com/Kyosee/VeneraX/releases/tag/v3.0.0) 一同发布：[安装与签名说明](doc/harmonyos-testing.md) · [从源码构建与适配](doc/harmonyos.md)。
+鸿蒙版（HarmonyOS）需自行签名后安装。\
+[安装与签名说明](doc/harmonyos-testing.md) · [从源码构建与适配](doc/harmonyos.md)
 
 <details>
 <summary><b>Linux AppImage 安装说明</b></summary>
@@ -59,7 +60,7 @@ chmod +x VeneraX-<版本>-x86_64.AppImage
 <details open>
 <summary><b>查看完整功能列表</b></summary>
 
-> 以下按当前主线整理；增量更新、异常诊断与启动恢复在 v3.0.0 之后加入，安装包支持情况以对应版本的更新日志为准。
+> 以下功能以当前主线为准。各版本支持的功能请查看对应的[更新日志](CHANGELOG.md)。
 
 ### 阅读体验
 
