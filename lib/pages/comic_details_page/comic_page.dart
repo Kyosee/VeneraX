@@ -1301,9 +1301,7 @@ class _ComicPageState extends LoadingState<ComicPage, ComicDetails>
                         comic.sourceKey,
                       );
                       final translating = 'Translating'.tl;
-                      var label = task == null
-                          ? 'Pre-translate'.tl
-                          : translating;
+                      var label = translating;
                       if (task != null && task.total != 0) {
                         // Include in-flight groups, just like the tasks page.
                         final progress =
@@ -1314,13 +1312,26 @@ class _ComicPageState extends LoadingState<ComicPage, ComicDetails>
                             .toStringAsFixed(0);
                         label = '$translating $pct%';
                       }
-                      return _ActionButton(
-                        icon: const Icon(Icons.translate_rounded),
-                        isActive: task != null,
-                        text: label,
-                        reserveText: '$translating 100%',
-                        onPressed: preTranslate,
-                        onLongPressed: showTranslationMenu,
+                      // Reserve the wider slot in Wrap, outside the idle button.
+                      return IndexedStack(
+                        alignment: AlignmentDirectional.centerStart,
+                        index: task == null ? 0 : 1,
+                        children: [
+                          _ActionButton(
+                            icon: const Icon(Icons.translate_rounded),
+                            text: 'Pre-translate'.tl,
+                            onPressed: preTranslate,
+                            onLongPressed: showTranslationMenu,
+                          ),
+                          _ActionButton(
+                            icon: const Icon(Icons.translate_rounded),
+                            isActive: true,
+                            text: label,
+                            reserveText: '$translating 100%',
+                            onPressed: preTranslate,
+                            onLongPressed: showTranslationMenu,
+                          ),
+                        ],
                       );
                     },
                   ),

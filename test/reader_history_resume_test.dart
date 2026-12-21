@@ -361,7 +361,7 @@ void main() {
     requestedChapters.clear();
   }
 
-  testWidgets('pre-translation progress keeps the reading summary in place', (
+  testWidgets('pre-translation stays compact at rest without moving history', (
     tester,
   ) async {
     final manager = PreTranslationTaskManager.instance;
@@ -411,7 +411,7 @@ void main() {
       final reading = tester.getTopLeft(summary);
       expect(button.top, tester.getTopLeft(favorite).dy);
 
-      Future<void> checkLabel(String label) async {
+      Future<void> checkProgress(String label) async {
         manager.notifyListeners();
         await tester.pump();
         expect(tester.getSemantics(action).label, label);
@@ -421,12 +421,39 @@ void main() {
 
       for (final done in [10, 99, 100, 9, 0]) {
         chapter.done = done;
-        await checkLabel('翻译中 $done%');
+        await checkProgress('翻译中 $done%');
       }
       chapter.total = 0;
-      await checkLabel('翻译中');
+      await checkProgress('翻译中');
+
       manager.currentTasks.remove(task);
-      await checkLabel('预翻译');
+      manager.notifyListeners();
+      await tester.pump();
+      final idle = tester.getRect(action);
+      expect(tester.getSemantics(action).label, '预翻译');
+      expect(tester.getTopLeft(summary), reading);
+      expect(idle.topLeft, button.topLeft);
+      final padding =
+          tester.getTopRight(favorite).dx -
+          tester.getTopRight(find.text('收藏')).dx;
+      expect(idle.right - tester.getTopRight(find.text('预翻译')).dx, padding);
+      expect(
+        tester.getTopLeft(find.byIcon(Icons.translate_rounded)).dx - idle.left,
+        padding,
+      );
+
+      // Just below the wrap threshold, starting a task must not add a row.
+      tester.view.physicalSize = Size(width.ceilToDouble() - 1, 950);
+      await tester.pumpAndSettle();
+      final wrapped = tester.getTopLeft(action);
+      final wrappedReading = tester.getTopLeft(summary);
+      expect(wrapped.dy, greaterThan(tester.getTopLeft(favorite).dy));
+      chapter.total = 100;
+      manager.currentTasks.add(task);
+      manager.notifyListeners();
+      await tester.pump();
+      expect(tester.getTopLeft(action), wrapped);
+      expect(tester.getTopLeft(summary), wrappedReading);
     } finally {
       await close(tester);
     }
