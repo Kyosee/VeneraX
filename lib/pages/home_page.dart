@@ -300,28 +300,40 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   ) {
     if (a.length != b.length) return false;
     for (var i = 0; i < a.length; i++) {
-      if (a[i].id != b[i].id || a[i].visible != b[i].visible) return false;
+      if (a[i].id != b[i].id ||
+          a[i].visible != b[i].visible ||
+          a[i].showThumbnails != b[i].showThumbnails) {
+        return false;
+      }
     }
     return true;
   }
 
   /// Maps a section id to its real widget. Each gets a [ValueKey] so reordering
   /// preserves the per-section [State] (these widgets hold data and listeners).
-  Widget _sectionWidget(String id) {
-    return switch (id) {
-      'history' => const _History(key: ValueKey('history')),
-      'readLater' => const _ReadLater(key: ValueKey('readLater')),
-      'translatedComics' => const _TranslatedComics(
-        key: ValueKey('translatedComics'),
+  Widget _sectionWidget(HomeSectionConfig config) {
+    final key = ValueKey(config.id);
+    return switch (config.id) {
+      'history' => _History(key: key, showThumbnails: config.showThumbnails),
+      'readLater' => _ReadLater(
+        key: key,
+        showThumbnails: config.showThumbnails,
       ),
-      'local' => const _Local(key: ValueKey('local')),
+      'translatedComics' => _TranslatedComics(
+        key: key,
+        showThumbnails: config.showThumbnails,
+      ),
+      'local' => _Local(key: key, showThumbnails: config.showThumbnails),
       'followUpdates' => const FollowUpdatesWidget(
         key: ValueKey('followUpdates'),
       ),
       'comicSource' => const _ComicSourceWidget(key: ValueKey('comicSource')),
       'imageFavorites' => const ImageFavorites(key: ValueKey('imageFavorites')),
       'webdavLibrary' => const _WebdavLibrary(key: ValueKey('webdavLibrary')),
-      'collections' => const _Collections(key: ValueKey('collections')),
+      'collections' => _Collections(
+        key: key,
+        showThumbnails: config.showThumbnails,
+      ),
       _ => const SliverToBoxAdapter(child: SizedBox.shrink()),
     };
   }
@@ -340,14 +352,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   void _resetLayout() {
     setState(() => layout = defaultHomeLayout());
-  }
-
-  void _toggleVisible(String id) {
-    setState(() {
-      layout = layout
-          .map((e) => e.id == id ? e.copyWith(visible: !e.visible) : e)
-          .toList();
-    });
   }
 
   void _onReorder(int oldIndex, int newIndex) {
@@ -387,9 +391,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             return _HomeEditTile(
               key: ValueKey('edit-${config.id}'),
               meta: meta,
-              visible: config.visible,
+              config: config,
               index: index,
-              onToggle: () => _toggleVisible(config.id),
+              onChanged: (next) => setState(() => layout[index] = next),
             );
           },
         ),
@@ -400,7 +404,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         slivers.add(_AllHiddenHint(onEdit: _enterEditMode));
       } else {
         for (var config in visible) {
-          slivers.add(_sectionWidget(config.id));
+          slivers.add(_sectionWidget(config));
         }
       }
     }
@@ -488,41 +492,80 @@ class _HomeEditTile extends StatelessWidget {
   const _HomeEditTile({
     super.key,
     required this.meta,
-    required this.visible,
+    required this.config,
     required this.index,
-    required this.onToggle,
+    required this.onChanged,
   });
 
   final HomeSectionMeta meta;
-  final bool visible;
+  final HomeSectionConfig config;
   final int index;
-  final VoidCallback onToggle;
+  final ValueChanged<HomeSectionConfig> onChanged;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        border: Border.all(
-          color: context.colorScheme.outlineVariant,
-          width: 0.6,
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      child: Material(
+        color: Colors.transparent,
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(
+          side: BorderSide(
+            color: context.colorScheme.outlineVariant,
+            width: 0.6,
+          ),
+          borderRadius: BorderRadius.circular(8),
         ),
-        borderRadius: BorderRadius.circular(8),
+        child: LayoutBuilder(builder: _buildControls),
       ),
-      child: Opacity(
-        opacity: visible ? 1 : 0.45,
-        child: Row(
+    );
+  }
+
+  Widget _buildControls(BuildContext context, BoxConstraints constraints) {
+    final inline = constraints.maxWidth >= changePoint;
+    final title = meta.titleKey.tl;
+    final label = 'Show thumbnails'.tl;
+    final thumbnails = meta.supportsThumbnails
+        ? SwitchListTile(
+            dense: true,
+            contentPadding: EdgeInsetsDirectional.only(
+              start: inline ? 12 : 50,
+              end: 12,
+            ),
+            title: Text(label, semanticsLabel: '$title · $label'),
+            value: config.showThumbnails,
+            onChanged: (value) =>
+                onChanged(config.copyWith(showThumbnails: value)),
+          )
+        : null;
+    return Column(
+      children: [
+        Row(
           children: [
-            const SizedBox(width: 12),
-            Icon(meta.icon, size: 22),
-            const SizedBox(width: 16),
-            Expanded(child: Text(meta.titleKey.tl, style: ts.s16)),
-            IconButton(
-              tooltip: visible ? 'Hide'.tl : 'Show'.tl,
-              icon: Icon(
-                visible ? Icons.visibility : Icons.visibility_off_outlined,
+            Expanded(
+              child: Opacity(
+                opacity: config.visible ? 1 : 0.45,
+                child: Row(
+                  children: [
+                    const SizedBox(width: 12),
+                    Icon(meta.icon, size: 22),
+                    const SizedBox(width: 16),
+                    Expanded(child: Text(title, style: ts.s16)),
+                  ],
+                ),
               ),
-              onPressed: onToggle,
+            ),
+            if (inline && thumbnails != null)
+              SizedBox(width: 220, child: thumbnails),
+            IconButton(
+              tooltip: config.visible ? 'Hide'.tl : 'Show'.tl,
+              icon: Icon(
+                config.visible
+                    ? Icons.visibility
+                    : Icons.visibility_off_outlined,
+              ),
+              onPressed: () =>
+                  onChanged(config.copyWith(visible: !config.visible)),
             ),
             ReorderableDragStartListener(
               index: index,
@@ -533,7 +576,8 @@ class _HomeEditTile extends StatelessWidget {
             ),
           ],
         ),
-      ),
+        if (!inline && thumbnails != null) thumbnails,
+      ],
     );
   }
 }
@@ -864,7 +908,9 @@ class _SyncButtonState extends State<_SyncButton> with WidgetsBindingObserver {
 }
 
 class _History extends StatefulWidget {
-  const _History({super.key});
+  const _History({super.key, required this.showThumbnails});
+
+  final bool showThumbnails;
 
   @override
   State<_History> createState() => _HistoryState();
@@ -925,7 +971,7 @@ class _HistoryState extends State<_History> {
                 ).paddingHorizontal(16),
               ),
             ),
-            if (history.isNotEmpty)
+            if (widget.showThumbnails && history.isNotEmpty)
               SizedBox(
                 height: tileSize.height + 4,
                 child: ListView.builder(
@@ -990,7 +1036,9 @@ class _HistoryState extends State<_History> {
 }
 
 class _ReadLater extends StatefulWidget {
-  const _ReadLater({super.key});
+  const _ReadLater({super.key, required this.showThumbnails});
+
+  final bool showThumbnails;
 
   @override
   State<_ReadLater> createState() => _ReadLaterState();
@@ -1061,23 +1109,24 @@ class _ReadLaterState extends State<_ReadLater> {
               ],
             ),
           ).paddingHorizontal(16),
-          SizedBox(
-            height: tileSize.height + 4,
-            child: ListView.builder(
-              scrollDirection: Axis.horizontal,
-              itemCount: items.length,
-              itemBuilder: (context, index) {
-                final heroID =
-                    'home:readLater:${items[index].type.value}:${items[index].id}';
-                return SimpleComicTile(
-                  comic: items[index],
-                  heroID: heroID,
-                  width: tileSize.width,
-                  height: tileSize.height,
-                ).paddingHorizontal(8).paddingVertical(2);
-              },
-            ),
-          ).paddingHorizontal(8).paddingBottom(16),
+          if (widget.showThumbnails)
+            SizedBox(
+              height: tileSize.height + 4,
+              child: ListView.builder(
+                scrollDirection: Axis.horizontal,
+                itemCount: items.length,
+                itemBuilder: (context, index) {
+                  final heroID =
+                      'home:readLater:${items[index].type.value}:${items[index].id}';
+                  return SimpleComicTile(
+                    comic: items[index],
+                    heroID: heroID,
+                    width: tileSize.width,
+                    height: tileSize.height,
+                  ).paddingHorizontal(8).paddingVertical(2);
+                },
+              ),
+            ).paddingHorizontal(8).paddingBottom(16),
         ],
       ),
     );
@@ -1085,7 +1134,9 @@ class _ReadLaterState extends State<_ReadLater> {
 }
 
 class _TranslatedComics extends StatefulWidget {
-  const _TranslatedComics({super.key});
+  const _TranslatedComics({super.key, required this.showThumbnails});
+
+  final bool showThumbnails;
 
   @override
   State<_TranslatedComics> createState() => _TranslatedComicsState();
@@ -1186,7 +1237,7 @@ class _TranslatedComicsState extends State<_TranslatedComics> {
                   ],
                 ),
               ).paddingHorizontal(16),
-              if (items.isNotEmpty)
+              if (widget.showThumbnails && items.isNotEmpty)
                 SizedBox(
                   height: tileSize.height + 4,
                   child: ListView.builder(
@@ -1218,7 +1269,9 @@ class _TranslatedComicsState extends State<_TranslatedComics> {
 }
 
 class _Local extends StatefulWidget {
-  const _Local({super.key});
+  const _Local({super.key, required this.showThumbnails});
+
+  final bool showThumbnails;
 
   @override
   State<_Local> createState() => _LocalState();
@@ -1362,7 +1415,7 @@ class _LocalState extends State<_Local> {
                   ],
                 ),
               ).paddingHorizontal(16),
-              if (local.isNotEmpty)
+              if (widget.showThumbnails && local.isNotEmpty)
                 SizedBox(
                   height: tileSize.height + 4,
                   child: ListView.builder(
@@ -1828,7 +1881,9 @@ class _WebdavLibraryState extends State<_WebdavLibrary> {
 /// Hidden entirely when the user has no collections, so the feature costs
 /// nothing on the home page until it is used.
 class _Collections extends StatefulWidget {
-  const _Collections({super.key});
+  const _Collections({super.key, required this.showThumbnails});
+
+  final bool showThumbnails;
 
   @override
   State<_Collections> createState() => _CollectionsState();
@@ -1891,7 +1946,7 @@ class _CollectionsState extends State<_Collections> {
                 ),
               ).paddingHorizontal(16),
             ),
-            if (shown.isNotEmpty)
+            if (widget.showThumbnails && shown.isNotEmpty)
               SizedBox(
                 height: _homeComicTileSize(context).height + 4,
                 child: ListView.builder(

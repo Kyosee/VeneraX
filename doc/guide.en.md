@@ -50,6 +50,8 @@ Open Settings: wide windows show categories on the left and their contents on th
 | Privacy & device | App lock, background behavior, and window, tray and keyboard shortcut options on supported platforms |
 | About & help | Check for updates, Changelog and Guide. Under "Diagnostics & debugging" you can view app logs and crash history, export a diagnostic report or open debugging tools |
 
+To hide covers on Home, tap **Edit Home** to the right of the search bar. Turn off **Show thumbnails** under History, Read Later, Translation Library, Local or Collections, then tap **Done**. Each card has its own switch, on by default. You can still tap the heading to open the list or use Reading Statistics on the History card. The eye icon hides the whole card and keeps your thumbnail preference for when you show it again.
+
 Open **Settings → About & help → Version and updates → Changelog** to see what changed in the installed version. Select the version at the top to read notes for earlier stable releases, even offline. The link in the top right opens all releases on GitHub and requires an internet connection.
 
 After a crash, reopen VeneraX and select **View** in the startup notice or open **Settings → About & help → Diagnostics & debugging → Crashes & unexpected exits**. Choose a report by time, review the redacted preview, then copy, save or share it where supported. If the system did not record the exit time, the list shows the last observation. A memory warning is only a clue. To inspect the current session, open **Export diagnostic report** and select **This run**.

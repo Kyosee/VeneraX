@@ -108,6 +108,14 @@ void main() {
     await tester.pump();
 
     expect(find.text('Translation Library'), findsOneWidget);
+    expect(find.byType(SimpleComicTile), findsOneWidget);
+    appdata.settings['homeSections'] = [
+      for (final section in normalizeHomeLayout())
+        section.copyWith(showThumbnails: false).toJson(),
+    ];
+    await tester.pump();
+    expect(find.byType(SimpleComicTile), findsNothing);
+    expect(find.text('2'), findsOneWidget);
 
     await tester.tap(find.text('Translation Library'));
     await tester.pump();

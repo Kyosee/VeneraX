@@ -346,6 +346,31 @@ void main() {
     }
   }
 
+  testWidgets('Local and Collections keep their entries without previews', (
+    tester,
+  ) async {
+    await tester.runAsync(() async {
+      ComicCollectionStore.create(name: 'Test collection');
+      await appdata.saveData(false);
+    });
+    appdata.settings['homeSections'] = [
+      for (final section in kHomeSections)
+        {
+          'id': section.id,
+          'visible': ['local', 'collections'].contains(section.id),
+          'showThumbnails': false,
+        },
+    ];
+    await openHome(tester);
+    expect(find.byType(SimpleComicTile), findsNothing);
+    expect(find.text('Local'), findsOneWidget);
+    expect(find.text('2'), findsOneWidget);
+    expect(find.byTooltip('Import'), findsOneWidget);
+    expect(find.text('Collections'), findsOneWidget);
+    expect(find.text('1'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'late and failed covers in a mixed-source collection keep rounded corners',
     (tester) async {

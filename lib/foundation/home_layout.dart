@@ -14,7 +14,14 @@ class HomeSectionMeta {
 
   final IconData icon;
 
-  const HomeSectionMeta(this.id, this.titleKey, this.icon);
+  final bool supportsThumbnails;
+
+  const HomeSectionMeta(
+    this.id,
+    this.titleKey,
+    this.icon, {
+    this.supportsThumbnails = false,
+  });
 }
 
 /// The canonical list of customizable home sections, in their default order.
@@ -23,15 +30,40 @@ class HomeSectionMeta {
 /// required for migration: [normalizeHomeLayout] appends any known section
 /// missing from a stored/synced config to the end, visible by default.
 const List<HomeSectionMeta> kHomeSections = [
-  HomeSectionMeta('history', 'History', Icons.history),
-  HomeSectionMeta('readLater', 'Read Later', Icons.watch_later_outlined),
-  HomeSectionMeta('translatedComics', 'Translation Library', Icons.translate),
-  HomeSectionMeta('local', 'Local', Icons.local_library_outlined),
+  HomeSectionMeta(
+    'history',
+    'History',
+    Icons.history,
+    supportsThumbnails: true,
+  ),
+  HomeSectionMeta(
+    'readLater',
+    'Read Later',
+    Icons.watch_later_outlined,
+    supportsThumbnails: true,
+  ),
+  HomeSectionMeta(
+    'translatedComics',
+    'Translation Library',
+    Icons.translate,
+    supportsThumbnails: true,
+  ),
+  HomeSectionMeta(
+    'local',
+    'Local',
+    Icons.local_library_outlined,
+    supportsThumbnails: true,
+  ),
   HomeSectionMeta('followUpdates', 'Follow Updates', Icons.dynamic_feed),
   HomeSectionMeta('comicSource', 'Comic Source', Icons.source_outlined),
   HomeSectionMeta('imageFavorites', 'Image Favorites', Icons.image_outlined),
   HomeSectionMeta('webdavLibrary', 'WebDAV Library', Icons.cloud_outlined),
-  HomeSectionMeta('collections', 'Collections', Icons.library_books_outlined),
+  HomeSectionMeta(
+    'collections',
+    'Collections',
+    Icons.library_books_outlined,
+    supportsThumbnails: true,
+  ),
 ];
 
 HomeSectionMeta? homeSectionMetaById(String id) {
@@ -41,18 +73,30 @@ HomeSectionMeta? homeSectionMetaById(String id) {
   return null;
 }
 
-/// A single entry in the persisted home layout: a section id plus whether it
-/// is currently shown.
+/// Hiding a section leaves its thumbnail preference intact.
 class HomeSectionConfig {
   final String id;
   final bool visible;
+  final bool showThumbnails;
 
-  const HomeSectionConfig(this.id, this.visible);
+  const HomeSectionConfig(this.id, this.visible, {this.showThumbnails = true});
 
-  Map<String, dynamic> toJson() => {'id': id, 'visible': visible};
+  HomeSectionConfig._fromStored(this.id, Map item)
+    : visible = item['visible'] != false,
+      showThumbnails = item['showThumbnails'] != false;
 
-  HomeSectionConfig copyWith({bool? visible}) =>
-      HomeSectionConfig(id, visible ?? this.visible);
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'visible': visible,
+    if (!showThumbnails) 'showThumbnails': false,
+  };
+
+  HomeSectionConfig copyWith({bool? visible, bool? showThumbnails}) =>
+      HomeSectionConfig(
+        id,
+        visible ?? this.visible,
+        showThumbnails: showThumbnails ?? this.showThumbnails,
+      );
 }
 
 /// The default layout: every known section, in [kHomeSections] order, visible.
@@ -78,7 +122,7 @@ List<HomeSectionConfig> normalizeHomeLayout() {
       var id = item['id'];
       if (id is! String || seen.contains(id)) continue;
       if (homeSectionMetaById(id) == null) continue;
-      result.add(HomeSectionConfig(id, item['visible'] != false));
+      result.add(HomeSectionConfig._fromStored(id, item));
       seen.add(id);
     }
   }
@@ -108,7 +152,7 @@ void saveHomeLayout(List<HomeSectionConfig> layout) {
       var id = item['id'];
       if (id is! String || known.contains(id)) continue;
       if (homeSectionMetaById(id) != null) continue;
-      preserved.add({'id': id, 'visible': item['visible'] != false});
+      preserved.add(HomeSectionConfig._fromStored(id, item).toJson());
     }
   }
   appdata.settings['homeSections'] = [
