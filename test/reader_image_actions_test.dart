@@ -1701,6 +1701,106 @@ void main() {
   );
 
   testWidgets(
+    'vertical local reader zooms to 5x, pans, scrolls and keeps the tap fixed',
+    (tester) => overrideIO(() async {
+      tester.view.physicalSize = const Size(400, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final comic = LocalComic(
+        id: comicId,
+        title: 'Reader zoom test',
+        subtitle: '',
+        tags: const [],
+        directory: '${temp.path}/reader-zoom',
+        chapters: chapters,
+        cover: 'cover.png',
+        comicType: ComicType.local,
+        downloadedChapters: const ['first', 'second'],
+        createdAt: DateTime.utc(2026),
+      );
+      for (final chapter in comic.downloadedChapters) {
+        final dir = Directory(comic.chapterDirectory(chapter));
+        dir.createSync(recursive: true);
+        for (var i = 0; i < 4; i++) {
+          File('${dir.path}/$i.png').writeAsBytesSync(imageBytes);
+        }
+      }
+      await drain(tester, () => LocalManager().add(comic));
+      final opened = await openReader(
+        tester,
+        mode: ReaderMode.continuousTopToBottom,
+        comicType: ComicType.local,
+        seamless: true,
+        initialPage: 2,
+      );
+      try {
+        Rect page() => imageRect(tester, 'first', 2);
+        final center = tester.getCenter(find.byType(Reader));
+        await tester.dragFrom(center, const Offset(0, -90));
+        await tester.pumpAndSettle();
+        final initial = page();
+        expect(initial.top, lessThan(0));
+        const point = Offset(280, 240);
+        final box = tester.renderObject<RenderBox>(imageFinder('first', 2));
+        final local = box.globalToLocal(point);
+        await doubleTap(tester, point);
+        expect(page().width / initial.width, closeTo(1.75, 0.01));
+        expect(box.localToGlobal(local), offsetMoreOrLessEquals(point));
+        await doubleTap(tester, point);
+        expect(page(), rectMoreOrLessEquals(initial));
+        expect(opened.history.page, 2);
+
+        final left = await tester.startGesture(center - const Offset(16, 0));
+        final right = await tester.startGesture(center + const Offset(16, 0));
+        await tester.pump();
+        for (final dx in [24.0, 32.0, 40.0, 80.0, 160.0, 190.0]) {
+          await left.moveTo(center - Offset(dx, 0));
+          await right.moveTo(center + Offset(dx, 0));
+          await tester.pump();
+        }
+        await left.up();
+        await right.up();
+        await tester.pumpAndSettle();
+        final zoomed = page();
+        expect(zoomed.width / initial.width, closeTo(5, 0.01));
+
+        await tester.dragFrom(center, const Offset(80, 0));
+        await tester.pumpAndSettle();
+        expect(page().left, greaterThan(zoomed.left));
+        final ScrollController scroll = opened.view.scrollController;
+        final beforeScroll = scroll.offset;
+        await tester.dragFrom(center, const Offset(0, -160));
+        await tester.pumpAndSettle();
+        expect(scroll.offset, greaterThan(beforeScroll));
+        expect(page().top, lessThan(zoomed.top));
+        expect(page().width, closeTo(zoomed.width, 1));
+
+        appdata.settings['enableTapToTurnPages'] = true;
+        Future<void> turn(double y) async {
+          await tester.pump(const Duration(milliseconds: 350));
+          await tester.tapAt(Offset(center.dx, y));
+          await tester.pump(const Duration(milliseconds: 250));
+          await tester.pumpAndSettle();
+        }
+
+        await turn(720);
+        expect(opened.history.page, 3);
+        expect(imageRect(tester, 'first', 3).top, closeTo(0, 1));
+        // The page fits before zooming but is taller than the visible area now.
+        appdata.settings['readerCenterPageOnTurn'] = true;
+        await turn(80);
+        expect(opened.history.page, 2);
+        expect(page().top, closeTo(0, 1));
+        expect(page().width, closeTo(zoomed.width, 1));
+      } finally {
+        await closeReader(tester, opened.history);
+        LocalManager().remove(comicId, ComicType.local);
+      }
+    }),
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgets(
     'zoomed spread targets its image and ignores it after a page turn',
     (tester) async {
       tester.view.physicalSize = const Size(900, 600);

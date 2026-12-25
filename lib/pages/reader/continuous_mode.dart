@@ -552,6 +552,7 @@ class _ContinuousModeState extends State<_ContinuousMode>
     final viewportLeadingGlobal = box.localToGlobal(Offset.zero);
     final vertical = reader.mode == ReaderMode.continuousTopToBottom;
     final probe = _readingLine(vertical ? box.size.height : box.size.width);
+    final scale = photoViewController.scale ?? 1.0;
 
     _ContinuousReaderEntry? current;
     var onComments = false;
@@ -575,15 +576,13 @@ class _ContinuousModeState extends State<_ContinuousMode>
       final itemBox = ctx.findRenderObject();
       if (itemBox is! RenderBox || !itemBox.attached) continue;
       final topLeft = itemBox.localToGlobal(Offset.zero);
+      final extent =
+          (vertical ? itemBox.size.height : itemBox.size.width) * scale;
       final start = vertical
           ? topLeft.dy - viewportLeadingGlobal.dy
           : _reverse
-          ? viewportLeadingGlobal.dx +
-                box.size.width -
-                topLeft.dx -
-                itemBox.size.width
+          ? viewportLeadingGlobal.dx + box.size.width - topLeft.dx - extent
           : topLeft.dx - viewportLeadingGlobal.dx;
-      final extent = vertical ? itemBox.size.height : itemBox.size.width;
       // The entry crossing the anchor line: starts at/above it and ends below.
       if (start <= probe && start + extent > probe) {
         onComments = entry.isSeparator;
@@ -1555,7 +1554,7 @@ class _ContinuousModeState extends State<_ContinuousMode>
         ),
         childSize: Size(width, height),
         minScale: 1.0,
-        maxScale: 2.5,
+        maxScale: _axis == Axis.vertical ? 5.0 : 2.5,
         strictScale: true,
         controller: photoViewController,
         onScaleUpdate: onScaleUpdate,
@@ -1595,17 +1594,11 @@ class _ContinuousModeState extends State<_ContinuousMode>
     if (ctx == null || selfBox is! RenderBox) return null;
     final itemBox = ctx.findRenderObject();
     if (itemBox is! RenderBox || !itemBox.attached) return null;
-    final vertical = reader.mode == ReaderMode.continuousTopToBottom;
-    final viewportLeading = selfBox.localToGlobal(Offset.zero);
-    final itemLeading = itemBox.localToGlobal(Offset.zero);
-    return vertical
-        ? itemLeading.dy - viewportLeading.dy
-        : _reverse
-        ? viewportLeading.dx +
-              selfBox.size.width -
-              itemLeading.dx -
-              itemBox.size.width
-        : itemLeading.dx - viewportLeading.dx;
+    // The list scrolls in unscaled pixels inside PhotoView.
+    final edge = _reverse ? selfBox.size.topRight(Offset.zero) : Offset.zero;
+    final local = itemBox.globalToLocal(selfBox.localToGlobal(edge));
+    if (_axis == Axis.vertical) return -local.dy;
+    return _reverse ? local.dx - itemBox.size.width : -local.dx;
   }
 
   /// Scrolls (animated or instant) so that (chapter,page) sits at the leading
@@ -1774,6 +1767,9 @@ class _ContinuousModeState extends State<_ContinuousMode>
     }
   }
 
+  double get _visiblePageHeight =>
+      reader.size.height / (photoViewController.scale ?? 1.0);
+
   /// Where the viewport's leading edge comes to rest relative to the target
   /// page's: half way down for the [lowerHalf] of a page turned by halves, and
   /// with [center] on, above it so a page — or the half of one — shorter than
@@ -1790,7 +1786,7 @@ class _ContinuousModeState extends State<_ContinuousMode>
     final halves = _turnsByHalves(ctx!, box);
     final stopExtent = halves ? box.size.height / 2 : box.size.height;
     var offset = halves && lowerHalf ? stopExtent : 0.0;
-    final viewExtent = reader.size.height;
+    final viewExtent = _visiblePageHeight;
     if (center && stopExtent < viewExtent) {
       offset -= (viewExtent - stopExtent) / 2;
     }
@@ -1801,7 +1797,7 @@ class _ContinuousModeState extends State<_ContinuousMode>
   /// and too tall for one screen, so a turn to the next page would skip the
   /// part of its lower half that never came into view.
   bool _turnsByHalves(BuildContext pageContext, RenderBox box) {
-    if (box.size.height <= reader.size.height) return false;
+    if (box.size.height <= _visiblePageHeight) return false;
     var split = false;
     void visit(Element element) {
       if (element is StatefulElement && element.state is _ComicImageState) {
@@ -1828,7 +1824,7 @@ class _ContinuousModeState extends State<_ContinuousMode>
     final box = ctx?.findRenderObject();
     final start = _offsetDeltaToEntry(entry.chapter, entry.page);
     if (box is! RenderBox || start == null) return false;
-    final viewExtent = reader.size.height;
+    final viewExtent = _visiblePageHeight;
     return isReadingLowerHalf(
       pageStart: start,
       pageExtent: box.size.height,
@@ -2062,17 +2058,17 @@ class _ContinuousModeState extends State<_ContinuousMode>
       }
       return;
     }
-    double target;
-    if (photoViewController.scale !=
-        photoViewController.getInitialScale?.call()) {
-      target = photoViewController.getInitialScale!.call()!;
-    } else {
-      target = photoViewController.getInitialScale!.call()! * 1.75;
-    }
-    var size = MediaQuery.sizeOf(context);
+    final initialScale = photoViewController.getInitialScale?.call();
+    if (initialScale == null) return;
+    const zoomFactor = 1.75;
+    final zoomIn = photoViewController.scale == initialScale;
+    final target = zoomIn ? initialScale * zoomFactor : initialScale;
+    final box = context.findRenderObject() as RenderBox;
+    // Cancel the displacement caused by scaling around the viewport center.
+    final toCenter = box.size.center(Offset.zero) - box.globalToLocal(location);
     photoViewController.animateScale?.call(
       target,
-      Offset(size.width / 2 - location.dx, size.height / 2 - location.dy),
+      zoomIn ? toCenter * (zoomFactor - 1) : Offset.zero,
     );
     onScaleUpdate(target);
   }
