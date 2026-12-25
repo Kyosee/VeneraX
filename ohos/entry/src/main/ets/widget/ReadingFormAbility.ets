@@ -14,9 +14,12 @@ export default class ReadingFormAbility extends FormExtensionAbility {
     // Some runtimes pass the location but omit its FormParam constant.
     const locationKey = formInfo.FormParam.FORM_LOCATION_KEY ?? 'ohos.extra.param.key.form_location';
     const location = want.parameters?.[locationKey];
-    const preview = this.isPreviewLocation(location) || want.parameters?.[formInfo.FormParam.TEMPORARY_KEY] === true;
-    try { store.register(id, typeof size === 'number' ? size : 2, kind, preview); } catch (_) {}
-    const binding = store.binding(id, preview);
+    const gallery = this.isPreviewLocation(location);
+    const temporary = want.parameters?.[formInfo.FormParam.TEMPORARY_KEY] === true;
+    let registered = false;
+    try { registered = store.register(id, typeof size === 'number' ? size : 2, kind, gallery, temporary); } catch (_) {}
+    // A reused ID may still refer to a different location if registration failed.
+    const binding = store.binding(registered ? id : undefined, gallery || temporary);
     this.initialImages.get(id)?.close();
     this.initialImages.set(id, binding);
     // Keep descriptors alive until the framework has consumed the return data.
@@ -29,12 +32,12 @@ export default class ReadingFormAbility extends FormExtensionAbility {
   }
 
   onFormLocationChanged(id: string, location: formInfo.FormLocation): void {
-    new ReadingWidgetStore(this.context.filesDir).setPreview(id, this.isPreviewLocation(location));
+    new ReadingWidgetStore(this.context.filesDir).setGallery(id, this.isPreviewLocation(location));
     this.onUpdateForm(id);
   }
 
   onCastToNormalForm(id: string): void {
-    new ReadingWidgetStore(this.context.filesDir).setPreview(id, false);
+    new ReadingWidgetStore(this.context.filesDir).setGallery(id, false);
     this.onUpdateForm(id);
   }
 

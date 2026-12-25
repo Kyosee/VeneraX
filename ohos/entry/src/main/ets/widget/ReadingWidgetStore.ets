@@ -15,22 +15,26 @@ class ReadingForm {
   dimension: number;
   kind: string;
   preview: boolean;
-  constructor(id: string, dimension: number, kind: string, preview: boolean = false) {
+  gallery: boolean;
+  constructor(id: string, dimension: number, kind: string, preview: boolean, gallery: boolean) {
     this.id = id;
     this.dimension = dimension;
     this.kind = kind;
     this.preview = preview;
+    this.gallery = gallery;
   }
 }
 
 export class ReadingWidgetBinding {
   data: formBindingData.FormBindingData;
   hasContent: boolean;
+  preview: boolean;
   private files: fs.File[];
 
   constructor(data: ReadingWidgetData, files: fs.File[]) {
     this.files = files;
     this.hasContent = data.items.length > 0;
+    this.preview = data.preview;
     this.data = formBindingData.createFormBindingData(data);
   }
 
@@ -84,20 +88,23 @@ export class ReadingWidgetStore {
     return this.forms().some((form: ReadingForm) => !form.preview && (kind === undefined || form.kind === kind));
   }
 
-  register(id: string, dimension: number, kind?: string, preview?: boolean): void {
-    if (!/^-?\d+$/.test(id)) return;
+  register(id: string, dimension: number, kind?: string, gallery?: boolean, temporary: boolean = false): boolean {
+    if (!/^-?\d+$/.test(id)) return false;
     const forms = this.forms();
     const existing = forms.find((form: ReadingForm) => form.id === id);
     const selected = kind ?? existing?.kind ?? 'history';
-    if (!isReadingWidgetKind(selected)) return;
+    if (!isReadingWidgetKind(selected)) return false;
     const retained = forms.filter((form: ReadingForm) => form.id !== id);
-    retained.push(new ReadingForm(id, dimension, selected, preview ?? existing?.preview ?? false));
+    // Resizing preserves the location. A temporary form alone need not be a gallery.
+    const preview = gallery === undefined ? existing?.preview ?? false : gallery || temporary;
+    retained.push(new ReadingForm(id, dimension, selected, preview, gallery ?? existing?.gallery ?? false));
     this.write('reading_widget_forms.json', JSON.stringify(retained));
+    return true;
   }
 
-  setPreview(id: string, preview: boolean): void {
+  setGallery(id: string, gallery: boolean): void {
     const form = this.forms().find((item: ReadingForm) => item.id === id);
-    if (form !== undefined) this.register(id, form.dimension, form.kind, preview);
+    if (form !== undefined) this.register(id, form.dimension, form.kind, gallery);
   }
 
   remove(id: string): void {
@@ -112,26 +119,26 @@ export class ReadingWidgetStore {
     } catch (_) { return false; }
   }
 
-  binding(id: string, preview: boolean = false): ReadingWidgetBinding {
+  binding(id: string | undefined, preview: boolean = false): ReadingWidgetBinding {
     let snapshot = new ReadingWidgetData();
-    const form = this.forms().find((item: ReadingForm) => item.id === id);
-    const kind = form?.kind ?? 'history';
-    if (preview || form?.preview) {
-      snapshot.preview = true;
-      snapshot.kind = kind;
-      snapshot.dimension = form?.dimension ?? 2;
+    const form = id === undefined ? undefined : this.forms().find((item: ReadingForm) => item.id === id);
+    if (form === undefined) {
+      snapshot.preview = preview;
       return new ReadingWidgetBinding(snapshot, []);
     }
-    if (form === undefined) return new ReadingWidgetBinding(snapshot, []);
+    const kind = form.kind;
+    const isPreview = preview || form.preview === true;
     try {
       // Settings may persist before Dart clears the last public snapshot.
-      if (this.contentAllowed()) {
-        snapshot = parseReadingWidgetData(fs.readTextSync(`${this.filesDir}/reading_widget_${kind}.json`));
+      if ((!isPreview || form.gallery === true) && this.contentAllowed()) {
+        const saved = parseReadingWidgetData(fs.readTextSync(`${this.filesDir}/reading_widget_${kind}.json`));
+        if (!isPreview || (saved.kind === kind && !saved.locked && saved.items.length > 0)) snapshot = saved;
       }
     } catch (_) {}
+    snapshot.preview = isPreview;
     snapshot.kind = kind;
     snapshot.uri = `venerax://reading-widget/${kind}`;
-    snapshot.dimension = form?.dimension ?? 2;
+    snapshot.dimension = form.dimension ?? 2;
     snapshot.items = snapshot.items.slice(0, snapshot.dimension === 4 ? 5 : snapshot.dimension === 3 ? 3 : 1);
     const files: fs.File[] = [];
     snapshot.items.forEach((item) => {
@@ -165,8 +172,11 @@ export class ReadingWidgetStore {
       binding.close();
     }
     // The UI and extension processes may finish updates in a different order.
-    if (binding.hasContent && (this.forms().find((form: ReadingForm) => form.id === id)?.preview ||
-      !this.contentAllowed())) await this.update(id);
+    if (!binding.hasContent) return;
+    const current = this.forms().find((form: ReadingForm) => form.id === id);
+    const changedLocation = current !== undefined &&
+      ((current.preview === true) !== binding.preview || (current.preview && !current.gallery));
+    if (changedLocation || !this.contentAllowed()) await this.update(id);
   }
 
   async updateAll(kind?: string): Promise<void> {

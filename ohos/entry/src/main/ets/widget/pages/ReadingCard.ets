@@ -15,6 +15,7 @@ struct ReadingCard {
   @LocalStorageProp('dimension') private dimension: number = 2;
 
   private open(uri: string): void {
+    if (this.preview) return;
     postCardAction(this, {
       action: 'router',
       abilityName: 'EntryAbility',
@@ -81,7 +82,7 @@ struct ReadingCard {
   }
 
   build() {
-    if (this.preview) {
+    if (this.preview && this.items.length === 0) {
       Image(this.dimension === 4 ? $r('app.media.reading_widget_preview_large') :
         this.dimension === 3 ? $r('app.media.reading_widget_preview_medium') : $r('app.media.reading_widget_preview_small'))
         .width('100%').height('100%').objectFit(ImageFit.Fill)

@@ -239,6 +239,7 @@ test('a restarted form hides a stale snapshot when the persisted app lock is ena
 test('missing or unreadable privacy settings never expose the persisted snapshot', () => {
   const h = harness();
   const store = new h.context.ReadingWidgetStore('/private');
+  store.register('26', 2);
   store.save(snapshot(1));
   for (const value of [undefined, '{invalid', '{}', '{"settings":{}}']) {
     if (value === undefined) h.contents.delete('/private/appdata.json');
@@ -305,25 +306,56 @@ test('an interrupted lock and unlock cannot resurrect another card kind', () => 
   ability.onStop();
 });
 
-test('gallery forms never receive personal data, including after process restart and background updates', async () => {
+test('the gallery previews each card and size without counting it as a desktop widget', () => {
+  const h = harness();
+  const store = new h.context.ReadingWidgetStore('/private');
+  const ability = new h.context.ReadingFormAbility();
+  h.contents.set('/private/reading_widget_covers/cover-0.png', 'image');
+  for (const kind of ['history', 'following', 'updates', 'local']) {
+    store.save(snapshot(5, kind));
+    for (const [size, count] of [[2, 1], [3, 3], [4, 5]]) {
+      const data = ability.onAddForm({ parameters: {
+        id: '42', name: 'reading_' + kind, location: 2, temporary: true, size,
+      } }).data;
+      assert.equal(data.preview, true);
+      assert.equal(data.kind, kind);
+      assert.equal(data.items.length, count);
+      assert.equal(data.items[0].title, 'Book 0');
+      assert.equal(data.items[0].progress, 'Chapter 2 · Page 7');
+      assert.equal(data.items[0].image, 'memory://cover-0.png');
+      assert.ok(h.handles.has(data.formImages['cover-0.png']));
+      assert.equal(h.handles.size, 1);
+      assert.equal(store.hasWidgets(), false);
+    }
+  }
+  ability.onRemoveForm('42');
+  assert.equal(h.handles.size, 0);
+});
+
+test('gallery forms refresh after restart, resize and move between the gallery and desktop', async () => {
   const h = harness();
   const store = new h.context.ReadingWidgetStore('/private');
   store.save(snapshot());
-  h.contents.set('/private/reading_widget_covers/cover-0.png', 'image');
   const ability = new h.context.ReadingFormAbility();
   for (const location of [1, 2, 4, 5]) {
     const data = ability.onAddForm({ parameters: { id: String(location), size: 3, name: 'reading_history', location } }).data;
     assert.equal(data.preview, true);
     assert.equal(data.dimension, 3);
-    assert.deepEqual(copy(data.items), []);
+    assert.equal(data.items.length, 3);
   }
-  assert.equal(h.handles.size, 0);
   assert.equal(store.hasWidgets(), false);
-  await new h.context.ReadingWidgetStore('/private').updateAll();
-  assert.ok(h.updates.every(update => update.data.preview && update.data.items.length === 0));
+  const next = JSON.parse(snapshot());
+  next.items[0].progress = 'Page 8';
+  const service = new h.context.ReadingWidgetService('/private');
+  const result = h.call(service, 'update', JSON.stringify(next));
+  await flush();
+  assert.deepEqual(result, [{ success: null }]);
+  assert.equal(h.updates.length, 4);
+  assert.ok(h.updates.every(update => update.data.preview && update.data.items[0].progress === 'Page 8'));
   ability.onSizeChanged('2', 4, {});
   await flush();
   assert.equal(h.updates.at(-1).data.preview, true);
+  assert.equal(h.updates.at(-1).data.items.length, 5);
   ability.onFormLocationChanged('2', 0);
   await flush();
   assert.equal(h.updates.at(-1).data.preview, false);
@@ -331,7 +363,9 @@ test('gallery forms never receive personal data, including after process restart
   assert.equal(store.hasWidgets(), true);
   ability.onFormLocationChanged('2', 2);
   await flush();
-  assert.equal(h.updates.at(-1).data.items.length, 0);
+  assert.equal(h.updates.at(-1).data.items.length, 5);
+  assert.equal(h.updates.at(-1).data.preview, true);
+  assert.equal(store.hasWidgets(), false);
   ability.onStop();
   assert.equal(h.handles.size, 0);
 });
@@ -347,7 +381,7 @@ test('gallery detection works when the runtime omits the location enum constant'
     'ohos.extra.param.key.form_location': 2,
   } }).data;
   assert.equal(data.preview, true);
-  assert.deepEqual(copy(data.items), []);
+  assert.equal(data.items.length, 3);
   assert.equal(store.hasWidgets(), false);
   ability.onStop();
 });
@@ -357,11 +391,123 @@ test('temporary previews become real cards only after casting and still obey app
   const store = new h.context.ReadingWidgetStore('/private');
   store.save(snapshot());
   const ability = new h.context.ReadingFormAbility();
-  assert.equal(ability.onAddForm({ parameters: { id: '45', size: 2, temporary: true } }).data.preview, true);
+  const data = ability.onAddForm({ parameters: { id: '45', size: 2, temporary: true } }).data;
+  assert.equal(data.preview, true);
+  assert.deepEqual(data.items, []);
+  await store.updateAll();
+  assert.deepEqual(h.updates.at(-1).data.items, []);
   h.contents.delete('/private/appdata.json');
   ability.onCastToNormalForm('45');
   await flush();
   assert.equal(h.updates.at(-1).data.preview, false);
   assert.equal(h.updates.at(-1).data.items.length, 0);
   ability.onStop();
+});
+
+test('legacy previews and reused IDs need a confirmed gallery location to show content', async () => {
+  const h = harness();
+  const store = new h.context.ReadingWidgetStore('/private');
+  store.save(snapshot());
+  h.contents.set('/private/reading_widget_forms.json', JSON.stringify([
+    { id: '47', dimension: 2, kind: 'history', preview: true },
+  ]));
+  const ability = new h.context.ReadingFormAbility();
+  ability.onSizeChanged('47', 3, {});
+  await flush();
+  assert.deepEqual(h.updates.at(-1).data.items, []);
+  ability.onFormLocationChanged('47', 2);
+  await flush();
+  assert.equal(h.updates.at(-1).data.items.length, 3);
+  h.context.fs.renameSync = () => { throw new Error('Unable to register the new form'); };
+  const data = ability.onAddForm({ parameters: { id: '47', temporary: true, location: 6 } }).data;
+  assert.equal(data.preview, true);
+  assert.deepEqual(data.items, []);
+  ability.onStop();
+});
+
+test('a late gallery refresh cannot put a newly added desktop widget back in preview mode', async () => {
+  const h = harness();
+  const store = new h.context.ReadingWidgetStore('/private');
+  store.save(snapshot());
+  const ability = new h.context.ReadingFormAbility();
+  ability.onAddForm({ parameters: { id: '50', size: 3, location: 2, temporary: true } });
+  let release;
+  h.setUpdateHandler(() => new Promise(resolve => { release = resolve; }));
+  const pending = store.update('50');
+  h.setUpdateHandler(async () => {});
+  ability.onCastToNormalForm('50');
+  await flush();
+  release();
+  await pending;
+  assert.deepEqual(h.updates.map(update => update.data.preview), [true, false, false]);
+  assert.equal(h.updates.at(-1).data.items.length, 3);
+  assert.equal(store.hasWidgets(), true);
+  ability.onStop();
+});
+
+test('gallery previews fall back to samples when empty, locked or missing privacy data', () => {
+  const h = harness();
+  const store = new h.context.ReadingWidgetStore('/private');
+  const ability = new h.context.ReadingFormAbility();
+  h.contents.set('/private/reading_widget_covers/cover-0.png', 'image');
+  const checkSample = () => {
+    const data = ability.onAddForm({ parameters: { id: '48', size: 3, location: 2 } }).data;
+    assert.equal(data.preview, true);
+    assert.deepEqual(data.items, []);
+    assert.deepEqual(data.formImages, {});
+    assert.equal(data.title, '');
+    assert.equal(h.handles.size, 0);
+  };
+  checkSample();
+  store.save(snapshot(0));
+  checkSample();
+  store.save(snapshot());
+  const file = '/private/reading_widget_history.json';
+  for (const value of ['{bad', JSON.stringify({ ...JSON.parse(snapshot()), locked: true }), snapshot(1, 'local')]) {
+    h.contents.set(file, value);
+    checkSample();
+  }
+  store.save(snapshot());
+  for (const value of ['true', 'invalid', undefined]) {
+    if (value === undefined) h.contents.delete('/private/reading_widget_privacy.json');
+    else h.contents.set('/private/reading_widget_privacy.json', value);
+    checkSample();
+  }
+  store.save(snapshot());
+  for (const value of ['{"settings":{"authorizationRequired":true}}', '{}', '{invalid', undefined]) {
+    if (value === undefined) h.contents.delete('/private/appdata.json');
+    else h.contents.set('/private/appdata.json', value);
+    checkSample();
+  }
+  ability.onStop();
+});
+
+async function lockDuringGalleryRefresh(dropRegistration) {
+  const h = harness();
+  const store = new h.context.ReadingWidgetStore('/private');
+  store.save(snapshot(1));
+  const ability = new h.context.ReadingFormAbility();
+  ability.onAddForm({ parameters: { id: '49', size: 2, location: 2 } });
+  h.contents.set('/private/reading_widget_covers/cover-0.png', 'image');
+  let release;
+  h.setUpdateHandler(() => new Promise(resolve => { release = resolve; }));
+  const pending = store.update('49');
+  assert.equal(h.updates[0].data.items.length, 1);
+  assert.equal(h.handles.size, 1);
+  h.contents.set('/private/appdata.json', '{"settings":{"authorizationRequired":true}}');
+  if (dropRegistration) h.contents.delete('/private/reading_widget_forms.json');
+  h.setUpdateHandler(async () => {});
+  release();
+  await pending;
+  assert.equal(h.updates.length, 2);
+  if (!dropRegistration) assert.equal(h.updates[1].data.preview, true);
+  assert.deepEqual(h.updates[1].data.items, []);
+  assert.deepEqual(h.updates[1].data.formImages, {});
+  assert.equal(h.handles.size, 0);
+  ability.onStop();
+}
+
+test('locking during a gallery refresh replaces the late result and releases its covers', async () => {
+  await lockDuringGalleryRefresh(false);
+  await lockDuringGalleryRefresh(true);
 });
