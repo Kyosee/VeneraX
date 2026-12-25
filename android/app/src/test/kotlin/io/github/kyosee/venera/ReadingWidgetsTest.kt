@@ -2,8 +2,11 @@ package io.github.kyosee.venera
 
 import android.appwidget.AppWidgetManager
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.drawable.BitmapDrawable
 import android.os.Bundle
 import android.view.View
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.RemoteViews
 import io.flutter.plugin.common.BinaryMessenger
@@ -36,17 +39,24 @@ class ReadingWidgetsTest {
         File(context.filesDir, "appdata.json").writeText("{\"settings\":{\"authorizationRequired\":false}}")
     }
 
-    private fun render(height: Int, covers: Boolean = false, data: ReadingWidgetSnapshot = snapshot): View {
+    private fun render(
+        height: Int, covers: Boolean = false, data: ReadingWidgetSnapshot = snapshot, width: Int = 320,
+    ): View {
         val manager = mock(AppWidgetManager::class.java)
         val options = Bundle().apply {
-            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 320)
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, width)
             putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, height)
         }
         `when`(manager.getAppWidgetOptions(anyInt())).thenReturn(options)
         ReadingWidgets.render(context, manager, 1, covers, data)
         val captor = ArgumentCaptor.forClass(RemoteViews::class.java)
         verify(manager).updateAppWidget(eq(1), captor.capture())
-        return captor.value.apply(context, null)
+        val view = captor.value.apply(context, null)
+        val density = context.resources.displayMetrics.density
+        fun spec(dp: Int) = View.MeasureSpec.makeMeasureSpec((dp * density).toInt(), View.MeasureSpec.EXACTLY)
+        view.measure(spec(width), spec(height))
+        view.layout(0, 0, view.measuredWidth, view.measuredHeight)
+        return view
     }
 
     @Test
@@ -55,10 +65,6 @@ class ReadingWidgetsTest {
             val view = render(height)
             val items = view.findViewById<LinearLayout>(R.id.reading_widget_items)
             assertEquals(count, items.childCount)
-            val density = context.resources.displayMetrics.density
-            view.measure(View.MeasureSpec.makeMeasureSpec((320 * density).toInt(), View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec((height * density).toInt(), View.MeasureSpec.EXACTLY))
-            view.layout(0, 0, view.measuredWidth, view.measuredHeight)
             assertTrue("Rows fit within the card", items.bottom <= view.height - view.paddingBottom)
         }
     }
@@ -66,6 +72,42 @@ class ReadingWidgetsTest {
     @Test
     fun wideCoverCardShowsThreeBooks() {
         assertEquals(3, render(300, covers = true).findViewById<LinearLayout>(R.id.reading_widget_items).childCount)
+    }
+
+    @Test
+    @Config(sdk = [28, 31])
+    fun portraitCoversKeepTheirSizeWhenBooksAreMissing() {
+        val file = File(context.cacheDir, "portrait.png")
+        val bitmap = Bitmap.createBitmap(144, 200, Bitmap.Config.ARGB_8888)
+        file.outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+        bitmap.recycle()
+        for ((width, height) in listOf(160 to 160, 240 to 300, 320 to 180, 360 to 320)) {
+            for (path in listOf(file.path, "")) {
+                var firstSize: Pair<Int, Int>? = null
+                for (count in 1..3) {
+                    val books = snapshot.items.take(count).mapIndexed { i, book ->
+                        book.copy(coverPath = path, badge = if (i == 0) "" else "New chapters", pageProgress = 50)
+                    }
+                    val view = render(height, true, snapshot.copy(items = books), width)
+                    val items = view.findViewById<LinearLayout>(R.id.reading_widget_items)
+                    assertEquals(minOf(count, if (width >= 300) 3 else 2), items.childCount)
+                    assertTrue(items.bottom <= view.height - view.paddingBottom)
+                    for (i in 0 until items.childCount) {
+                        val item = items.getChildAt(i)
+                        val image = item.findViewById<ImageView>(R.id.reading_widget_image)
+                        val size = image.width to image.height
+                        val frame = item.findViewById<View>(R.id.reading_widget_cover_frame)
+                        if (path.isNotEmpty()) assertTrue(image.drawable is BitmapDrawable)
+                        assertEquals(item.width / 2.0, frame.left + image.left + image.width / 2.0, 1.0)
+                        assertTrue("Card ${width}x$height with $count books: $size", image.width in 1 until image.height)
+                        assertTrue(image.width <= item.width)
+                        assertEquals(ImageView.ScaleType.FIT_CENTER, image.scaleType)
+                        if (firstSize == null) firstSize = size
+                        assertEquals(firstSize, size)
+                    }
+                }
+            }
+        }
     }
 
     @Test

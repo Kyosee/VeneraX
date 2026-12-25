@@ -111,13 +111,18 @@ private struct ReadingWidgetView: View {
                     .frame(maxHeight: .infinity, alignment: .center)
             } else if family == .systemMedium {
                 GeometryReader { geometry in
+                    let coverRatio: CGFloat = 0.72
+                    // Reserve space for all three covers even when fewer books are available.
+                    let columnWidth = max(0, (geometry.size.width - 2 * 12) / 3)
+                    let coverHeight = min(max(24, geometry.size.height - 44), columnWidth / coverRatio)
                     HStack(alignment: .top, spacing: 12) {
                         ForEach(Array(data.items.prefix(3).enumerated()), id: \.offset) { _, book in
                             Link(destination: data.kind.itemURL(book) ?? data.kind.headerURL) {
                                 VStack(alignment: .leading, spacing: 4) {
                                     ReadingWidgetCover(path: book.coverPath, preview: entry.isPreview)
-                                        .frame(height: max(24, geometry.size.height - 44))
+                                        .frame(width: coverHeight * coverRatio, height: coverHeight)
                                         .clipShape(RoundedRectangle(cornerRadius: 6))
+                                        .frame(maxWidth: .infinity)
                                     Text(book.title).font(.caption.weight(.semibold)).lineLimit(1)
                                     progress(book)
                                 }.frame(maxWidth: .infinity, alignment: .leading)

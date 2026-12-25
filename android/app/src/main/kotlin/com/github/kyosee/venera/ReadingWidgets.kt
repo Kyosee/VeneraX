@@ -86,6 +86,7 @@ object ReadingWidgets {
     private const val SNAPSHOT = "snapshot"
     private const val MAX_ITEMS = 6
     private const val MAX_IMAGE_SIZE = 256
+    private const val COVER_ASPECT_RATIO = 0.72f
 
     fun register(context: Context, messenger: BinaryMessenger) {
         val appContext = context.applicationContext
@@ -236,8 +237,12 @@ object ReadingWidgets {
         val count = if (covers) (if (width >= 300) 3 else 2)
             else ((height - 32 - headerHeight) / rowHeight).coerceIn(1, MAX_ITEMS)
         val coverTextHeight = ceil((16 * titleLines + 13 + if (showSource) 12 else 0) * fontScale + 20).toInt()
-        val coverHeight = minOf(180, ((width - 24 - count * 8) / count.toFloat() / 0.72f).toInt(), height - 32 - headerHeight - coverTextHeight)
-            .coerceAtLeast(28)
+        val coverHeight = minOf(
+            180,
+            ((width - 24 - count * 8) / count.toFloat() / COVER_ASPECT_RATIO).toInt(),
+            height - 32 - headerHeight - coverTextHeight,
+        ).coerceAtLeast(28)
+        val coverWidth = coverHeight * COVER_ASPECT_RATIO
         views.setViewVisibility(R.id.reading_widget_subtitle, if (showSubtitle) View.VISIBLE else View.GONE)
         visible.items.take(count).forEach { item ->
             val child = RemoteViews(
@@ -256,11 +261,14 @@ object ReadingWidgets {
             child.setViewVisibility(R.id.reading_widget_item_bar, if (item.pageProgress >= 0) View.VISIBLE else View.GONE)
             child.setProgressBar(R.id.reading_widget_item_bar, 100, item.pageProgress.coerceAtLeast(0), false)
             if (covers) {
-                // Bound the artwork independently from the launcher's tall widget canvas.
-                child.setInt(R.id.reading_widget_image, "setMaxHeight", (coverHeight * context.resources.displayMetrics.density).toInt())
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    child.setViewLayoutWidth(R.id.reading_widget_cover_frame, coverHeight * 0.72f, TypedValue.COMPLEX_UNIT_DIP)
+                    child.setViewLayoutWidth(R.id.reading_widget_cover_frame, coverWidth, TypedValue.COMPLEX_UNIT_DIP)
                     child.setViewLayoutHeight(R.id.reading_widget_image, coverHeight.toFloat(), TypedValue.COMPLEX_UNIT_DIP)
+                } else {
+                    // Older RemoteViews can only bound a wrap-content image.
+                    val density = context.resources.displayMetrics.density
+                    child.setInt(R.id.reading_widget_image, "setMaxWidth", (coverWidth * density).toInt())
+                    child.setInt(R.id.reading_widget_image, "setMaxHeight", (coverHeight * density).toInt())
                 }
             }
             child.setContentDescription(

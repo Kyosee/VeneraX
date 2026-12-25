@@ -122,10 +122,12 @@ struct ReadingCard {
           Row({ space: 12 }) {
             ForEach(this.items.slice(0, 3), (item: ReadingWidgetItem) => {
               Column({ space: 5 }) {
-                Image(item.image.length > 0 ? item.image : $r('app.media.reading_widget_placeholder'))
-                  .width('100%').layoutWeight(1).objectFit(ImageFit.Cover).borderRadius(8)
-                  .backgroundColor($r('app.color.reading_widget_placeholder'))
-                  .accessibilityText(item.title)
+                Stack() {
+                  Image(item.image.length > 0 ? item.image : $r('app.media.reading_widget_placeholder'))
+                    .height('100%').aspectRatio(0.72).objectFit(ImageFit.Cover).borderRadius(8)
+                    .backgroundColor($r('app.color.reading_widget_placeholder'))
+                    .accessibilityText(item.title)
+                }.width('100%').layoutWeight(1)
                 Text(item.title).fontSize(12).fontWeight(FontWeight.Medium).maxLines(1)
                   .textOverflow({ overflow: TextOverflow.Ellipsis })
                   .fontColor($r('app.color.reading_widget_text')).width('100%')
