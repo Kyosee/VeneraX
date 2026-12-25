@@ -57,6 +57,8 @@ class RunnerTests: XCTestCase {
     try store.update(snapshot(.history, cover: cover.path), sourceDirectory: source)
     try store.update(snapshot(.following, cover: cover.path), sourceDirectory: source)
     let relative = store.load(.history).items[0].coverPath
+    let gallery = ReadingWidgetEntry.current(.history, isPreview: true, store: store)
+    XCTAssertEqual(gallery.forDisplay(store: store).snapshot.items.first?.coverPath, relative)
     let shared = try XCTUnwrap(store.coverURL(relative))
     XCTAssertEqual(try Data(contentsOf: shared), png)
     try store.update(.empty(.history, locked: false), sourceDirectory: source)
@@ -122,12 +124,77 @@ class RunnerTests: XCTestCase {
     XCTAssertTrue(try ReadingWidgetStore(container: expected).isLocked)
   }
 
-  func testPreviewsContainOnlySyntheticItemsWithoutFilePaths() {
+  func testPlaceholdersContainOnlySyntheticItemsWithoutFilePaths() {
     for kind in ReadingWidgetKind.allCases {
-      let preview = ReadingWidgetSnapshot.preview(kind)
+      let placeholder = ReadingWidgetEntry.placeholder(kind)
+      XCTAssertTrue(placeholder.isSample)
+      let preview = placeholder.snapshot
       XCTAssertFalse(preview.locked)
       XCTAssertEqual(preview.items.count, 6)
       XCTAssertTrue(preview.items.allSatisfy { $0.id.hasPrefix("preview-") && $0.coverPath.isEmpty && $0.type == 0 })
     }
+  }
+
+  func testGalleryUsesCurrentBooksAndProgressWithoutExposingItemLinks() throws {
+    for kind in ReadingWidgetKind.allCases {
+      try store.update(snapshot(kind), sourceDirectory: source)
+      let entry = ReadingWidgetEntry.current(kind, isPreview: true, store: store)
+      let display = entry.forDisplay(store: store)
+      XCTAssertFalse(display.isSample)
+      XCTAssertEqual(display.snapshot.kind, kind)
+      let book = try XCTUnwrap(display.snapshot.items.first)
+      XCTAssertEqual(book.title, "Book")
+      XCTAssertEqual(book.progress, "Page 3")
+      XCTAssertNil(display.itemURL(book))
+      let desktop = ReadingWidgetEntry.current(kind, isPreview: false, store: store)
+      XCTAssertEqual(desktop.itemURL(book), kind.itemURL(book))
+      XCTAssertTrue(ReadingWidgetEntry.placeholder(kind).forDisplay(store: store).isSample)
+    }
+  }
+
+  func testGalleryFallsBackWithoutDataOrAccessAndKeepsDesktopEmpty() throws {
+    XCTAssertTrue(ReadingWidgetEntry.current(.history, isPreview: true, store: nil).isSample)
+    try store.update(.empty(.history, locked: false), sourceDirectory: source)
+    XCTAssertTrue(ReadingWidgetEntry.current(.history, isPreview: true, store: store).isSample)
+    let desktop = ReadingWidgetEntry.current(.history, isPreview: false, store: store).forDisplay(store: store)
+    XCTAssertFalse(desktop.isSample)
+    XCTAssertFalse(desktop.snapshot.locked)
+    XCTAssertTrue(desktop.snapshot.items.isEmpty)
+    try Data("invalid".utf8).write(to: store.container.appendingPathComponent("widget_history.json"))
+    XCTAssertTrue(ReadingWidgetEntry.current(.history, isPreview: true, store: store).isSample)
+  }
+
+  func testRenderingRechecksPrivacyAfterWidgetKitTakesASnapshot() throws {
+    try store.update(snapshot(.following), sourceDirectory: source)
+    let gallery = ReadingWidgetEntry.current(.following, isPreview: true, store: store)
+    let desktop = ReadingWidgetEntry.current(.following, isPreview: false, store: store)
+    XCTAssertFalse(gallery.isSample)
+    XCTAssertTrue(gallery.forDisplay(store: nil).isSample)
+    try Data("invalid".utf8).write(to: store.container.appendingPathComponent("widget_privacy.json"))
+    XCTAssertTrue(gallery.forDisplay(store: store).isSample)
+    try store.update(snapshot(.history, locked: true), sourceDirectory: source)
+    let hidden = gallery.forDisplay(store: store)
+    XCTAssertTrue(hidden.isSample)
+    XCTAssertTrue(hidden.snapshot.items.allSatisfy { $0.coverPath.isEmpty && $0.id.hasPrefix("preview-") })
+    XCTAssertTrue(ReadingWidgetEntry.current(.following, isPreview: true, store: store).isSample)
+    let locked = desktop.forDisplay(store: store)
+    XCTAssertFalse(locked.isSample)
+    XCTAssertTrue(locked.snapshot.locked)
+    XCTAssertTrue(locked.snapshot.items.isEmpty)
+    // Unlocking with another kind must not revive the cached gallery entry.
+    try store.update(snapshot(.history), sourceDirectory: source)
+    XCTAssertFalse(store.isLocked)
+    XCTAssertTrue(gallery.forDisplay(store: store).isSample)
+  }
+
+  func testGalleryRechecksTheLocalSnapshotWhenRendering() throws {
+    try store.update(snapshot(.local), sourceDirectory: source)
+    let gallery = ReadingWidgetEntry.current(.local, isPreview: true, store: store)
+    var updated = snapshot(.local)
+    updated.items[0].pageProgress = 72
+    try store.update(updated, sourceDirectory: source)
+    XCTAssertEqual(gallery.forDisplay(store: store).snapshot.items.first?.pageProgress, 72)
+    try FileManager.default.removeItem(at: store.container.appendingPathComponent("widget_local.json"))
+    XCTAssertTrue(gallery.forDisplay(store: store).isSample)
   }
 }

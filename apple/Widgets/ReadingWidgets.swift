@@ -32,34 +32,37 @@ private struct ReadingWidget: Widget {
     }
 }
 
-private struct ReadingWidgetEntry: TimelineEntry {
-    let date: Date
-    let snapshot: ReadingWidgetSnapshot
-    var isPreview: Bool = false
-}
+extension ReadingWidgetEntry: TimelineEntry {}
 
 private struct ReadingWidgetProvider: TimelineProvider {
     let kind: ReadingWidgetKind
 
     func placeholder(in context: Context) -> ReadingWidgetEntry {
-        ReadingWidgetEntry(date: Date(), snapshot: .preview(kind), isPreview: true)
+        .placeholder(kind)
     }
 
     func getSnapshot(in context: Context, completion: @escaping (ReadingWidgetEntry) -> Void) {
-        completion(context.isPreview ? placeholder(in: context) : currentEntry())
+        completion(currentEntry(isPreview: context.isPreview))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<ReadingWidgetEntry>) -> Void) {
         completion(Timeline(entries: [currentEntry()], policy: .never))
     }
 
-    private func currentEntry() -> ReadingWidgetEntry {
-        let snapshot = (try? ReadingWidgetStore())?.load(kind) ?? .empty(kind)
-        return ReadingWidgetEntry(date: Date(), snapshot: snapshot)
+    private func currentEntry(isPreview: Bool = false) -> ReadingWidgetEntry {
+        .current(kind, isPreview: isPreview, store: try? ReadingWidgetStore())
     }
 }
 
 private struct ReadingWidgetView: View {
+    let entry: ReadingWidgetEntry
+
+    var body: some View {
+        ReadingWidgetLayout(entry: entry.forDisplay(store: try? ReadingWidgetStore()))
+    }
+}
+
+private struct ReadingWidgetLayout: View {
     let entry: ReadingWidgetEntry
     @Environment(\.widgetFamily) private var family
     @Environment(\.colorScheme) private var colorScheme
@@ -68,14 +71,6 @@ private struct ReadingWidgetView: View {
         colorScheme == .dark
             ? Color(red: 0.82, green: 0.74, blue: 1)
             : Color(red: 0.40, green: 0.31, blue: 0.64)
-    }
-
-    private var snapshot: ReadingWidgetSnapshot {
-        if entry.isPreview { return .preview(entry.snapshot.kind) }
-        guard let store = try? ReadingWidgetStore(), !store.isLocked else {
-            return .empty(entry.snapshot.kind)
-        }
-        return entry.snapshot.locked ? .empty(entry.snapshot.kind) : entry.snapshot
     }
 
     var body: some View {
@@ -87,9 +82,9 @@ private struct ReadingWidgetView: View {
     }
 
     private var content: some View {
-        let data = snapshot
+        let data = entry.snapshot
         let destination = family == .systemSmall
-            ? data.items.first.flatMap { data.kind.itemURL($0) } ?? data.kind.headerURL
+            ? data.items.first.flatMap { entry.itemURL($0) } ?? data.kind.headerURL
             : data.kind.headerURL
         return VStack(alignment: .leading, spacing: 10) {
             if family == .systemSmall {
@@ -117,9 +112,9 @@ private struct ReadingWidgetView: View {
                     let coverHeight = min(max(24, geometry.size.height - 44), columnWidth / coverRatio)
                     HStack(alignment: .top, spacing: 12) {
                         ForEach(Array(data.items.prefix(3).enumerated()), id: \.offset) { _, book in
-                            Link(destination: data.kind.itemURL(book) ?? data.kind.headerURL) {
+                            Link(destination: entry.itemURL(book) ?? data.kind.headerURL) {
                                 VStack(alignment: .leading, spacing: 4) {
-                                    ReadingWidgetCover(path: book.coverPath, preview: entry.isPreview)
+                                    ReadingWidgetCover(path: book.coverPath, sample: entry.isSample)
                                         .frame(width: coverHeight * coverRatio, height: coverHeight)
                                         .clipShape(RoundedRectangle(cornerRadius: 6))
                                         .frame(maxWidth: .infinity)
@@ -146,7 +141,7 @@ private struct ReadingWidgetView: View {
         }
         .widgetURL(destination)
         .tint(accent)
-        .privacySensitive(!entry.isPreview)
+        .privacySensitive(!entry.isSample)
     }
 
     private func header(_ data: ReadingWidgetSnapshot) -> some View {
@@ -160,7 +155,7 @@ private struct ReadingWidgetView: View {
     }
 
     private func bookLink(_ book: ReadingWidgetItem, kind: ReadingWidgetKind, large: Bool) -> some View {
-        Link(destination: kind.itemURL(book) ?? kind.headerURL) { item(book, large: large) }
+        Link(destination: entry.itemURL(book) ?? kind.headerURL) { item(book, large: large) }
             .buttonStyle(.plain)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -168,7 +163,7 @@ private struct ReadingWidgetView: View {
     private func item(_ book: ReadingWidgetItem, large: Bool) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(alignment: .center, spacing: 9) {
-                ReadingWidgetCover(path: book.coverPath, preview: entry.isPreview)
+                ReadingWidgetCover(path: book.coverPath, sample: entry.isSample)
                     .frame(width: large ? 36 : 44, height: large ? 52 : 64)
                     .clipShape(RoundedRectangle(cornerRadius: 5))
                     .accessibilityHidden(true)
@@ -218,7 +213,7 @@ private struct ReadingWidgetView: View {
 
 private struct ReadingWidgetCover: View {
     let path: String
-    var preview: Bool = false
+    let sample: Bool
 
     private var image: Image? {
         guard let store = try? ReadingWidgetStore(), !store.isLocked,
@@ -233,7 +228,7 @@ private struct ReadingWidgetCover: View {
     }
 
     var body: some View {
-        if preview {
+        if sample {
             ZStack {
                 Color(red: 0.40, green: 0.31, blue: 0.64)
                 Image(systemName: "book.closed.fill")

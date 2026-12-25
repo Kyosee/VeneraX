@@ -68,6 +68,44 @@ struct ReadingWidgetSnapshot: Codable {
     }
 }
 
+struct ReadingWidgetEntry {
+    private enum Source { case sample, gallery, desktop }
+
+    let date = Date()
+    let snapshot: ReadingWidgetSnapshot
+    private let source: Source
+    var isSample: Bool { source == .sample }
+
+    static func placeholder(_ kind: ReadingWidgetKind) -> Self {
+        Self(snapshot: .preview(kind), source: .sample)
+    }
+
+    static func current(_ kind: ReadingWidgetKind, isPreview: Bool, store: ReadingWidgetStore?) -> Self {
+        let snapshot = store?.load(kind) ?? .empty(kind)
+        if isPreview && snapshot.items.isEmpty { return .placeholder(kind) }
+        return Self(snapshot: snapshot, source: isPreview ? .gallery : .desktop)
+    }
+
+    func forDisplay(store: @autoclosure () -> ReadingWidgetStore?) -> Self {
+        switch source {
+        case .sample:
+            return self
+        case .gallery:
+            // A cached preview can outlive a lock/unlock cycle or a cleared history.
+            return .current(snapshot.kind, isPreview: true, store: store())
+        case .desktop:
+            guard !snapshot.locked, store()?.isLocked == false else {
+                return Self(snapshot: .empty(snapshot.kind), source: .desktop)
+            }
+            return self
+        }
+    }
+
+    func itemURL(_ item: ReadingWidgetItem) -> URL? {
+        source == .desktop ? snapshot.kind.itemURL(item) : nil
+    }
+}
+
 enum ReadingWidgetError: Error {
     case invalidSnapshot, containerUnavailable
 }
