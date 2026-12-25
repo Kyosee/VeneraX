@@ -71,11 +71,15 @@ void main() {
     test(
       'renders AVIF when the native ${failsAtHeader ? 'header' : 'frame'} decoder fails',
       () async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
         final provider = _Provider(url, avifPageBytes());
+        var nativeAttempted = false;
         final stream = provider.loadImage(provider, (
           buffer, {
           getTargetSize,
         }) async {
+          nativeAttempted = true;
           buffer.dispose();
           if (failsAtHeader) throw StateError('Unsupported format');
           return _FailingCodec();
@@ -89,6 +93,7 @@ void main() {
         try {
           final info = await ready.future;
           try {
+            expect(nativeAttempted, isTrue);
             expect(info.image.width, 16);
             expect(info.image.height, 8);
             final pixels = (await info.image.toByteData(

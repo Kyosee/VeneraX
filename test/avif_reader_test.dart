@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:venera/foundation/image_provider/comic_image_codec.dart';
@@ -11,6 +13,48 @@ import 'fixtures/avif_page.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUp(() => debugDefaultTargetPlatformOverride = TargetPlatform.windows);
+  tearDown(() => debugDefaultTargetPlatformOverride = null);
+
+  test('Android bypasses the blocking engine decoder only for AVIF', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    var engineCalls = 0;
+    Future<ui.Codec> decode(
+      ui.ImmutableBuffer buffer, {
+      ui.TargetImageSizeCallback? getTargetSize,
+    }) {
+      engineCalls++;
+      return ui.instantiateImageCodecWithSize(
+        buffer,
+        getTargetSize: getTargetSize,
+      );
+    }
+
+    final codec = await decodeComicImage(
+      transparentAvifPageBytes(),
+      decode: decode,
+      getTargetSize: (w, h) =>
+          ui.TargetImageSize(width: w ~/ 2, height: h ~/ 2),
+    );
+    addTearDown(codec.dispose);
+    final image = (await codec.getNextFrame()).image;
+    addTearDown(image.dispose);
+    expect(engineCalls, 0);
+    expect((image.width, image.height), (8, 4));
+    final rgba = (await image.toByteData())!;
+    expect(rgba.getUint8(0), closeTo(128, 3));
+    expect(rgba.getUint8(3), closeTo(128, 2));
+
+    final png = base64Decode(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+    );
+    (await decodeComicImage(png, decode: decode)).dispose();
+    expect(engineCalls, 1);
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    (await decodeComicImage(avifPageBytes(), decode: decode)).dispose();
+    expect(engineCalls, 2);
+  });
 
   test('software decoding accepts an extended file-type header', () async {
     final codec = await decodeComicImage(

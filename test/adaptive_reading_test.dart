@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:ui';
 
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, debugDefaultTargetPlatformOverride;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:venera/foundation/adaptive_reading.dart';
 import 'package:venera/foundation/image_provider/reader_image.dart';
@@ -213,6 +215,22 @@ void main() {
     );
   });
 
+  test('Android AVIF layout avoids the synchronous engine header', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final provider = _MemoryReaderImageProvider(extendedAvifPageBytes());
+    var called = false;
+    final size = await provider.readDimensions(
+      () {},
+      readHeader: (_) async {
+        called = true;
+        throw const FormatException('Blocking engine header');
+      },
+    );
+    expect(called, isFalse);
+    expect(size, const Size(16, 8));
+  });
+
   test('readDimensions reads an encoded header without file IO', () async {
     final provider = _MemoryReaderImageProvider(
       base64Decode(
@@ -226,6 +244,8 @@ void main() {
   test(
     'adaptive reading recognizes AVIF without native header support',
     () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
       final provider = _MemoryReaderImageProvider(avifPageBytes());
       final result = await probeReadingLayout(
         imageCount: 4,

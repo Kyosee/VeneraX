@@ -103,6 +103,11 @@ class ReaderImageProvider
       checkStop();
       final bytes = await load(chunks, checkStop);
       checkStop();
+      final size = await readAndroidAvifSize(bytes);
+      if (size != null) {
+        checkStop();
+        return size;
+      }
       buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
       try {
         descriptor = await readHeader(buffer);
