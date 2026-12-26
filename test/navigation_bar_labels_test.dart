@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:venera/components/components.dart';
 
@@ -159,9 +160,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('compact navigation hides labels when four items are cramped', (
-    tester,
-  ) async {
+  Future<void> pumpFourItems(WidgetTester tester) async {
     tester.view.physicalSize = const Size(400, 800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -203,7 +202,12 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+  }
 
+  testWidgets('compact navigation hides labels when four items are cramped', (
+    tester,
+  ) async {
+    await pumpFourItems(tester);
     // The current page title remains in the top bar, but bottom labels are
     // omitted so all four destinations retain a comfortable icon target.
     expect(find.text('Home'), findsOneWidget);
@@ -213,4 +217,56 @@ void main() {
     expect(find.byIcon(Icons.explore_outlined), findsWidgets);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'holding a bottom tab gives feedback once per tooltip without navigating',
+    (tester) async {
+      await pumpFourItems(tester);
+      final haptics = <Object?>[];
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'HapticFeedback.vibrate') {
+          haptics.add(call.arguments);
+        }
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      final tab = find.byTooltip('Explore').hitTestable();
+      final label = find.text('Explore', findRichText: true);
+      final feedback = defaultTargetPlatform == TargetPlatform.iOS
+          ? 'HapticFeedbackType.heavyImpact'
+          : null;
+      await tester.drag(tab, const Offset(60, 0));
+      await tester.pumpAndSettle();
+      expect(haptics, isEmpty);
+      expect(label, findsNothing);
+
+      await tester.longPress(tab);
+      await tester.pumpAndSettle();
+      expect(label, findsOneWidget);
+      expect(haptics, [feedback]);
+      await tester.longPress(tab);
+      await tester.pumpAndSettle();
+      expect(haptics, [feedback]);
+      expect(find.text('Page 0'), findsOneWidget);
+
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      expect(label, findsNothing);
+      await tester.longPress(tab);
+      await tester.pumpAndSettle();
+      expect(haptics, [feedback, feedback]);
+      await tester.tap(tab);
+      await tester.pumpAndSettle();
+      expect(find.text('Page 1'), findsOneWidget);
+      expect(haptics, [feedback, feedback]);
+    },
+    variant: TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+      ...TargetPlatform.values.where((platform) => platform.name == 'ohos'),
+    }),
+  );
 }

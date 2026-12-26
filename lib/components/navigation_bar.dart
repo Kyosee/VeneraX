@@ -568,8 +568,17 @@ class _SingleBottomNaviWidget extends StatefulWidget {
 class _SingleBottomNaviWidgetState extends State<_SingleBottomNaviWidget>
     with SingleTickerProviderStateMixin {
   late AnimationController controller;
+  late final _tooltipKey = GlobalKey<TooltipState>();
 
   bool isHovering = false;
+
+  void _onOhosTooltipTriggered() {
+    // Flutter OH skips haptics in Feedback.forLongPress. Match Android's
+    // single pulse when the tooltip first opens.
+    if (_tooltipKey.currentState?.ensureTooltipVisible() == true) {
+      HapticFeedback.vibrate().ignore();
+    }
+  }
 
   @override
   void dispose() {
@@ -648,12 +657,21 @@ class _SingleBottomNaviWidgetState extends State<_SingleBottomNaviWidget>
       ),
     );
     final content = Center(child: iconSlot);
+    final tooltipTheme = App.isOhos ? TooltipTheme.of(context) : null;
+    final useOhosFeedback =
+        tooltipTheme != null &&
+        tooltipTheme.enableFeedback != false &&
+        (tooltipTheme.triggerMode ?? TooltipTriggerMode.longPress) ==
+            TooltipTriggerMode.longPress;
     return Semantics(
       button: true,
       label: widget.entry.label,
       selected: widget.enabled,
       child: Tooltip(
+        key: useOhosFeedback ? _tooltipKey : null,
         message: widget.entry.label,
+        enableFeedback: useOhosFeedback ? false : null,
+        onTriggered: useOhosFeedback ? _onOhosTooltipTriggered : null,
         child: SizedBox(width: double.infinity, height: 52, child: content),
       ),
     );
