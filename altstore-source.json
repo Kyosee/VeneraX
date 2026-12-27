@@ -15,6 +15,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "3.0.7",
+          "buildVersion": "273",
+          "date": "2026-12-27",
+          "localizedDescription": "## What's Changed\n\n### Added\n- Under Edit Home, independently turn off thumbnails for History, Read Later, Translation Library, Local, and Collections. Thumbnails are on by default; hiding them keeps the card entry and other content. (#431)\n- Choose Set as cover from the reader's image menu to use the selected comic page's original image as the cover. (#423)\n- Added local crash history, redacted report previews, export, and cleanup under Settings → About & help → Diagnostics & debugging → Crashes & unexpected exits.\n\n### Changed\n- Increased the vertical continuous reader's maximum zoom to 5× and improved double-tap zoom positioning. (#430)\n- Widget previews on HarmonyOS, iOS, and macOS can now show actual reading content when adding a widget. A sample is still shown when app lock is enabled or no records are available. (#428)\n\n### Fixed\n- Fixed some Android AVIF images freezing the app when opening or reading a comic. (#432)\n- Fixed stretched covers in Android, iOS, and HarmonyOS widgets when fewer comics are shown. (#427)\n- Fixed missing haptic feedback when long-pressing a bottom navigation button to show its label on HarmonyOS. (#433)\n- Fixed discrepancies between follow-update counts and visible updates, and added a way to see hidden comics and their matching filter rules. (#422)\n- Fixed extra blank space in the idle pre-translation button on comic details. (#426)\n\n**Full Changelog**: https://github.com/Kyosee/VeneraX/compare/v3.0.6...v3.0.7",
+          "downloadURL": "https://github.com/Kyosee/VeneraX/releases/download/v3.0.7/VeneraX-ios-3.0.7%2B273.ipa",
+          "size": 41448398,
+          "minOSVersion": "15.1"
+        },
+        {
           "version": "3.0.6",
           "buildVersion": "272",
           "date": "2026-12-18",
@@ -447,11 +456,11 @@
           "minOSVersion": "14.0"
         }
       ],
-      "version": "3.0.6",
-      "versionDate": "2026-12-18",
-      "versionDescription": "## What's Changed\n\n### Added\n- On Windows, turn on “Portable mode” in Settings → Downloads & storage → Storage locations to keep your data in the app folder. It’s off by default. Choose “Copy existing data” or “Start fresh” the first time, then fully quit and reopen VeneraX. (#419)\n- Select multiple titles in Local comics and choose More → Add to collection to add them to a new or existing collection. Titles already in the collection are skipped. (#421)\n- Settings → AI Translation → More settings → Advanced translation settings → Local OCR acceleration defaults to “Automatic”. It uses acceleration only when text detection is faster on your device and the results match. You can also choose “CPU only” or another available mode and see which modes were used last time.\n- Under Local OCR acceleration, Windows x64 users can download DirectML or CUDA, and Linux x64 users can download CUDA. Select an available mode after installation.\n- With “Image actions” selected, supported phones and tablets vibrate briefly when you can lift your finger. This is on by default. To turn it off, go to Settings → Reading settings → Gesture settings and disable “Vibrate on image long press”.\n\n### Changed\n- Paste a library URL into “Add comic source” under Settings → Browsing & filters → Comic Source to save it automatically. Libraries with matching names get a number. Open “Source Libraries” to choose which sources to add. (#414)\n- With “Long press action” set to the default “Image actions”, hold an image for about 0.7 seconds and lift your finger to open the menu. You can still swipe to turn the page after the vibration.\n- Multi-select now shows a labeled count. On narrow screens, Local comics, History and Read later move “Deselect” and “Invert Selection” into “More” to keep the count visible.\n\n### Fixed\n- Fixed a problem that prevented the web sign-in window for some comic sources from opening on Windows with a manual proxy. (#418)\n- Fixed a possible crash when switching between pages with sliders on Windows. (#420)\n- Fixed buttons wrapping and shifting the reading history on the comic details page as pre-translation progress changed. (#417)\n\n**Full Changelog**: https://github.com/Kyosee/VeneraX/compare/v3.0.5...v3.0.6",
-      "downloadURL": "https://github.com/Kyosee/VeneraX/releases/download/v3.0.6/VeneraX-ios-3.0.6%2B272.ipa",
-      "size": 41394628
+      "version": "3.0.7",
+      "versionDate": "2026-12-27",
+      "versionDescription": "## What's Changed\n\n### Added\n- Under Edit Home, independently turn off thumbnails for History, Read Later, Translation Library, Local, and Collections. Thumbnails are on by default; hiding them keeps the card entry and other content. (#431)\n- Choose Set as cover from the reader's image menu to use the selected comic page's original image as the cover. (#423)\n- Added local crash history, redacted report previews, export, and cleanup under Settings → About & help → Diagnostics & debugging → Crashes & unexpected exits.\n\n### Changed\n- Increased the vertical continuous reader's maximum zoom to 5× and improved double-tap zoom positioning. (#430)\n- Widget previews on HarmonyOS, iOS, and macOS can now show actual reading content when adding a widget. A sample is still shown when app lock is enabled or no records are available. (#428)\n\n### Fixed\n- Fixed some Android AVIF images freezing the app when opening or reading a comic. (#432)\n- Fixed stretched covers in Android, iOS, and HarmonyOS widgets when fewer comics are shown. (#427)\n- Fixed missing haptic feedback when long-pressing a bottom navigation button to show its label on HarmonyOS. (#433)\n- Fixed discrepancies between follow-update counts and visible updates, and added a way to see hidden comics and their matching filter rules. (#422)\n- Fixed extra blank space in the idle pre-translation button on comic details. (#426)\n\n**Full Changelog**: https://github.com/Kyosee/VeneraX/compare/v3.0.6...v3.0.7",
+      "downloadURL": "https://github.com/Kyosee/VeneraX/releases/download/v3.0.7/VeneraX-ios-3.0.7%2B273.ipa",
+      "size": 41448398
     }
   ],
   "news": []
