@@ -364,10 +364,10 @@ packages:
     dependency: "direct main"
     description:
       name: flutter_file_dialog
-      sha256: "3765fca2a6babe983730a3105e9d652d852fe463c44bb7713344f11bec40d393"
+      sha256: "75ec32e015c7ace9eb203b2dda246ec269b2b3001da76bf67e70ec5a2fdbf674"
       url: "https://pub.dev"
     source: hosted
-    version: "3.3.6"
+    version: "3.3.8"
   flutter_inappwebview:
     dependency: "direct main"
     description:
@@ -531,10 +531,10 @@ packages:
     dependency: "direct main"
     description:
       name: flutter_staggered_grid_view
-      sha256: "9219198957fe1d9634771b43b32d66f716b6d40d7a9cac303a49199cdfb0a4ba"
+      sha256: da4d1c9dab0324a10d08f1f27d37b0cee5930fa456aa98a2e033d890e6e2e80c
       url: "https://pub.dev"
     source: hosted
-    version: "0.8.0"
+    version: "0.9.0"
   flutter_test:
     dependency: "direct dev"
     description: flutter
