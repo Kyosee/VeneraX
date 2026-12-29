@@ -36,13 +36,15 @@ void main() {
 
   const expected = String.fromEnvironment('VENERAX_TEST_ORT_PROVIDER');
   if (expected.isNotEmpty) {
-    test('run a real model with $expected and return to CPU', () {
+    test('probe $expected from a cold start and return to CPU', () {
       final backend = TranslationBackend.values.byName(expected);
-      expect(OrtProviders.probe(TranslationBackend.cpu), isTrue);
+      addTearDown(OrtProviders.releaseResources);
+      // A CPU warm-up would hide provider registration before CreateEnv.
+      expect(OrtProviders.probe(backend), isTrue);
+      OrtProviders.releaseResources();
       expect(OrtProviders.probe(backend), isTrue);
       OrtProviders.releaseResources();
       expect(OrtProviders.probe(TranslationBackend.cpu), isTrue);
-      OrtProviders.releaseResources();
     });
   }
 }
