@@ -855,6 +855,32 @@ class DomainDatabase {
     return getComicBaseInfo(comicId);
   }
 
+  /// A source-specific tile must not inherit another linked work's cover.
+  ({String title, String cover})? sourceTitleAndCover(
+    SourcePlatformRef platform,
+    String sourceComicId,
+  ) {
+    if (!isInitialized) return null;
+    try {
+      final rows = db.select(
+        '''
+        SELECT c.title, c.cover_uri FROM comic_sources s
+        JOIN comics c ON c.comic_id = s.comic_id
+        WHERE s.platform_id = ? AND s.source_comic_id = ?;
+        ''',
+        [platform.platformId, sourceComicId],
+      );
+      if (rows.isEmpty) return null;
+      final row = rows.single;
+      return (
+        title: row['title'] is String ? row['title'] as String : '',
+        cover: row['cover_uri'] is String ? row['cover_uri'] as String : '',
+      );
+    } on SqliteException {
+      return null;
+    }
+  }
+
   void replaceSourceChapters({
     required SourcePlatformRef platform,
     required String sourceComicId,

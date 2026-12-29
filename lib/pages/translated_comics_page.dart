@@ -6,14 +6,18 @@ import 'package:venera/foundation/app.dart';
 import 'package:venera/foundation/comic_source/comic_source.dart';
 import 'package:venera/foundation/comic_type.dart';
 import 'package:venera/foundation/comic_details_cache.dart';
+import 'package:venera/foundation/favorites.dart';
 import 'package:venera/foundation/history.dart';
 import 'package:venera/foundation/image_translation/pre_translation_tasks.dart';
 import 'package:venera/foundation/image_translation/translation_service.dart';
 import 'package:venera/foundation/image_translation/translation_store.dart';
 import 'package:venera/foundation/local.dart';
 import 'package:venera/foundation/read_later.dart';
+import 'package:venera/foundation/source_platform.dart';
 import 'package:venera/pages/comic_details_page/comic_page.dart';
 import 'package:venera/utils/translations.dart';
+
+typedef _ComicMetadata = ({String title, String cover});
 
 class _TranslationComicEntry {
   const _TranslationComicEntry({
@@ -115,6 +119,15 @@ class _TranslatedComicsPageState extends State<TranslatedComicsPage>
   var keyword = '';
   final searchController = TextEditingController();
   late final TabController _tabController;
+  final _sources = Listenable.merge([
+    TranslationStore(),
+    ImageTranslationService.instance,
+    HistoryManager(),
+    ReadLaterManager(),
+    LocalManager(),
+    LocalFavoritesManager(),
+  ]);
+  List<_TranslationComicEntry>? _entries;
 
   bool get _showTranslated => _tabController.index == 0;
 
@@ -122,16 +135,14 @@ class _TranslatedComicsPageState extends State<TranslatedComicsPage>
   void initState() {
     _tabController = TabController(length: 2, vsync: this)
       ..addListener(_onTabChanged);
-    TranslationStore().addListener(_reload);
-    ImageTranslationService.instance.addListener(_reload);
+    _sources.addListener(_reload);
     unawaited(_hydrateMetadata());
     super.initState();
   }
 
   @override
   void dispose() {
-    TranslationStore().removeListener(_reload);
-    ImageTranslationService.instance.removeListener(_reload);
+    _sources.removeListener(_reload);
     _tabController
       ..removeListener(_onTabChanged)
       ..dispose();
@@ -140,11 +151,12 @@ class _TranslatedComicsPageState extends State<TranslatedComicsPage>
   }
 
   void _reload() {
+    _entries = null;
     if (mounted) setState(() {});
   }
 
   void _onTabChanged() {
-    if (mounted && !_tabController.indexIsChanging) setState(() {});
+    if (!_tabController.indexIsChanging) _reload();
   }
 
   Future<void> _hydrateMetadata() async {
@@ -153,8 +165,8 @@ class _TranslatedComicsPageState extends State<TranslatedComicsPage>
 
   String _key(String sourceKey, String comicId) => '$sourceKey\u0000$comicId';
 
-  Map<String, ({String title, String cover})> _knownMetadata() {
-    var result = <String, ({String title, String cover})>{};
+  Map<String, _ComicMetadata> _knownMetadata() {
+    var result = <String, _ComicMetadata>{};
     void add(String sourceKey, String comicId, String title, String cover) {
       var key = _key(sourceKey, comicId);
       var old = result[key];
@@ -182,7 +194,61 @@ class _TranslatedComicsPageState extends State<TranslatedComicsPage>
     return result;
   }
 
-  List<_TranslationComicEntry> get _allItems {
+  _ComicMetadata _untranslatedMetadata(
+    String sourceKey,
+    String comicId,
+    _ComicMetadata? known,
+  ) {
+    var title = known?.title.trim() ?? '';
+    var cover = known?.cover.trim() ?? '';
+    bool missing() => title.isEmpty || cover.isEmpty;
+    void fill(String? name, String? image) {
+      if (title.isEmpty) title = name?.trim() ?? '';
+      if (cover.isEmpty) cover = image?.trim() ?? '';
+    }
+
+    if (!missing() || !ComicDetailsCache.isCacheable(sourceKey)) {
+      return (title: title, cover: cover);
+    }
+    final type = ComicType.fromKey(sourceKey);
+    final registered = SourcePlatformResolver.sourceKeyFromLegacyInt(
+      type.value,
+    );
+    final matchesType = registered == null || registered == sourceKey;
+    if (matchesType) {
+      // find also sees retained progress. Never add a hidden row to the list.
+      final history = HistoryManager().find(comicId, type);
+      fill(history?.title, history?.cover);
+    }
+    if (missing()) {
+      final cached = ComicDetailsCache.peekTitleAndCover(sourceKey, comicId);
+      fill(cached?.title, cached?.cover);
+    }
+    // The favorites manager notifies us when its membership index is ready.
+    // Use it only to skip folder scans. The row still has to match both keys.
+    final favorites = LocalFavoritesManager();
+    if (missing() && matchesType && favorites.isExist(comicId, type)) {
+      try {
+        for (final folder in favorites.find(comicId, type)) {
+          final item = favorites.getComic(folder, comicId, type);
+          fill(item.title, item.cover);
+          if (!missing()) break;
+        }
+      } catch (_) {
+        // A damaged favorite must not hide the other cards.
+      }
+    }
+    if (missing()) {
+      final source = App.domain.sourceTitleAndCover(
+        SourcePlatformResolver.fromSourceKey(sourceKey),
+        comicId,
+      );
+      fill(source?.title, source?.cover);
+    }
+    return (title: title, cover: cover);
+  }
+
+  List<_TranslationComicEntry> _loadEntries() {
     var stored = ImageTranslationService.translatedComics;
     var byKey = <String, _TranslationComicEntry>{};
     var metadata = _knownMetadata();
@@ -196,24 +262,33 @@ class _TranslatedComicsPageState extends State<TranslatedComicsPage>
         translated: item,
       );
     }
-    for (var rawKey in ImageTranslationService.enabledComicKeys) {
-      var separator = rawKey.lastIndexOf('@');
-      if (separator <= 0 || separator == rawKey.length - 1) continue;
-      var comicId = rawKey.substring(0, separator);
-      var sourceKey = rawKey.substring(separator + 1);
-      var key = _key(sourceKey, comicId);
-      if (byKey.containsKey(key)) continue;
-      var known = metadata[key];
-      byKey[key] = _TranslationComicEntry(
-        sourceKey: sourceKey,
-        comicId: comicId,
-        title: known?.title ?? '',
-        cover: known?.cover ?? '',
-      );
+    if (!_showTranslated) {
+      for (var rawKey in ImageTranslationService.enabledComicKeys) {
+        var separator = rawKey.lastIndexOf('@');
+        if (separator <= 0 || separator == rawKey.length - 1) continue;
+        var comicId = rawKey.substring(0, separator);
+        var sourceKey = rawKey.substring(separator + 1);
+        var key = _key(sourceKey, comicId);
+        if (byKey.containsKey(key)) continue;
+        final known = _untranslatedMetadata(sourceKey, comicId, metadata[key]);
+        byKey[key] = _TranslationComicEntry(
+          sourceKey: sourceKey,
+          comicId: comicId,
+          title: known.title,
+          cover: known.cover,
+        );
+      }
     }
+    return byKey.values
+        .where((item) => (item.translated != null) == _showTranslated)
+        .toList();
+  }
+
+  List<_TranslationComicEntry> get _allItems {
+    // Search the current tab without repeating local lookups on every key.
+    final entries = _entries ??= _loadEntries();
     var query = keyword.trim().toLowerCase();
-    return byKey.values.where((item) {
-      if ((item.translated != null) != _showTranslated) return false;
+    return entries.where((item) {
       if (query.isEmpty) return true;
       var source = ComicSource.find(item.sourceKey)?.name ?? item.sourceKey;
       return item.title.toLowerCase().contains(query) ||
@@ -241,6 +316,19 @@ class _TranslatedComicsPageState extends State<TranslatedComicsPage>
       null,
       null,
     );
+  }
+
+  Future<void> _openDetails(_TranslationComicEntry item) async {
+    await context.to(
+      () => ComicPage(
+        id: item.comicId,
+        sourceKey: item.sourceKey,
+        cover: item.cover.isEmpty ? null : item.cover,
+        title: item.title.isEmpty ? null : item.title,
+      ),
+    );
+    // The details cache can change without a history or translation write.
+    if (mounted) _reload();
   }
 
   void _delete(StoredTranslationComic comic) {
@@ -347,14 +435,7 @@ class _TranslatedComicsPageState extends State<TranslatedComicsPage>
                 if (item.translated != null) {
                   openTranslatedChaptersPage(context, item.translated!);
                 } else {
-                  context.to(
-                    () => ComicPage(
-                      id: item.comicId,
-                      sourceKey: item.sourceKey,
-                      cover: item.cover,
-                      title: item.title,
-                    ),
-                  );
+                  _openDetails(item);
                 }
               },
               menuBuilder: (comic) {
@@ -367,14 +448,7 @@ class _TranslatedComicsPageState extends State<TranslatedComicsPage>
                   MenuEntry(
                     icon: Icons.info_outline_rounded,
                     text: 'Open comic details'.tl,
-                    onClick: () => context.to(
-                      () => ComicPage(
-                        id: item.comicId,
-                        sourceKey: item.sourceKey,
-                        title: item.title,
-                        cover: item.cover,
-                      ),
-                    ),
+                    onClick: () => _openDetails(item),
                   ),
                   if (item.translated != null)
                     MenuEntry(

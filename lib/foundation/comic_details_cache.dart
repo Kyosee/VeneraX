@@ -61,6 +61,33 @@ class ComicDetailsCache {
     return !ComicCollectionStore.isCollectionSourceKey(sourceKey);
   }
 
+  /// Listing a comic is not a details visit. Leave its eviction time and any
+  /// malformed row alone, and skip constructing chapters and recommendations.
+  static ({String title, String cover})? peekTitleAndCover(
+    String sourceKey,
+    String comicId,
+  ) {
+    if (!isCacheable(sourceKey)) return null;
+    try {
+      final row = ComicDetailsCache()._db.select(
+        'SELECT data FROM details_cache WHERE source_key = ? AND comic_id = ?;',
+        [sourceKey, comicId],
+      ).firstOrNull;
+      if (row == null) return null;
+      final data = jsonDecode(row['data'] as String) as Map<String, dynamic>;
+      // The source may normalize the id, but it must still be the same source.
+      if (data['sourceKey'] != null && data['sourceKey'] != sourceKey) {
+        return null;
+      }
+      return (
+        title: data['title'] is String ? data['title'] as String : '',
+        cover: data['cover'] is String ? data['cover'] as String : '',
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
   ComicDetails? find(String sourceKey, String comicId) {
     if (!isCacheable(sourceKey)) return null;
     try {
