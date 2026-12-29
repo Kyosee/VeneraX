@@ -15,6 +15,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "3.0.8-beta.1",
+          "buildVersion": "274",
+          "date": "2026-12-29",
+          "localizedDescription": "## What's Changed\n\n### Fixed\n- Fixed a crash that could occur on iOS when opening Advanced translation settings → Local OCR acceleration. (#435)\n- Fixed comics with image translation enabled sometimes showing only an ID and no cover under Translation Library → Not translated if you had never read them or had cleared their reading history. Titles and covers are now filled in from available local records without restoring deleted reading history. (#439)\n\n**Full Changelog**: https://github.com/Kyosee/VeneraX/compare/v3.0.7...v3.0.8-beta.1",
+          "downloadURL": "https://github.com/Kyosee/VeneraX/releases/download/v3.0.8-beta.1/VeneraX-ios-3.0.8-beta.1%2B274.ipa",
+          "size": 41454574,
+          "minOSVersion": "15.1"
+        },
+        {
           "version": "2.1.8",
           "buildVersion": "223",
           "date": "2026-07-11",
@@ -24,11 +33,11 @@
           "minOSVersion": "14.0"
         }
       ],
-      "version": "2.1.8",
-      "versionDate": "2026-07-11",
-      "versionDescription": "",
-      "downloadURL": "https://github.com/Kyosee/venera/releases/download/v2.1.8-beta.1/venera-ios-2.1.8%2B223.ipa",
-      "size": 23112214
+      "version": "3.0.8-beta.1",
+      "versionDate": "2026-12-29",
+      "versionDescription": "## What's Changed\n\n### Fixed\n- Fixed a crash that could occur on iOS when opening Advanced translation settings → Local OCR acceleration. (#435)\n- Fixed comics with image translation enabled sometimes showing only an ID and no cover under Translation Library → Not translated if you had never read them or had cleared their reading history. Titles and covers are now filled in from available local records without restoring deleted reading history. (#439)\n\n**Full Changelog**: https://github.com/Kyosee/VeneraX/compare/v3.0.7...v3.0.8-beta.1",
+      "downloadURL": "https://github.com/Kyosee/VeneraX/releases/download/v3.0.8-beta.1/VeneraX-ios-3.0.8-beta.1%2B274.ipa",
+      "size": 41454574
     }
   ],
   "news": []
