@@ -270,37 +270,28 @@ class _TapGridSetting extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Tap a cell to change its action. The grid overrides Page turn mode, including Off.'
+                  'Tap a region to edit. Overrides Page turn mode, including Off.'
                       .tl,
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
                 const SizedBox(height: 12),
+                _preview(context, current),
+                const SizedBox(height: 8),
                 Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 360),
-                    child: Column(
-                      children: [
-                        for (var row = 0; row < 3; row++)
-                          IntrinsicHeight(
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                for (var col = 0; col < 3; col++)
-                                  Expanded(
-                                    child: Padding(
-                                      padding: const EdgeInsets.all(2),
-                                      child: _cell(
-                                        context,
-                                        current,
-                                        row * 3 + col,
-                                      ),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ),
-                      ],
-                    ),
+                  child: Wrap(
+                    spacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Icon(
+                        Icons.remove_rounded,
+                        size: 16,
+                        color: colors.onSurfaceVariant,
+                      ),
+                      Text(
+                        'No action'.tl,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ],
                   ),
                 ),
                 const SizedBox(height: 8),
@@ -313,9 +304,10 @@ class _TapGridSetting extends StatelessWidget {
                 const SizedBox(height: 4),
                 Wrap(
                   spacing: 8,
-                  runSpacing: 4,
+                  runSpacing: 0,
+                  alignment: WrapAlignment.center,
                   children: [
-                    OutlinedButton(
+                    FilledButton.tonal(
                       onPressed: () =>
                           onChanged(TapGridProfile.antiAccidental()),
                       child: Text('Anti-accidental tap preset'.tl),
@@ -333,10 +325,109 @@ class _TapGridSetting extends StatelessWidget {
     );
   }
 
+  Widget _preview(BuildContext context, TapGridProfile current) {
+    final colors = context.colorScheme;
+    final landscape =
+        MediaQuery.orientationOf(context) == Orientation.landscape;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth.clamp(
+          0.0,
+          landscape ? 336.0 : 244.0,
+        );
+        // Keep equal physical thirds, including when labels use a large text scale.
+        final labelHeight = MediaQuery.textScalerOf(context).scale(12) * 2.6;
+        final minHeight = 3 * (labelHeight + 34);
+        final height = (width * (landscape ? 0.8 : 1.5)).clamp(
+          minHeight,
+          double.infinity,
+        );
+        final radius = BorderRadius.circular(12);
+        final lineColor = colors.onSurface.withValues(alpha: 0.29);
+        return Center(
+          child: SizedBox(
+            key: const ValueKey('tap-grid-preview'),
+            width: width,
+            height: height,
+            child: ClipRRect(
+              borderRadius: radius,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  IgnorePointer(
+                    child: CustomPaint(painter: _TapGridComicPainter(colors)),
+                  ),
+                  Material(
+                    type: MaterialType.transparency,
+                    child: Column(
+                      children: [
+                        for (var row = 0; row < 3; row++)
+                          Expanded(
+                            child: Row(
+                              children: [
+                                for (var col = 0; col < 3; col++)
+                                  Expanded(
+                                    child: _cell(
+                                      context,
+                                      current,
+                                      row * 3 + col,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  IgnorePointer(
+                    child: Stack(
+                      children: [
+                        for (var i = 1; i <= 2; i++) ...[
+                          Positioned(
+                            left: width * i / 3,
+                            top: 0,
+                            bottom: 0,
+                            child: ColoredBox(
+                              color: lineColor,
+                              child: const SizedBox(width: 1),
+                            ),
+                          ),
+                          Positioned(
+                            top: height * i / 3,
+                            left: 0,
+                            right: 0,
+                            child: ColoredBox(
+                              color: lineColor,
+                              child: const SizedBox(height: 1),
+                            ),
+                          ),
+                        ],
+                        Positioned.fill(
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              borderRadius: radius,
+                              border: Border.all(color: colors.outline),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   Widget _cell(BuildContext context, TapGridProfile current, int index) {
     final action = current.actions[index];
     final colors = context.colorScheme;
     final isToolbar = action == TapGridAction.toolbar;
+    final isNone = action == TapGridAction.none;
+    final foreground = isToolbar ? colors.onPrimaryContainer : colors.onSurface;
     return PopupMenuButton<TapGridAction>(
       key: ValueKey('tap-grid-cell-$index'),
       tooltip: '${index + 1}: ${_label(action)}',
@@ -353,39 +444,65 @@ class _TapGridSetting extends StatelessWidget {
         final next = current.withAction(index, choice);
         if (next != null) onChanged(next);
       },
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: isToolbar
-              ? colors.primaryContainer
-              : colors.surfaceContainerLow,
-          border: Border.all(color: colors.outlineVariant),
-          borderRadius: BorderRadius.circular(6),
-        ),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 64),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(
-                  _icon(action),
-                  size: 18,
-                  color: isToolbar
-                      ? colors.onPrimaryContainer
-                      : colors.onSurfaceVariant,
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  _label(action),
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: isToolbar
-                        ? colors.onPrimaryContainer
-                        : colors.onSurface,
-                  ),
-                ),
-              ],
+      child: Ink(
+        color: isToolbar
+            ? colors.primary.withValues(alpha: 0.10)
+            : Colors.transparent,
+        child: SizedBox.expand(
+          child: Center(
+            child: ExcludeSemantics(
+              child: Padding(
+                padding: const EdgeInsets.all(3),
+                child: isNone
+                    ? DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: colors.surface.withValues(alpha: 0.77),
+                          shape: BoxShape.circle,
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.all(6),
+                          child: Icon(
+                            Icons.remove_rounded,
+                            size: 17,
+                            color: colors.onSurfaceVariant,
+                          ),
+                        ),
+                      )
+                    : DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: isToolbar
+                              ? colors.primaryContainer.withValues(alpha: 0.94)
+                              : colors.surface.withValues(alpha: 0.88),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 5,
+                          ),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(_icon(action), size: 20, color: foreground),
+                              const SizedBox(height: 2),
+                              Text(
+                                isToolbar ? 'Toolbar'.tl : _label(action),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                textAlign: TextAlign.center,
+                                style: Theme.of(context).textTheme.bodySmall
+                                    ?.copyWith(
+                                      color: foreground,
+                                      fontWeight: isToolbar
+                                          ? FontWeight.w600
+                                          : FontWeight.w500,
+                                    ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+              ),
             ),
           ),
         ),

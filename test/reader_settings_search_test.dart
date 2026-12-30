@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:venera/components/components.dart';
 import 'package:venera/foundation/app.dart';
@@ -342,7 +343,11 @@ void main() {
   );
 
   TapGridProfile effectiveGrid() => TapGridProfile.parse(
-    appdata.settings.getReaderSetting('comic', 'source', TapGridProfile.settingKey),
+    appdata.settings.getReaderSetting(
+      'comic',
+      'source',
+      TapGridProfile.settingKey,
+    ),
   )!;
 
   Future<void> tapAndSave(WidgetTester tester, Finder target) async {
@@ -446,6 +451,176 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  for (final (name, viewSize, scale, brightness, sidebar) in [
+    ('narrow large text', const Size(320, 860), 1.8, Brightness.light, false),
+    ('phone dark', const Size(390, 860), 1.0, Brightness.dark, false),
+    ('landscape', const Size(800, 500), 1.0, Brightness.light, false),
+    (
+      'desktop reader sidebar',
+      const Size(1600, 900),
+      1.0,
+      Brightness.dark,
+      true,
+    ),
+  ]) {
+    testWidgets('tap grid is a contiguous and reachable preview: $name', (
+      tester,
+    ) async {
+      final profile = TapGridProfile.antiAccidental()
+          .withAction(0, TapGridAction.prev)!
+          .withAction(8, TapGridAction.next)!;
+      appdata.settings[TapGridProfile.settingKey] = profile.encode();
+      appdata.settings['readerMode'] = 'continuousTopToBottom';
+      tester.view.physicalSize = viewSize;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      const settings = ReaderSettings(
+        section: 'Gesture settings',
+        comicId: 'comic',
+        comicSource: 'source',
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(brightness: brightness),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: TextScaler.linear(scale)),
+            child: child!,
+          ),
+          home: Scaffold(
+            body: sidebar
+                ? Builder(
+                    builder: (context) => TextButton(
+                      onPressed: () => showSideBar(
+                        context,
+                        const ReaderSettingsPanel(child: settings),
+                        width: 400,
+                        addBottomPadding: false,
+                      ),
+                      child: const Text('Open grid settings'),
+                    ),
+                  )
+                : settings,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      if (sidebar) {
+        await tester.tap(find.text('Open grid settings'));
+        await tester.pumpAndSettle();
+      }
+
+      final preview = find.byKey(const ValueKey('tap-grid-preview'));
+      expect(preview, findsOneWidget);
+      await tester.ensureVisible(preview);
+      await tester.pumpAndSettle();
+      final frame = tester.getRect(preview);
+      final cells = List.generate(9, (index) {
+        expect(gridCell(index), findsOneWidget);
+        return tester.getRect(gridCell(index));
+      });
+      final union = cells.reduce((a, b) => a.expandToInclude(b));
+      // A thin outline may surround the grid, but the cells must occupy the
+      // same single reading surface rather than nine separated buttons.
+      expect(union.left, closeTo(frame.left, 2));
+      expect(union.top, closeTo(frame.top, 2));
+      expect(union.right, closeTo(frame.right, 2));
+      expect(union.bottom, closeTo(frame.bottom, 2));
+      for (var index = 0; index < 9; index++) {
+        final row = index ~/ 3;
+        final col = index % 3;
+        final cell = cells[index];
+        expect(cell.left, closeTo(union.left + col * union.width / 3, 1));
+        expect(cell.top, closeTo(union.top + row * union.height / 3, 1));
+        expect(cell.width, closeTo(union.width / 3, 1));
+        expect(cell.height, closeTo(union.height / 3, 1));
+        expect(cell.width, greaterThanOrEqualTo(48));
+        expect(cell.height, greaterThanOrEqualTo(48));
+        expect(tapGridIndex(cell.center - union.topLeft, union.size), index);
+
+        await tester.ensureVisible(gridCell(index));
+        await tester.pumpAndSettle();
+        expect(gridCell(index).hitTestable(), findsOneWidget);
+      }
+
+      // Editing the bottom-right sector goes to that same configured action,
+      // including on narrow screens or inside the reader's desktop sidebar.
+      await chooseCell(tester, 8, TapGridAction.none);
+      expect(effectiveGrid().actions[8], TapGridAction.none);
+      expect(effectiveGrid().actions[0], TapGridAction.prev);
+      expect(effectiveGrid().actions[4], TapGridAction.toolbar);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
+  testWidgets(
+    'tap grid exposes full action semantics and opens a cell by keyboard',
+    (tester) async {
+      final semantics = tester.ensureSemantics();
+      try {
+        appdata.settings[TapGridProfile.settingKey] =
+            TapGridProfile.antiAccidental()
+                .withAction(0, TapGridAction.prev)!
+                .withAction(8, TapGridAction.next)!
+                .encode();
+
+        await open(tester);
+        await search(tester, 'Custom tap grid');
+        await select(tester, 'Custom tap grid');
+
+        final descriptions = [
+          '1: Previous page',
+          '2: No action',
+          '3: No action',
+          '4: No action',
+          '5: Toggle toolbar',
+          '6: No action',
+          '7: No action',
+          '8: No action',
+          '9: Next page',
+        ];
+        for (var index = 0; index < 9; index++) {
+          await tester.ensureVisible(gridCell(index));
+          await tester.pumpAndSettle();
+          final tooltip = find.descendant(
+            of: gridCell(index),
+            matching: find.byTooltip(descriptions[index]),
+          );
+          expect(tooltip, findsOneWidget);
+          expect(
+            tester.getSemantics(tooltip).getSemanticsData().tooltip,
+            descriptions[index],
+          );
+        }
+
+        final ink = find.descendant(
+          of: gridCell(8),
+          matching: find.byType(Ink),
+        );
+        expect(ink, findsOneWidget);
+        final focus = Focus.of(tester.element(ink));
+        focus.requestFocus();
+        await tester.pump();
+        expect(focus.hasFocus, isTrue);
+        await tester.runAsync(
+          () => tester.sendKeyEvent(LogicalKeyboardKey.enter),
+        );
+        await tester.pumpAndSettle();
+        expect(gridChoice(TapGridAction.none), findsOneWidget);
+        await tapAndSave(tester, gridChoice(TapGridAction.none));
+        expect(effectiveGrid().actions[8], TapGridAction.none);
+        expect(effectiveGrid().actions[4], TapGridAction.toolbar);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox());
+      } finally {
+        semantics.dispose();
+      }
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+  );
+
   for (final scope in ['device', 'comic']) {
     testWidgets('tap grid $scope override preserves and restores inheritance', (
       tester,
@@ -457,7 +632,11 @@ void main() {
       appdata.settings.setEnabledDeviceSpecificSettings(true);
       if (scope == 'comic') {
         appdata.settings.setDeviceReaderSetting(key, device);
-        appdata.settings.setEnabledComicSpecificSettings('comic', 'source', true);
+        appdata.settings.setEnabledComicSpecificSettings(
+          'comic',
+          'source',
+          true,
+        );
       }
       final inherited = scope == 'comic' ? device : global;
       await open(tester);

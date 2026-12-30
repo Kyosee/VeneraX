@@ -78,6 +78,7 @@ part 'translation_prompt_settings.dart';
 part 'translation_languages_settings.dart';
 part 'explore_settings.dart';
 part 'setting_components.dart';
+part 'tap_grid_preview.dart';
 part 'launcher_icon_settings.dart';
 part 'keyboard_shortcuts_settings.dart';
 part 'home_layout.dart';
