@@ -41,11 +41,12 @@ class _SettingsSearchEntry {
     'Night mode color' || 'Night mode intensity' => 'Night mode',
     'Vibrate on image long press' ||
     'Long press zoom position' => 'Long press action',
-    'Custom tap-to-turn zones' => 'Page turn mode',
+    'Page turn mode' ||
+    'Custom tap-to-turn zones' ||
     'Top edge tap' ||
     'Bottom edge tap' ||
     'Left edge tap' ||
-    'Right edge tap' => 'Page turn mode',
+    'Right edge tap' => 'Custom tap grid',
     'Image width (% of screen height)' => 'Limit image width',
     'Show Comments at Chapter End' => 'Show Chapter Comments',
     'Sharpen strength' ||
@@ -105,6 +106,7 @@ class _SettingsSearchEntry {
       }
       if (const [
         'Page turn mode',
+        'Custom tap grid',
         'Double tap to zoom',
         'Long press action',
         'Vibrate on image long press',
@@ -405,6 +407,26 @@ final _settingsSearchIndex = <_SettingsSearchEntry>[
     visible: () => App.isMobile,
   ),
   _SettingsSearchEntry("Long press zoom position", 1, keywords: ["zoom"]),
+  _SettingsSearchEntry(
+    'Custom tap grid',
+    1,
+    keywords: [
+      'gesture',
+      'tap zones',
+      '3x3',
+      'anti-accidental tap',
+      'toolbar',
+      'no action',
+      '九宫格',
+      '九宮格',
+      '防误触',
+      '防誤觸',
+      '无操作',
+      '無操作',
+      '点击区域',
+      '點擊區域',
+    ],
+  ),
   _SettingsSearchEntry('Custom tap-to-turn zones', 1, keywords: ['gesture']),
   _SettingsSearchEntry('Top edge tap', 1, keywords: ['gesture']),
   _SettingsSearchEntry('Bottom edge tap', 1, keywords: ['gesture']),

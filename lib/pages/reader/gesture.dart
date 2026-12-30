@@ -360,6 +360,11 @@ class _ReaderGestureDetectorState
   void onTap(Offset location) {
     if (reader._imageViewController!.handleOnTap(location)) {
       return;
+    } else if (_handleTapGrid(
+      location,
+      onComments: reader.isOnChapterCommentsPage,
+    )) {
+      return;
     } else if (context.readerScaffold.isOpen) {
       context.readerScaffold.openOrClose();
     } else if (reader.isOnChapterCommentsPage) {
@@ -376,12 +381,56 @@ class _ReaderGestureDetectorState
   void onChapterCommentsTap(Offset location) {
     if (!mounted) return;
     if (reader._imageViewController?.handleOnTap(location) ?? false) return;
+    if (_handleTapGrid(location, onComments: true)) return;
     if (context.readerScaffold.isOpen) {
       context.readerScaffold.openOrClose();
     } else {
       _turnPageByTap(location);
     }
   }
+
+  /// A valid, enabled grid consumes every single tap, including no-op cells.
+  /// The image controller gets first refusal (e.g. while scrolling).
+  bool _handleTapGrid(Offset location, {required bool onComments}) {
+    final profile = TapGridProfile.parse(
+      reader.effectiveSetting(TapGridProfile.settingKey),
+    );
+    if (profile == null || !profile.enabled) return false;
+    final box = context.findRenderObject();
+    if (box is! RenderBox || !box.hasSize) return true;
+    final index = tapGridIndex(box.globalToLocal(location), box.size);
+    if (index == null) return true;
+    final action = profile.actions[index];
+    if (action == TapGridAction.none) return true;
+    final scaffold = context.readerScaffold;
+    // A tap capable of doing something still dismisses open chrome first.
+    // Comments never open the toolbar; their controls keep their own gestures.
+    if (scaffold.isOpen) {
+      scaffold.openOrClose();
+    } else {
+      switch (action) {
+        case TapGridAction.prev:
+          _tapBackward();
+        case TapGridAction.next:
+          _tapForward();
+        case TapGridAction.toolbar:
+          if (!onComments) scaffold.openOrClose();
+        case TapGridAction.none:
+          break;
+      }
+    }
+    return true;
+  }
+
+  // Past either end of a chapter, like a swipe: into the neighbouring
+  // chapter, at its last page (its comments, when shown) going back.
+  bool _tapBackward() =>
+      reader.toPrevPage() ||
+      (!reader.isFirstChapterOfGroup && reader.toPrevChapter(toLastPage: true));
+
+  bool _tapForward() =>
+      reader.toNextPage() ||
+      (!reader.isLastChapterOfGroup && reader.toNextChapter());
 
   /// Turns the page when tap to turn is on and [location] falls in a tap
   /// zone; false otherwise.
@@ -408,17 +457,8 @@ class _ReaderGestureDetectorState
     } else if (y > height * (1 - _kTapToTurnPagePercent)) {
       isBottom = true;
     }
-    // Past either end of a chapter, like a swipe: into the neighbouring
-    // chapter, at its last page (its comments, when shown) going back.
-    bool backward() =>
-        reader.toPrevPage() ||
-        (!reader.isFirstChapterOfGroup &&
-            reader.toPrevChapter(toLastPage: true));
-    bool forward() =>
-        reader.toNextPage() ||
-        (!reader.isLastChapterOfGroup && reader.toNextChapter());
-    var prev = backward;
-    var next = forward;
+    var prev = _tapBackward;
+    var next = _tapForward;
     final customZones = appdata.settings.getReaderSetting(
       reader.cid,
       reader.type.sourceKey,
@@ -459,8 +499,8 @@ class _ReaderGestureDetectorState
       reader.type.sourceKey,
       'reverseTapToTurnPages',
     )) {
-      prev = forward;
-      next = backward;
+      prev = _tapForward;
+      next = _tapBackward;
     }
     switch (reader.mode) {
       case ReaderMode.galleryLeftToRight:

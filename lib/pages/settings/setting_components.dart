@@ -207,6 +207,193 @@ class _PageTurnModeSettingState extends State<_PageTurnModeSetting> {
   }
 }
 
+class _TapGridSetting extends StatelessWidget {
+  const _TapGridSetting({
+    required this.profile,
+    required this.defaultProfile,
+    required this.onChanged,
+    required this.onReset,
+    this.comicId,
+    this.comicSource,
+    this.useDeviceSettings = false,
+  });
+
+  final TapGridProfile? profile;
+  final TapGridProfile defaultProfile;
+  final ValueChanged<TapGridProfile> onChanged;
+  final VoidCallback onReset;
+  final String? comicId;
+  final String? comicSource;
+  final bool useDeviceSettings;
+
+  String _label(TapGridAction action) => switch (action) {
+    TapGridAction.prev => 'Previous page'.tl,
+    TapGridAction.next => 'Next page'.tl,
+    TapGridAction.toolbar => 'Toggle toolbar'.tl,
+    TapGridAction.none => 'No action'.tl,
+  };
+
+  IconData _icon(TapGridAction action) => switch (action) {
+    TapGridAction.prev => Icons.skip_previous_outlined,
+    TapGridAction.next => Icons.skip_next_outlined,
+    TapGridAction.toolbar => Icons.menu,
+    TapGridAction.none => Icons.block_outlined,
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = profile?.enabled == true;
+    final current = profile ?? defaultProfile;
+    final colors = context.colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ListTile(
+          title: _SettingLabel(
+            title: 'Custom tap grid'.tl,
+            keys: const [TapGridProfile.settingKey],
+            comicId: comicId,
+            sourceKey: comicSource,
+            useDeviceSettings: useDeviceSettings,
+            onReset: onReset,
+          ),
+          trailing: Switch(
+            key: const ValueKey('tap-grid-enabled'),
+            value: enabled,
+            onChanged: (value) => onChanged(current.withEnabled(value)),
+          ),
+        ),
+        if (enabled)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Tap a cell to change its action. The grid overrides Page turn mode, including Off.'
+                      .tl,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                const SizedBox(height: 12),
+                Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 360),
+                    child: Column(
+                      children: [
+                        for (var row = 0; row < 3; row++)
+                          IntrinsicHeight(
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                for (var col = 0; col < 3; col++)
+                                  Expanded(
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(2),
+                                      child: _cell(
+                                        context,
+                                        current,
+                                        row * 3 + col,
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Keep at least one toolbar cell.'.tl,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  children: [
+                    OutlinedButton(
+                      onPressed: () =>
+                          onChanged(TapGridProfile.antiAccidental()),
+                      child: Text('Anti-accidental tap preset'.tl),
+                    ),
+                    TextButton(
+                      onPressed: () => onChanged(defaultProfile),
+                      child: Text('Restore default grid'.tl),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _cell(BuildContext context, TapGridProfile current, int index) {
+    final action = current.actions[index];
+    final colors = context.colorScheme;
+    final isToolbar = action == TapGridAction.toolbar;
+    return PopupMenuButton<TapGridAction>(
+      key: ValueKey('tap-grid-cell-$index'),
+      tooltip: '${index + 1}: ${_label(action)}',
+      initialValue: action,
+      itemBuilder: (_) => [
+        for (final choice in TapGridAction.values)
+          PopupMenuItem(
+            value: choice,
+            enabled: current.withAction(index, choice) != null,
+            child: Text(_label(choice)),
+          ),
+      ],
+      onSelected: (choice) {
+        final next = current.withAction(index, choice);
+        if (next != null) onChanged(next);
+      },
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: isToolbar
+              ? colors.primaryContainer
+              : colors.surfaceContainerLow,
+          border: Border.all(color: colors.outlineVariant),
+          borderRadius: BorderRadius.circular(6),
+        ),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 64),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  _icon(action),
+                  size: 18,
+                  color: isToolbar
+                      ? colors.onPrimaryContainer
+                      : colors.onSurfaceVariant,
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  _label(action),
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: isToolbar
+                        ? colors.onPrimaryContainer
+                        : colors.onSurface,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class SelectSetting extends StatelessWidget {
   const SelectSetting({
     super.key,

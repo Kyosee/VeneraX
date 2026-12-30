@@ -47,6 +47,9 @@ void main() {
   test('a token covers keys added to the category later', () {
     final skipped = Appdata.syncDisabledFields(const ['@reading']);
     expect(skipped, contains('chapterOrderOverrides'));
+    expect(skipped, contains('tapZoneGrid'));
+    expect(skipped, contains('comicSpecificSettings'));
+    expect(skipped, contains('deviceSpecificSettings'));
     expect(skipped, contains('imageWidthPercent'));
     expect(
       Appdata.syncDisabledFields(const ['@appearance']),

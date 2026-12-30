@@ -337,6 +337,15 @@ class _ReaderSettingsState extends State<ReaderSettings> {
     final useDeviceSpecificSettings =
         !isEnabledSpecificSettings &&
         appdata.settings.isDeviceSpecificSettingsEnabled();
+    final gridProfile = TapGridProfile.parse(
+      _effectiveSetting(TapGridProfile.settingKey),
+    );
+    final gridEnabled = gridProfile?.enabled == true;
+    final defaultGrid = TapGridProfile.defaults(
+      _effectiveSetting('readerMode')?.toString() ?? 'galleryLeftToRight',
+      tapToTurn: _effectiveSetting('enableTapToTurnPages') == true,
+      reverse: _effectiveSetting('reverseTapToTurnPages') == true,
+    );
     final selectedSection =
         widget.section ??
         _settingsSectionForTitle(
@@ -872,24 +881,49 @@ class _ReaderSettingsState extends State<ReaderSettings> {
             title: 'Gesture settings',
             icon: Icons.touch_app_outlined,
             subtitle:
-                (_effectiveSetting('enableTapToTurnPages') != true
+                (gridEnabled
+                        ? 'Custom tap grid'
+                        : _effectiveSetting('enableTapToTurnPages') != true
                         ? 'Off'
                         : _effectiveSetting('reverseTapToTurnPages') == true
                         ? 'Reverse tap to turn Pages'
                         : 'Tap to turn Pages')
                     .tl,
             children: [
-              _PageTurnModeSetting(
-                onChanged: (key) {
-                  refreshSettings();
-                  widget.onChanged?.call(key);
-                },
+              _TapGridSetting(
+                profile: gridProfile,
+                defaultProfile: defaultGrid,
                 comicId: isEnabledSpecificSettings ? widget.comicId : null,
                 comicSource: isEnabledSpecificSettings
                     ? widget.comicSource
                     : null,
                 useDeviceSettings: useDeviceSpecificSettings,
+                onChanged: (profile) {
+                  _writeEffectiveSetting(
+                    TapGridProfile.settingKey,
+                    profile.encode(),
+                  );
+                  refreshSettings();
+                  appdata.saveData();
+                  widget.onChanged?.call(TapGridProfile.settingKey);
+                },
+                onReset: () {
+                  refreshSettings();
+                  widget.onChanged?.call(TapGridProfile.settingKey);
+                },
               ),
+              if (!gridEnabled)
+                _PageTurnModeSetting(
+                  onChanged: (key) {
+                    refreshSettings();
+                    widget.onChanged?.call(key);
+                  },
+                  comicId: isEnabledSpecificSettings ? widget.comicId : null,
+                  comicSource: isEnabledSpecificSettings
+                      ? widget.comicSource
+                      : null,
+                  useDeviceSettings: useDeviceSpecificSettings,
+                ),
               _SwitchSetting(
                 title: 'Double tap to zoom'.tl,
                 settingKey: 'enableDoubleTapToZoom',
@@ -966,7 +1000,8 @@ class _ReaderSettingsState extends State<ReaderSettings> {
                       : null,
                   useDeviceSettings: useDeviceSpecificSettings,
                 ),
-              if (_effectiveSetting('enableTapToTurnPages') == true)
+              if (!gridEnabled &&
+                  _effectiveSetting('enableTapToTurnPages') == true)
                 _SwitchSetting(
                   title: 'Custom tap-to-turn zones'.tl,
                   subtitle: 'Choose what tapping each screen edge does'.tl,
@@ -981,7 +1016,8 @@ class _ReaderSettingsState extends State<ReaderSettings> {
                       : null,
                   useDeviceSettings: useDeviceSpecificSettings,
                 ),
-              if (_effectiveSetting('enableTapToTurnPages') == true &&
+              if (!gridEnabled &&
+                  _effectiveSetting('enableTapToTurnPages') == true &&
                   _effectiveSetting('enableCustomTapZones') == true)
                 ...[
                   ('tapZoneTop', 'Top edge tap'.tl),
@@ -995,7 +1031,7 @@ class _ReaderSettingsState extends State<ReaderSettings> {
                     optionTranslation: {
                       'prev': 'Previous page'.tl,
                       'next': 'Next page'.tl,
-                      'none': 'No action'.tl,
+                      'none': 'No page turn (fallback)'.tl,
                     },
                     onChanged: () {
                       widget.onChanged?.call(e.$1);

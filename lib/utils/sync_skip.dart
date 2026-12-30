@@ -71,6 +71,7 @@ const syncSkipCategories = <SyncSkipCategory>[
       "enableTapToTurnPages",
       "reverseTapToTurnPages",
       "enableCustomTapZones",
+      "tapZoneGrid",
       "tapZoneTop",
       "tapZoneBottom",
       "tapZoneLeft",

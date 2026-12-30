@@ -45,6 +45,7 @@ import 'package:venera/foundation/session_guard.dart';
 import 'package:venera/foundation/native_diagnostics.dart';
 import 'package:venera/foundation/portable_storage.dart';
 import 'package:venera/foundation/shortcuts.dart';
+import 'package:venera/foundation/tap_grid.dart';
 import 'package:venera/foundation/tray.dart';
 import 'package:venera/network/app_dio.dart';
 import 'package:venera/network/app_update_download.dart';

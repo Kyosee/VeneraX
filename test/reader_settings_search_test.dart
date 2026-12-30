@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:venera/components/components.dart';
 import 'package:venera/foundation/app.dart';
 import 'package:venera/foundation/appdata.dart';
+import 'package:venera/foundation/tap_grid.dart';
 import 'package:venera/foundation/image_translation/translation_config.dart';
 import 'package:venera/pages/settings/settings_page.dart';
 import 'package:venera/utils/translations.dart';
@@ -33,6 +34,14 @@ void main() {
     appdata.settings['showPageNumberInReader'] = true;
     appdata.settings['longPressAction'] = 'menu';
     appdata.settings['imageMenuHaptics'] = true;
+    appdata.settings['enableTapToTurnPages'] = true;
+    appdata.settings['reverseTapToTurnPages'] = false;
+    appdata.settings['enableCustomTapZones'] = false;
+    appdata.settings['tapZoneTop'] = 'prev';
+    appdata.settings['tapZoneBottom'] = 'next';
+    appdata.settings['tapZoneLeft'] = 'none';
+    appdata.settings['tapZoneRight'] = 'none';
+    appdata.settings[TapGridProfile.settingKey] = '';
   });
 
   Future<void> open(
@@ -322,6 +331,162 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });
+
+  final gridToggle = find.byKey(const ValueKey('tap-grid-enabled'));
+
+  Finder gridCell(int index) => find.byKey(ValueKey('tap-grid-cell-$index'));
+
+  Finder gridChoice(TapGridAction action) => find.byWidgetPredicate(
+    (widget) =>
+        widget is PopupMenuItem<TapGridAction> && widget.value == action,
+  );
+
+  TapGridProfile effectiveGrid() => TapGridProfile.parse(
+    appdata.settings.getReaderSetting('comic', 'source', TapGridProfile.settingKey),
+  )!;
+
+  Future<void> tapAndSave(WidgetTester tester, Finder target) async {
+    await tester.ensureVisible(target);
+    await tester.pumpAndSettle();
+    await tester.runAsync(() async {
+      await tester.tap(target);
+      await appdata.saveData(false);
+    });
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> chooseCell(
+    WidgetTester tester,
+    int index,
+    TapGridAction action,
+  ) async {
+    await tester.ensureVisible(gridCell(index));
+    await tester.pumpAndSettle();
+    await tester.runAsync(() => tester.tap(gridCell(index)));
+    await tester.pumpAndSettle();
+    final choice = gridChoice(action);
+    expect(tester.widget<PopupMenuItem<TapGridAction>>(choice).enabled, isTrue);
+    await tapAndSave(tester, choice);
+  }
+
+  testWidgets('tap grid search, preset, validation and inactive legacy mode', (
+    tester,
+  ) async {
+    appdata.settings['enableTapToTurnPages'] = false;
+    appdata.settings['enableCustomTapZones'] = true;
+    appdata.settings['tapZoneTop'] = 'none';
+    final changes = <String>[];
+    await open(tester, onChanged: changes.add);
+    await search(tester, '防誤觸');
+    await select(tester, 'Custom tap grid');
+    expect(gridToggle.hitTestable(), findsOneWidget);
+    expect(tester.widget<Switch>(gridToggle).value, isFalse);
+    expect(find.text('Page turn mode'), findsOneWidget);
+
+    await tapAndSave(tester, gridToggle);
+    expect(effectiveGrid().enabled, isTrue);
+    expect(effectiveGrid().actions, TapGridProfile.antiAccidental().actions);
+    expect(find.text('Page turn mode'), findsNothing);
+    for (var i = 0; i < 9; i++) {
+      expect(gridCell(i), findsOneWidget);
+    }
+
+    await tester.ensureVisible(gridCell(4));
+    await tester.pumpAndSettle();
+    await tester.runAsync(() => tester.tap(gridCell(4)));
+    await tester.pumpAndSettle();
+    for (final action in [
+      TapGridAction.prev,
+      TapGridAction.next,
+      TapGridAction.none,
+    ]) {
+      expect(
+        tester.widget<PopupMenuItem<TapGridAction>>(gridChoice(action)).enabled,
+        isFalse,
+      );
+    }
+    await tapAndSave(tester, gridChoice(TapGridAction.toolbar));
+    expect(effectiveGrid().actions, TapGridProfile.antiAccidental().actions);
+
+    await chooseCell(tester, 0, TapGridAction.toolbar);
+    await chooseCell(tester, 4, TapGridAction.next);
+    expect(effectiveGrid().actions[0], TapGridAction.toolbar);
+    expect(effectiveGrid().actions[4], TapGridAction.next);
+    final customized = effectiveGrid().actions;
+
+    await tapAndSave(tester, gridToggle);
+    expect(effectiveGrid().enabled, isFalse);
+    expect(effectiveGrid().actions, customized);
+    expect(gridCell(0), findsNothing);
+    expect(appdata.settings['enableTapToTurnPages'], isFalse);
+    expect(appdata.settings['enableCustomTapZones'], isTrue);
+    expect(appdata.settings['tapZoneTop'], 'none');
+
+    await tapAndSave(tester, gridToggle);
+    expect(effectiveGrid().actions, customized);
+    await tapAndSave(tester, find.text('Anti-accidental tap preset'));
+    expect(effectiveGrid().actions, TapGridProfile.antiAccidental().actions);
+
+    await chooseCell(tester, 0, TapGridAction.prev);
+    await tapAndSave(tester, find.text('Restore default grid'));
+    expect(effectiveGrid().actions, TapGridProfile.antiAccidental().actions);
+    expect(changes, isNotEmpty);
+    expect(changes.toSet(), {TapGridProfile.settingKey});
+
+    await search(tester, 'Page turn mode');
+    await select(tester, 'Page turn mode');
+    expect(gridToggle.hitTestable(), findsOneWidget);
+    expect(
+      find.text(
+        'This option is unavailable in the current mode. Check the related controls below.',
+      ),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  for (final scope in ['device', 'comic']) {
+    testWidgets('tap grid $scope override preserves and restores inheritance', (
+      tester,
+    ) async {
+      const key = TapGridProfile.settingKey;
+      final global = TapGridProfile.defaults('galleryLeftToRight').encode();
+      final device = TapGridProfile.antiAccidental().encode();
+      appdata.settings[key] = global;
+      appdata.settings.setEnabledDeviceSpecificSettings(true);
+      if (scope == 'comic') {
+        appdata.settings.setDeviceReaderSetting(key, device);
+        appdata.settings.setEnabledComicSpecificSettings('comic', 'source', true);
+      }
+      final inherited = scope == 'comic' ? device : global;
+      await open(tester);
+      await search(tester, 'Custom tap grid');
+      await select(tester, 'Custom tap grid');
+      expect(effectiveGrid().encode(), inherited);
+
+      await tapAndSave(tester, gridToggle);
+      expect(effectiveGrid().enabled, isFalse);
+      expect(appdata.settings[key], global);
+      expect(
+        appdata.settings.getDeviceReaderSetting(key),
+        scope == 'comic' ? device : effectiveGrid().encode(),
+      );
+
+      final reset = find.descendant(
+        of: find.ancestor(of: gridToggle, matching: find.byType(ListTile)),
+        matching: find.byTooltip('Use inherited value'),
+      );
+      expect(reset, findsOneWidget);
+      await tapAndSave(tester, reset);
+      expect(effectiveGrid().encode(), inherited);
+      expect(tester.widget<Switch>(gridToggle).value, isTrue);
+      expect(reset, findsNothing);
+      expect(appdata.settings[key], global);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
 
   testWidgets(
     'search finds grouped settings and preserves translation context',

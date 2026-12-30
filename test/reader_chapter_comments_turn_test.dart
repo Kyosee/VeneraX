@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:venera/foundation/app.dart';
@@ -16,6 +17,7 @@ import 'package:venera/foundation/local.dart';
 import 'package:venera/foundation/log.dart';
 import 'package:venera/foundation/res.dart';
 import 'package:venera/foundation/sqlite_connection.dart';
+import 'package:venera/foundation/tap_grid.dart';
 import 'package:venera/pages/reader/reader.dart';
 import 'package:venera/utils/translations.dart';
 
@@ -101,6 +103,9 @@ void main() {
     int chapter = 1,
     bool comments = true,
     bool tapToTurn = true,
+    TapGridProfile? profile,
+    Size viewport = const Size(400, 800),
+    EdgeInsets inset = EdgeInsets.zero,
   }) async {
     for (final entry in <String, dynamic>{
       'language': 'en-US',
@@ -119,6 +124,7 @@ void main() {
       'enablePageAnimation': false,
       'enableTapToTurnPages': tapToTurn,
       'enableCustomTapZones': false,
+      TapGridProfile.settingKey: profile?.encode() ?? '',
       'reverseTapToTurnPages': false,
       'enableDoubleTapToZoom': false,
       'quickCollectImage': 'No',
@@ -128,7 +134,7 @@ void main() {
     }.entries) {
       appdata.settings[entry.key] = entry.value;
     }
-    tester.view.physicalSize = const Size(400, 800);
+    tester.view.physicalSize = viewport;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final source = _source();
@@ -165,16 +171,19 @@ void main() {
       MaterialApp(
         navigatorKey: App.rootNavigatorKey,
         home: Scaffold(
-          body: Reader(
-            type: ComicType(source.intKey),
-            cid: _comicId,
-            name: 'Comments turn',
-            chapters: _chapters,
-            history: history,
-            initialChapter: chapter,
-            initialPage: 1,
-            author: '',
-            tags: const [],
+          body: Padding(
+            padding: inset,
+            child: Reader(
+              type: ComicType(source.intKey),
+              cid: _comicId,
+              name: 'Comments turn',
+              chapters: _chapters,
+              history: history,
+              initialChapter: chapter,
+              initialPage: 1,
+              author: '',
+              tags: const [],
+            ),
           ),
         ),
       ),
@@ -390,10 +399,257 @@ void main() {
     await close(tester);
   }
 
+  void setGrid(TapGridProfile profile) {
+    appdata.settings[TapGridProfile.settingKey] = profile.encode();
+  }
+
+  Future<void> checkGridGallery(WidgetTester tester, String mode) async {
+    final preset = TapGridProfile.antiAccidental();
+    final reader = await open(
+      tester,
+      mode,
+      comments: false,
+      tapToTurn: false,
+      profile: preset,
+    );
+    final dynamic scaffold = scaffoldOf(tester);
+
+    Future<void> tap(
+      Offset point, {
+      PointerDeviceKind kind = PointerDeviceKind.touch,
+    }) async {
+      await tester.tapAt(point, kind: kind);
+      await tester.pumpAndSettle();
+    }
+
+    // All eight peripheral cells consume a tap while old tap-to-turn is off.
+    for (final y in [130.0, 400.0, 670.0]) {
+      for (final x in [60.0, 200.0, 340.0]) {
+        if (x == 200 && y == 400) continue;
+        await tap(Offset(x, y));
+        expect(scaffold.isOpen, isFalse);
+        expect(reader.page, 1);
+      }
+    }
+    await tap(centerBlank);
+    expect(scaffold.isOpen, isTrue);
+    await tap(leftBlank, kind: PointerDeviceKind.mouse);
+    expect(scaffold.isOpen, isTrue);
+    expect(reader.page, 1);
+    await tap(centerBlank, kind: PointerDeviceKind.mouse);
+    expect(scaffold.isOpen, isFalse);
+
+    // Explicit page actions do not depend on direction or old tap mode.
+    final custom = preset
+        .withAction(3, TapGridAction.next)!
+        .withAction(5, TapGridAction.prev)!;
+    setGrid(custom);
+    await tap(leftBlank);
+    expect(reader.page, 2);
+    expect(scaffold.isOpen, isFalse);
+    await tap(rightBlank);
+    expect(reader.page, 1);
+
+    // Disabling the profile restores the previous switch and 30% edge logic.
+    setGrid(custom.withEnabled(false));
+    await tap(leftBlank);
+    expect(scaffold.isOpen, isTrue);
+    expect(reader.page, 1);
+    await tap(centerBlank);
+    appdata.settings['enableTapToTurnPages'] = true;
+    final rtlMode = mode == 'galleryRightToLeft';
+    final legacyNext = rtlMode ? leftBlank : rightBlank;
+    final legacyPrev = rtlMode ? rightBlank : leftBlank;
+    await tap(legacyNext);
+    expect(reader.page, 2);
+    await tap(legacyPrev);
+    expect(reader.page, 1);
+    appdata.settings['reverseTapToTurnPages'] = true;
+    await tap(legacyPrev);
+    expect(reader.page, 2);
+
+    // Legacy edge configuration has priority over reversal. Top wins a
+    // corner, but its 'none' means fall back to the left edge, not no-op.
+    appdata.settings['enableCustomTapZones'] = true;
+    appdata.settings['tapZoneTop'] = 'prev';
+    appdata.settings['tapZoneLeft'] = 'next';
+    const topLeft = Offset(60, 100);
+    await tap(topLeft);
+    expect(reader.page, 1);
+    appdata.settings['tapZoneTop'] = 'none';
+    await tap(topLeft);
+    expect(reader.page, 2);
+    appdata.settings['tapZoneLeft'] = 'none';
+    await tap(topLeft);
+    expect(scaffold.isOpen, isTrue);
+    expect(reader.page, 2);
+    expect(tester.takeException(), isNull);
+    await close(tester);
+  }
+
+  Future<void> checkGridComments(WidgetTester tester) async {
+    final preset = TapGridProfile.antiAccidental();
+    final custom = preset
+        .withAction(3, TapGridAction.prev)!
+        .withAction(5, TapGridAction.next)!;
+    final reader = await open(
+      tester,
+      'galleryLeftToRight',
+      tapToTurn: false,
+      profile: custom,
+    );
+    final dynamic scaffold = scaffoldOf(tester);
+    for (var i = 0; i < _pages; i++) {
+      await tester.tapAt(rightBlank);
+      await tester.pumpAndSettle();
+    }
+    expect(reader.isOnChapterCommentsPage, isTrue);
+    await tester.tapAt(centerBlank);
+    await tester.pumpAndSettle();
+    expect(scaffold.isOpen, isFalse);
+
+    setGrid(preset);
+    await openToolbar(tester);
+    await tester.tapAt(leftBlank);
+    await tester.pumpAndSettle();
+    expect(scaffold.isOpen, isTrue);
+    expect(reader.isOnChapterCommentsPage, isTrue);
+    await tester.tapAt(centerBlank);
+    await tester.pumpAndSettle();
+    expect(scaffold.isOpen, isFalse);
+    expect(reader.isOnChapterCommentsPage, isTrue);
+
+    setGrid(custom);
+    await tester.tapAt(leftBlank);
+    await tester.pumpAndSettle();
+    expect((reader.chapter, reader.page), (1, _pages));
+    await tester.tapAt(rightBlank);
+    await tester.pumpAndSettle();
+    expect(reader.isOnChapterCommentsPage, isTrue);
+    await tester.tapAt(rightBlank);
+    await tester.pumpAndSettle();
+    expect((reader.chapter, reader.page), (2, 1));
+    expect(tester.takeException(), isNull);
+    await close(tester);
+  }
+
+  Future<void> checkGridContinuous(WidgetTester tester) async {
+    final reader = await open(
+      tester,
+      'continuousTopToBottom',
+      comments: false,
+      tapToTurn: false,
+      profile: TapGridProfile.antiAccidental(),
+      viewport: const Size(700, 900),
+      inset: const EdgeInsets.only(left: 210, top: 100),
+    );
+    final dynamic scaffold = scaffoldOf(tester);
+    final scroll = tester
+        .widget<CustomScrollView>(find.byType(CustomScrollView).first)
+        .controller!;
+    final detector = find.byWidgetPredicate(
+      (widget) => widget.runtimeType.toString() == '_ReaderGestureDetector',
+    );
+    final rect = tester.getRect(detector);
+    final left = Offset(rect.left + rect.width / 6, rect.center.dy);
+    expect(left.dx, greaterThan(700 / 3));
+    expect(left.dx, lessThan(1400 / 3));
+    await tester.tapAt(left);
+    await tester.pumpAndSettle();
+    expect(scaffold.isOpen, isFalse);
+    expect(reader.page, 1);
+    final initial = scroll.offset;
+    // The real scroll recognizer competes with tap recognition. A swipe from
+    // the center toolbar cell must scroll, not activate the toolbar.
+    await tester.dragFrom(rect.center, const Offset(0, -240));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(scroll.offset, greaterThan(initial));
+    expect(scaffold.isOpen, isFalse);
+
+    // A real tap in the toolbar cell while the scroll activity is underway
+    // must not activate the toolbar, even if the tap interrupts scrolling.
+    unawaited(
+      scroll.animateTo(
+        scroll.offset + 240,
+        duration: const Duration(seconds: 1),
+        curve: Curves.linear,
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(scroll.position.isScrollingNotifier.value, isTrue);
+    await tester.tapAt(rect.center);
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(scaffold.isOpen, isFalse);
+
+    // The center of the actual viewport is not the center of the whole screen.
+    await tester.tapAt(rect.center);
+    await tester.pumpAndSettle();
+    expect(scaffold.isOpen, isTrue);
+    await tester.tapAt(rect.center);
+    await tester.pumpAndSettle();
+    expect(scaffold.isOpen, isFalse);
+
+    tester.view.physicalSize = const Size(900, 700);
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 400));
+    final resized = tester.getRect(detector);
+    expect(resized.size, isNot(rect.size));
+    await tester.tapAt(
+      Offset(resized.left + resized.width / 6, resized.center.dy),
+    );
+    await tester.pumpAndSettle();
+    expect(scaffold.isOpen, isFalse);
+    await tester.tapAt(resized.center);
+    await tester.pumpAndSettle();
+    expect(scaffold.isOpen, isTrue);
+    await tester.tapAt(resized.center);
+    await tester.pumpAndSettle();
+    expect(scaffold.isOpen, isFalse);
+
+    // The custom actions also turn in the vertical continuous reader while
+    // the old tap-to-turn switch remains off. Start at the first image.
+    scroll.jumpTo(scroll.position.minScrollExtent);
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect((reader.chapter, reader.page), (1, 1));
+    setGrid(
+      TapGridProfile.antiAccidental()
+          .withAction(3, TapGridAction.next)!
+          .withAction(5, TapGridAction.prev)!,
+    );
+    final resizedLeft = Offset(
+      resized.left + resized.width / 6,
+      resized.center.dy,
+    );
+    final resizedRight = Offset(
+      resized.right - resized.width / 6,
+      resized.center.dy,
+    );
+    await tester.tapAt(resizedLeft);
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect((reader.chapter, reader.page), (1, 2));
+    expect(scaffold.isOpen, isFalse);
+    await tester.tapAt(resizedRight);
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect((reader.chapter, reader.page), (1, 1));
+    expect(scaffold.isOpen, isFalse);
+    expect(tester.takeException(), isNull);
+    await close(tester);
+  }
+
   // One test body: history writes don't settle across separate tests here.
   testWidgets('chapter comments page turns and taps', (tester) async {
     await checkTurnBackOntoComments(tester);
     await checkGalleryCommentsTaps(tester);
     await checkContinuousCommentsTaps(tester);
+    await checkGridGallery(tester, 'galleryLeftToRight');
+    await checkGridGallery(tester, 'galleryRightToLeft');
+    await checkGridComments(tester);
+    await checkGridContinuous(tester);
   });
 }

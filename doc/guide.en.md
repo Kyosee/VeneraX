@@ -561,6 +561,14 @@ Comic detail page:
 - Long-press a chapter: enter chapter multi-select for bulk mark-as-read, download or re-translate.
 - Long-press a chapter tab (collections only): rename, reorder or remove that member.
 
+**Custom tap regions in the reader**
+
+- Open Settings → Reading settings → Gesture settings and enable "Custom tap grid". Tap any cell in the 3×3 grid to choose "Previous page", "Next page", "Toggle toolbar" or "No action". The previous and next actions refer to reading order, not screen direction.
+- Choose "Anti-accidental tap preset" to make only the center cell toggle the toolbar, with all eight other cells set to "No action". At least one toolbar cell must remain. "Restore default grid" uses the current reading direction and page turn mode, including reverse; if page turn mode is "Off", it uses the center-only preset.
+- While the grid is enabled, it overrides "Page turn mode", including when that mode is "Off"; disabling the grid restores the previous tap-to-turn settings. "No action" neither turns pages nor changes toolbar visibility. If the toolbar is already open, the other three actions dismiss it first instead of turning pages. Double-tap zoom, long-press and swiping remain available according to their own settings. On chapter comment pages, taps do not open the toolbar.
+- In the older "Custom tap-to-turn zones" setting, "No page turn (fallback)" keeps its original behavior: at corners the top or bottom edge takes priority, and a no-page-turn edge can fall through to an adjacent edge's action or the toolbar. Use the grid's "No action" for a true no-op instead.
+- Like other reading settings, the grid can be customized globally, per device or per comic.
+
 **Long-press gestures in the reader**
 
 - In Settings → Reading settings → Gesture settings, set "Long press action" to "Image actions". Hold an image still for about 0.7 seconds, then release to open the menu. Swipe to cancel and turn the page, even after you feel the vibration.

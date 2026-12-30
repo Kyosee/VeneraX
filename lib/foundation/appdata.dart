@@ -438,6 +438,8 @@ class Settings with ChangeNotifier {
     'readerScreenPicNumberForPortrait': 1, // 1 - 5
     'enableTapToTurnPages': true,
     'reverseTapToTurnPages': false,
+    // Opt-in atomic nine-cell profile. Empty uses the legacy settings.
+    'tapZoneGrid': '',
     // 自定义翻页区域（覆盖默认的按模式翻页）。开启后由 tapZone* 决定四条边缘
     // 区域点击的动作：'prev' 上一页 / 'next' 下一页 / 'none' 不翻页(打开工具栏)。
     'enableCustomTapZones': false,

@@ -27,6 +27,7 @@ import 'package:venera/foundation/local.dart';
 import 'package:venera/foundation/log.dart';
 import 'package:venera/foundation/res.dart';
 import 'package:venera/foundation/sqlite_connection.dart';
+import 'package:venera/foundation/tap_grid.dart';
 import 'package:venera/network/images.dart';
 import 'package:venera/network/download.dart';
 import 'package:venera/pages/reader/reader.dart';
@@ -305,6 +306,7 @@ void main() {
       'enablePageAnimation': false,
       'enableDoubleTapToZoom': true,
       'enableTapToTurnPages': false,
+      TapGridProfile.settingKey: '',
       'limitImageWidth': false,
       'readerCenterPageOnTurn': false,
       'readerPageSpacing': 0.0,
@@ -1743,6 +1745,8 @@ void main() {
         const point = Offset(280, 240);
         final box = tester.renderObject<RenderBox>(imageFinder('first', 2));
         final local = box.globalToLocal(point);
+        appdata.settings[TapGridProfile.settingKey] =
+            TapGridProfile.antiAccidental().encode();
         await doubleTap(tester, point);
         expect(page().width / initial.width, closeTo(1.75, 0.01));
         expect(box.localToGlobal(local), offsetMoreOrLessEquals(point));
@@ -1775,6 +1779,7 @@ void main() {
         expect(page().top, lessThan(zoomed.top));
         expect(page().width, closeTo(zoomed.width, 1));
 
+        appdata.settings[TapGridProfile.settingKey] = '';
         appdata.settings['enableTapToTurnPages'] = true;
         Future<void> turn(double y) async {
           await tester.pump(const Duration(milliseconds: 350));
