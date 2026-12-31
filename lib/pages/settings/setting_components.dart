@@ -218,6 +218,8 @@ class _TapGridSetting extends StatelessWidget {
   const _TapGridSetting({
     required this.profile,
     required this.defaultProfile,
+    required this.initialProfile,
+    required this.legacyActive,
     required this.onChanged,
     required this.onReset,
     this.comicId,
@@ -227,6 +229,8 @@ class _TapGridSetting extends StatelessWidget {
 
   final TapGridProfile? profile;
   final TapGridProfile defaultProfile;
+  final TapGridProfile initialProfile;
+  final bool legacyActive;
   final ValueChanged<TapGridProfile> onChanged;
   final VoidCallback onReset;
   final String? comicId;
@@ -250,7 +254,7 @@ class _TapGridSetting extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final enabled = profile?.enabled == true;
-    final current = profile ?? defaultProfile;
+    final current = profile ?? initialProfile;
     final colors = context.colorScheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -270,64 +274,66 @@ class _TapGridSetting extends StatelessWidget {
             onChanged: (value) => onChanged(current.withEnabled(value)),
           ),
         ),
-        if (enabled)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Tap a region to edit. Overrides Page turn mode, including Off.'
-                      .tl,
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-                const SizedBox(height: 12),
-                _preview(context, current),
-                const SizedBox(height: 8),
-                Center(
-                  child: Wrap(
-                    spacing: 4,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      Icon(
-                        Icons.remove_rounded,
-                        size: 16,
-                        color: colors.onSurfaceVariant,
-                      ),
-                      Text(
-                        'No action'.tl,
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'Keep at least one toolbar cell.'.tl,
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: colors.onSurfaceVariant,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 0,
-                  alignment: WrapAlignment.center,
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                (enabled
+                        ? 'Tap a region to edit. Overrides Page turn mode, including Off.'
+                        : legacyActive
+                        ? 'Your previous edge settings are still active. Enabling the grid changes the region boundaries; turning it off restores them.'
+                        : 'Grid preview is not active. Turn it on or edit a region to use this layout.')
+                    .tl,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              const SizedBox(height: 12),
+              _preview(context, current),
+              const SizedBox(height: 8),
+              Center(
+                child: Wrap(
+                  spacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    FilledButton.tonal(
-                      onPressed: () =>
-                          onChanged(TapGridProfile.antiAccidental()),
-                      child: Text('Anti-accidental tap preset'.tl),
+                    Icon(
+                      Icons.remove_rounded,
+                      size: 16,
+                      color: colors.onSurfaceVariant,
                     ),
-                    TextButton(
-                      onPressed: () => onChanged(defaultProfile),
-                      child: Text('Restore default grid'.tl),
+                    Text(
+                      'No action'.tl,
+                      style: Theme.of(context).textTheme.bodySmall,
                     ),
                   ],
                 ),
-              ],
-            ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Keep at least one toolbar cell.'.tl,
+                style: Theme.of(
+                  context,
+                ).textTheme.bodySmall?.copyWith(color: colors.onSurfaceVariant),
+              ),
+              const SizedBox(height: 4),
+              Wrap(
+                spacing: 8,
+                runSpacing: 0,
+                alignment: WrapAlignment.center,
+                children: [
+                  FilledButton.tonal(
+                    onPressed: () => onChanged(TapGridProfile.antiAccidental()),
+                    child: Text('Anti-accidental tap preset'.tl),
+                  ),
+                  TextButton(
+                    onPressed: () => onChanged(defaultProfile),
+                    child: Text('Restore default grid'.tl),
+                  ),
+                ],
+              ),
+            ],
           ),
+        ),
       ],
     );
   }
@@ -447,7 +453,7 @@ class _TapGridSetting extends StatelessWidget {
       ],
       onSelected: (choice) {
         final next = current.withAction(index, choice);
-        if (next != null) onChanged(next);
+        if (next != null) onChanged(next.withEnabled(true));
       },
       child: Ink(
         color: isToolbar

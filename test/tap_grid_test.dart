@@ -97,6 +97,80 @@ void main() {
     }
   });
 
+  test('legacy edge mapping keeps corner priority and none fallback', () {
+    const prev = TapGridAction.prev;
+    const next = TapGridAction.next;
+    const toolbar = TapGridAction.toolbar;
+    final profile = TapGridProfile.fromLegacyEdges(
+      top: 'prev',
+      bottom: 'none',
+      left: 'next',
+      right: 'prev',
+    );
+    expect(profile.enabled, isTrue);
+    expect(profile.actions, [
+      prev,
+      prev,
+      prev,
+      next,
+      toolbar,
+      prev,
+      next,
+      toolbar,
+      prev,
+    ]);
+
+    final inverse = TapGridProfile.fromLegacyEdges(
+      top: 'none',
+      bottom: 'next',
+      left: 'prev',
+      right: 'none',
+    );
+    expect(inverse.actions, [
+      prev,
+      toolbar,
+      toolbar,
+      prev,
+      toolbar,
+      toolbar,
+      next,
+      next,
+      next,
+    ]);
+    expect(inverse.actions, isNot(contains(TapGridAction.none)));
+  });
+
+  test('legacy absent and unknown edges fall through to toolbar safely', () {
+    const prev = TapGridAction.prev;
+    const next = TapGridAction.next;
+    const toolbar = TapGridAction.toolbar;
+    final malformed = TapGridProfile.fromLegacyEdges(
+      top: 'unknown',
+      bottom: null,
+      left: 'next',
+      right: 'prev',
+    );
+    expect(malformed.actions, [
+      toolbar,
+      toolbar,
+      toolbar,
+      next,
+      toolbar,
+      prev,
+      next,
+      toolbar,
+      prev,
+    ]);
+    final allFallback = TapGridProfile.fromLegacyEdges(
+      top: 'none',
+      bottom: null,
+      left: 'none',
+      right: null,
+    );
+    expect(allFallback.actions, List.filled(9, toolbar));
+    expect(allFallback.actions, isNot(contains(TapGridAction.none)));
+  });
+
   test('stored profiles are not changed to the new defaults', () {
     for (final enabled in ['on', 'off']) {
       final original =

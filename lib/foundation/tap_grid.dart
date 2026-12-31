@@ -55,6 +55,35 @@ class TapGridProfile {
     ),
   );
 
+  /// Seeds an editable nine-cell approximation only after the user opts in.
+  /// The old edge boundaries were 30%, not thirds; its 'none' means fallback.
+  factory TapGridProfile.fromLegacyEdges({
+    Object? top,
+    Object? bottom,
+    Object? left,
+    Object? right,
+  }) => TapGridProfile._(
+    true,
+    List.generate(9, (index) {
+      final row = index ~/ 3;
+      final column = index % 3;
+      final candidates = [
+        if (row == 0) top,
+        if (row == 2) bottom,
+        if (column == 0) left,
+        if (column == 2) right,
+      ];
+      final action = candidates
+          .where((value) => value != null && value != 'none')
+          .firstOrNull;
+      return switch (action) {
+        'prev' => TapGridAction.prev,
+        'next' => TapGridAction.next,
+        _ => TapGridAction.toolbar,
+      };
+    }),
+  );
+
   factory TapGridProfile.defaults(
     String mode, {
     bool tapToTurn = true,

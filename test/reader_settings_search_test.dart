@@ -422,7 +422,10 @@ void main() {
     await tapAndSave(tester, gridToggle);
     expect(effectiveGrid().enabled, isFalse);
     expect(effectiveGrid().actions, customized);
-    expect(gridCell(0), findsNothing);
+    expect(gridCell(0), findsOneWidget);
+    await tester.ensureVisible(gridCell(0));
+    await tester.pumpAndSettle();
+    expect(gridCell(0).hitTestable(), findsOneWidget);
     expect(appdata.settings['enableTapToTurnPages'], isFalse);
     expect(appdata.settings['enableCustomTapZones'], isTrue);
     expect(appdata.settings['tapZoneTop'], 'none');
@@ -704,6 +707,203 @@ void main() {
     );
   }
 
+  const inactivePreviewNotice =
+      'Grid preview is not active. Turn it on or edit a region to use this layout.';
+
+  testWidgets(
+    'editing a visible inactive preview explicitly enables the grid',
+    (tester) async {
+      const key = TapGridProfile.settingKey;
+      appdata.settings['enableTapToTurnPages'] = false;
+      appdata.settings['enableCustomTapZones'] = true;
+      final changes = <String>[];
+      await open(tester, onChanged: changes.add);
+      await search(tester, 'Custom tap grid');
+      await select(tester, 'Custom tap grid');
+      expect(tester.widget<Switch>(gridToggle).value, isFalse);
+      expect(find.text(inactivePreviewNotice), findsOneWidget);
+      expect(appdata.settings[key], '');
+      expect(changes, isEmpty);
+      for (var index = 0; index < 9; index++) {
+        expect(gridCell(index), findsOneWidget);
+      }
+      await chooseCell(tester, 0, TapGridAction.prev);
+      expect(
+        effectiveGrid().encode(),
+        TapGridProfile.antiAccidental()
+            .withAction(0, TapGridAction.prev)!
+            .encode(),
+      );
+      expect(tester.widget<Switch>(gridToggle).value, isTrue);
+      expect(find.text(inactivePreviewNotice), findsNothing);
+      expect(appdata.settings['enableTapToTurnPages'], isFalse);
+      expect(appdata.settings['enableCustomTapZones'], isTrue);
+      expect(changes, [key]);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('selecting a preset from the inactive preview enables it', (
+    tester,
+  ) async {
+    const key = TapGridProfile.settingKey;
+    await open(tester);
+    await search(tester, 'Custom tap grid');
+    await select(tester, 'Custom tap grid');
+    expect(tester.widget<Switch>(gridToggle).value, isFalse);
+    expect(appdata.settings[key], '');
+    await tapAndSave(tester, find.text('Anti-accidental tap preset'));
+    expect(effectiveGrid().encode(), TapGridProfile.antiAccidental().encode());
+    expect(tester.widget<Switch>(gridToggle).value, isTrue);
+    await tapAndSave(tester, gridToggle);
+    expect(effectiveGrid().enabled, isFalse);
+    await tapAndSave(tester, find.text('Restore default grid'));
+    expect(
+      effectiveGrid().encode(),
+      TapGridProfile.defaults('galleryLeftToRight').encode(),
+    );
+    expect(tester.widget<Switch>(gridToggle).value, isTrue);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  const legacyNotice =
+      'Your previous edge settings are still active. Enabling the grid changes the region boundaries; turning it off restores them.';
+  const legacyTitles = [
+    'Custom tap-to-turn zones',
+    'Top edge tap',
+    'Bottom edge tap',
+    'Left edge tap',
+    'Right edge tap',
+  ];
+
+  for (final scope in ['global', 'device', 'comic']) {
+    testWidgets('legacy edge settings migrate explicitly in the $scope scope', (
+      tester,
+    ) async {
+      const key = TapGridProfile.settingKey;
+      // Use distinct inherited defaults so the conversion must read
+      // effective edge values in the active settings scope.
+      final legacy = <String, dynamic>{
+        'enableCustomTapZones': true,
+        'tapZoneTop': 'none',
+        'tapZoneBottom': 'next',
+        'tapZoneLeft': 'prev',
+        'tapZoneRight': 'none',
+      };
+      if (scope != 'global') {
+        appdata.settings.setEnabledDeviceSpecificSettings(true);
+      }
+      if (scope == 'comic') {
+        appdata.settings.setEnabledComicSpecificSettings(
+          'comic',
+          'source',
+          true,
+        );
+      }
+      for (final entry in legacy.entries) {
+        switch (scope) {
+          case 'global':
+            appdata.settings[entry.key] = entry.value;
+          case 'device':
+            appdata.settings.setDeviceReaderSetting(entry.key, entry.value);
+          case 'comic':
+            appdata.settings.setReaderSetting(
+              'comic',
+              'source',
+              entry.key,
+              entry.value,
+            );
+        }
+      }
+      const expected =
+          'on:prev,toolbar,toolbar,prev,toolbar,toolbar,next,next,next';
+      await open(tester);
+      await search(tester, 'Custom tap grid');
+      await select(tester, 'Custom tap grid');
+      expect(tester.widget<Switch>(gridToggle).value, isFalse);
+      expect(find.text(legacyNotice), findsOneWidget);
+      for (final title in legacyTitles) {
+        expect(find.text(title), findsNothing);
+      }
+      expect(appdata.settings.getReaderSetting('comic', 'source', key), '');
+
+      await tapAndSave(tester, gridToggle);
+      expect(effectiveGrid().encode(), expected);
+      expect(find.text(legacyNotice), findsNothing);
+      expect(appdata.settings[key], scope == 'global' ? expected : '');
+      if (scope != 'global') {
+        expect(
+          appdata.settings.getDeviceReaderSetting(key),
+          scope == 'device' ? expected : '',
+        );
+      }
+      // Keep a customized diagram if the user disables and re-enables it.
+      await chooseCell(tester, 0, TapGridAction.none);
+      final customized = effectiveGrid().encode();
+      await tapAndSave(tester, gridToggle);
+      expect(effectiveGrid().enabled, isFalse);
+      expect(find.text(legacyNotice), findsOneWidget);
+      for (final entry in legacy.entries) {
+        expect(
+          appdata.settings.getReaderSetting('comic', 'source', entry.key),
+          entry.value,
+        );
+      }
+      await tapAndSave(tester, gridToggle);
+      expect(effectiveGrid().encode(), customized);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
+  testWidgets('a previously saved disabled grid wins over old edge settings', (
+    tester,
+  ) async {
+    const key = TapGridProfile.settingKey;
+    final saved = TapGridProfile.antiAccidental().withEnabled(false);
+    appdata.settings[key] = saved.encode();
+    appdata.settings['enableCustomTapZones'] = true;
+    await open(tester);
+    await search(tester, 'Custom tap grid');
+    await select(tester, 'Custom tap grid');
+    expect(find.text(legacyNotice), findsOneWidget);
+    expect(effectiveGrid().encode(), saved.encode());
+    await tapAndSave(tester, gridToggle);
+    expect(effectiveGrid().encode(), saved.withEnabled(true).encode());
+    expect(appdata.settings['enableCustomTapZones'], isTrue);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  for (final (locale, query) in [
+    ('en-US', 'Top edge tap'),
+    ('zh-CN', '点击顶部区域'),
+    ('zh-TW', '點擊頂部區域'),
+  ]) {
+    testWidgets('legacy search aliases open only the grid in $locale', (
+      tester,
+    ) async {
+      appdata.settings['language'] = locale;
+      appdata.settings['enableCustomTapZones'] = true;
+      await open(tester);
+      await search(tester, query);
+      expect(
+        find.byKey(const ValueKey('settings-result-Custom tap grid')),
+        findsOneWidget,
+      );
+      for (final title in legacyTitles) {
+        expect(find.byKey(ValueKey('settings-result-$title')), findsNothing);
+      }
+      await select(tester, 'Custom tap grid');
+      expect(gridToggle.hitTestable(), findsOneWidget);
+      expect(find.text(legacyNotice.tl), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
   testWidgets('saved grid stays unchanged until explicit restore', (
     tester,
   ) async {
@@ -780,7 +980,7 @@ void main() {
       await open(tester);
       await search(tester, 'Gesture settings');
       expect(
-        find.byKey(const ValueKey('settings-result-Top edge tap')),
+        find.byKey(const ValueKey('settings-result-Custom tap grid')),
         findsOneWidget,
       );
       await search(tester, 'AI Translation');

@@ -41,12 +41,7 @@ class _SettingsSearchEntry {
     'Night mode color' || 'Night mode intensity' => 'Night mode',
     'Vibrate on image long press' ||
     'Long press zoom position' => 'Long press action',
-    'Page turn mode' ||
-    'Custom tap-to-turn zones' ||
-    'Top edge tap' ||
-    'Bottom edge tap' ||
-    'Left edge tap' ||
-    'Right edge tap' => 'Custom tap grid',
+    'Page turn mode' => 'Custom tap grid',
     'Image width (% of screen height)' => 'Limit image width',
     'Show Comments at Chapter End' => 'Show Chapter Comments',
     'Sharpen strength' ||
@@ -112,11 +107,6 @@ class _SettingsSearchEntry {
         'Vibrate on image long press',
         'Long press zoom position',
         'Turn page by volume keys',
-        'Custom tap-to-turn zones',
-        'Top edge tap',
-        'Bottom edge tap',
-        'Left edge tap',
-        'Right edge tap',
       ].contains(title)) {
         return 'Gesture settings';
       }
@@ -425,13 +415,15 @@ final _settingsSearchIndex = <_SettingsSearchEntry>[
       '無操作',
       '点击区域',
       '點擊區域',
+      // Old edge editor labels are aliases for the one diagram editor.
+      'Custom tap-to-turn zones',
+      'Top edge tap',
+      'Bottom edge tap',
+      'Left edge tap',
+      'Right edge tap',
+      'Legacy tap zones',
     ],
   ),
-  _SettingsSearchEntry('Custom tap-to-turn zones', 1, keywords: ['gesture']),
-  _SettingsSearchEntry('Top edge tap', 1, keywords: ['gesture']),
-  _SettingsSearchEntry('Bottom edge tap', 1, keywords: ['gesture']),
-  _SettingsSearchEntry('Left edge tap', 1, keywords: ['gesture']),
-  _SettingsSearchEntry('Right edge tap', 1, keywords: ['gesture']),
   _SettingsSearchEntry(
     "Turn page by volume keys",
     1,

@@ -346,6 +346,17 @@ class _ReaderSettingsState extends State<ReaderSettings> {
       tapToTurn: _effectiveSetting('enableTapToTurnPages') == true,
       reverse: _effectiveSetting('reverseTapToTurnPages') == true,
     );
+    final legacyTapZonesActive =
+        _effectiveSetting('enableTapToTurnPages') == true &&
+        _effectiveSetting('enableCustomTapZones') == true;
+    final initialGrid = legacyTapZonesActive
+        ? TapGridProfile.fromLegacyEdges(
+            top: _effectiveSetting('tapZoneTop'),
+            bottom: _effectiveSetting('tapZoneBottom'),
+            left: _effectiveSetting('tapZoneLeft'),
+            right: _effectiveSetting('tapZoneRight'),
+          )
+        : defaultGrid;
     final selectedSection =
         widget.section ??
         _settingsSectionForTitle(
@@ -883,6 +894,8 @@ class _ReaderSettingsState extends State<ReaderSettings> {
             subtitle:
                 (gridEnabled
                         ? 'Custom tap grid'
+                        : legacyTapZonesActive
+                        ? 'Legacy tap zones'
                         : _effectiveSetting('enableTapToTurnPages') != true
                         ? 'Off'
                         : _effectiveSetting('reverseTapToTurnPages') == true
@@ -893,6 +906,8 @@ class _ReaderSettingsState extends State<ReaderSettings> {
               _TapGridSetting(
                 profile: gridProfile,
                 defaultProfile: defaultGrid,
+                initialProfile: initialGrid,
+                legacyActive: legacyTapZonesActive,
                 comicId: isEnabledSpecificSettings ? widget.comicId : null,
                 comicSource: isEnabledSpecificSettings
                     ? widget.comicSource
@@ -999,49 +1014,6 @@ class _ReaderSettingsState extends State<ReaderSettings> {
                       ? widget.comicSource
                       : null,
                   useDeviceSettings: useDeviceSpecificSettings,
-                ),
-              if (!gridEnabled &&
-                  _effectiveSetting('enableTapToTurnPages') == true)
-                _SwitchSetting(
-                  title: 'Custom tap-to-turn zones'.tl,
-                  subtitle: 'Choose what tapping each screen edge does'.tl,
-                  settingKey: 'enableCustomTapZones',
-                  onChanged: () {
-                    setState(() {});
-                    widget.onChanged?.call('enableCustomTapZones');
-                  },
-                  comicId: isEnabledSpecificSettings ? widget.comicId : null,
-                  comicSource: isEnabledSpecificSettings
-                      ? widget.comicSource
-                      : null,
-                  useDeviceSettings: useDeviceSpecificSettings,
-                ),
-              if (!gridEnabled &&
-                  _effectiveSetting('enableTapToTurnPages') == true &&
-                  _effectiveSetting('enableCustomTapZones') == true)
-                ...[
-                  ('tapZoneTop', 'Top edge tap'.tl),
-                  ('tapZoneBottom', 'Bottom edge tap'.tl),
-                  ('tapZoneLeft', 'Left edge tap'.tl),
-                  ('tapZoneRight', 'Right edge tap'.tl),
-                ].map(
-                  (e) => SelectSetting(
-                    title: e.$2,
-                    settingKey: e.$1,
-                    optionTranslation: {
-                      'prev': 'Previous page'.tl,
-                      'next': 'Next page'.tl,
-                      'none': 'No page turn (fallback)'.tl,
-                    },
-                    onChanged: () {
-                      widget.onChanged?.call(e.$1);
-                    },
-                    comicId: isEnabledSpecificSettings ? widget.comicId : null,
-                    comicSource: isEnabledSpecificSettings
-                        ? widget.comicSource
-                        : null,
-                    useDeviceSettings: useDeviceSpecificSettings,
-                  ),
                 ),
             ],
           ),
