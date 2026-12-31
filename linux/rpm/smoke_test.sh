@@ -78,8 +78,18 @@ docker run --rm \
     fi
     mkdir -p /run/dbus
     dbus-daemon --system --fork
-    runuser -u smoke -- xvfb-run -a -s "-screen 0 1280x900x24" \
-      dbus-run-session -- python3 /tests/smoke_test.py /usr/bin/venera /results --installed
+    if ! runuser -u smoke -- xvfb-run -a -s "-screen 0 1280x900x24" \
+      dbus-run-session -- python3 /tests/smoke_test.py /usr/bin/venera /results --installed; then
+      # Diagnostics only: a second run cannot turn a genuine failing normal
+      # launch into a passing test. No elevated container capabilities.
+      if dnf -y install gdb; then
+        mkdir -p /results/backtrace
+        chown smoke /results/backtrace
+        runuser -u smoke -- env VENERA_RPM_BACKTRACE=1 xvfb-run -a -s "-screen 0 1280x900x24" \
+          dbus-run-session -- python3 /tests/smoke_test.py /usr/bin/venera /results/backtrace --installed || true
+      fi
+      exit 1
+    fi
 
     dnf -y remove venera
     if rpm -q venera; then exit 1; fi

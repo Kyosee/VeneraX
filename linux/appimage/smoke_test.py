@@ -118,7 +118,18 @@ def main():
         process = None
         try:
             with (output / 'app.log').open('w') as log:
-                process = subprocess.Popen([str(launcher)], env=env, stdout=log,
+                command = [str(launcher)]
+                if installed and os.environ.get('VENERA_RPM_BACKTRACE') == '1':
+                    # Optional second diagnostic run after the normal launch
+                    # already failed. Follow the launcher shell exec into ELF.
+                    command = [
+                        'gdb', '--batch', '--return-child-result',
+                        '-ex', 'set disable-randomization off',
+                        '-ex', 'set pagination off',
+                        '-ex', 'run', '-ex', 'thread apply all bt 18',
+                        '--args', '/bin/sh', str(launcher),
+                    ]
+                process = subprocess.Popen(command, env=env, stdout=log,
                                            stderr=subprocess.STDOUT, start_new_session=True)
                 deadline = time.monotonic() + 90
                 window = ''
