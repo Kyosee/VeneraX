@@ -60,6 +60,15 @@ bool isValidDownloadedImage(Uint8List data) {
 bool isValidThumbnail(Uint8List data) =>
     data.isNotEmpty && detectFileType(data).mime.startsWith('image/');
 
+bool _isCachedReaderImage(Uint8List data) {
+  // Flutter also decodes BMP and WBMP, whose signatures mime does not know.
+  if (data.length >= 26 && data[0] == 0x42 && data[1] == 0x4d) return true;
+  if (data.length >= 5 && data[0] == 0 && data[1] == 0 && data[2] != 0) {
+    return true;
+  }
+  return isValidThumbnail(data);
+}
+
 abstract class ImageDownloader {
   static const thumbnailCacheDuration = Duration(days: 90);
 
@@ -235,6 +244,7 @@ abstract class ImageDownloader {
     String eid, {
     void Function(Duration? retryAfter)? onRateLimited,
   }) {
+    imageKey = AvifFallbackRegistry.instance.applyFallback(imageKey);
     final cacheKey = imageCacheKey(imageKey, sourceKey, cid, eid);
     if (_loadingImages.containsKey(cacheKey)) {
       return _loadingImages[cacheKey]!.stream;
@@ -242,7 +252,10 @@ abstract class ImageDownloader {
     final stream = _StreamWrapper<ImageDownloadProgress>(
       _loadComicImage(imageKey, sourceKey, cid, eid, false, onRateLimited),
       (wrapper) {
-        _loadingImages.remove(cacheKey);
+        // A cancelled stream may finish after a replacement has started.
+        if (identical(_loadingImages[cacheKey], wrapper)) {
+          _loadingImages.remove(cacheKey);
+        }
       },
       isReplayable: (progress) => progress.imageBytes != null,
     );
@@ -257,6 +270,7 @@ abstract class ImageDownloader {
     String eid, {
     bool forDownload = false,
   }) {
+    imageKey = AvifFallbackRegistry.instance.applyFallback(imageKey);
     return _loadComicImage(imageKey, sourceKey, cid, eid, forDownload);
   }
 
@@ -268,29 +282,26 @@ abstract class ImageDownloader {
     bool forDownload = false,
     void Function(Duration? retryAfter)? onRateLimited,
   ]) async* {
-    // Apply AVIF fallback if this URL previously failed to decode.
-    imageKey = AvifFallbackRegistry.instance.applyFallback(imageKey);
-
     final cacheKey = imageCacheKey(imageKey, sourceKey, cid, eid);
     final cache = await CacheManager().findCache(cacheKey);
 
     if (cache != null) {
-      var data = await cache.readAsBytes();
-      if (forDownload && !isValidDownloadedImage(data)) {
-        // A poisoned entry (e.g. a cached HTML error page) would otherwise be
-        // served to every download retry. Drop it and fetch from the network.
-        await CacheManager().delete(cacheKey);
-      } else {
+      final data = await cache.readAsBytes();
+      // Small images can be valid in the reader. Offline pages also have a
+      // minimum size, checked again before writing the download.
+      final valid = forDownload
+          ? isValidDownloadedImage(data)
+          : _isCachedReaderImage(data);
+      if (valid) {
         yield ImageDownloadProgress(
           currentBytes: data.length,
           totalBytes: data.length,
           imageBytes: data,
         );
-        // A download reuses an already-cached image instead of re-fetching it,
-        // and never re-caches (avoids double-writing the bytes to disk and
-        // evicting the reader's prefetch cache) — see #4 / #17.
-        if (forDownload) return;
+        // The shared prefetch stream keeps running after a reader unsubscribes.
+        return;
       }
+      await CacheManager().delete(cacheKey);
     }
 
     Future<Map<String, dynamic>?> Function()? onLoadFailed;

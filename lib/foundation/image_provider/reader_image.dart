@@ -9,6 +9,7 @@ import 'package:venera/network/images.dart';
 import 'package:venera/utils/file_type.dart';
 import 'package:venera/utils/io.dart';
 import 'package:venera/utils/translations.dart';
+import 'avif_fallback.dart';
 import 'base_image_provider.dart';
 import 'comic_image_codec.dart';
 import 'reader_image.dart' as image_provider;
@@ -305,8 +306,12 @@ class ReaderImageProvider
   /// [key] carries resize/translation state that never reaches the disk entry,
   /// so it cannot double as the eviction key.
   @override
-  String get diskCacheKey =>
-      ImageDownloader.imageCacheKey(imageKey, sourceKey, cid, eid);
+  String get diskCacheKey => ImageDownloader.imageCacheKey(
+    AvifFallbackRegistry.instance.applyFallback(imageKey),
+    sourceKey,
+    cid,
+    eid,
+  );
 
   /// A translated page is rendered locally, so a decode failure there says
   /// nothing about the server's encoding of the original.
