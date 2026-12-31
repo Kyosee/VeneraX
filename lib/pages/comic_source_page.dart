@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
-import 'package:flutter/foundation.dart' show setEquals;
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, setEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart' hide Cookie;
 import 'package:url_launcher/url_launcher_string.dart';
@@ -19,6 +19,7 @@ import 'package:venera/network/source_url.dart';
 import 'package:venera/pages/webdav_libraries_page.dart';
 import 'package:venera/pages/webview.dart';
 import 'package:venera/utils/io.dart';
+import 'package:venera/utils/source_editor.dart';
 import 'package:venera/utils/translations.dart';
 
 part 'comic_source_page/edit_file_page.dart';
@@ -27,12 +28,23 @@ part 'comic_source_page/source_libraries.dart';
 part 'comic_source_page/source_settings.dart';
 
 class ComicSourcePage extends StatelessWidget {
-  const ComicSourcePage({super.key, this.loadSource = _loadSource});
+  const ComicSourcePage({
+    super.key,
+    this.loadSource = _loadSource,
+    this.runEditor = Process.run,
+    this.reloadSources = _reloadSources,
+  });
 
   final Future<String> Function(String url) loadSource;
+  final SourceEditorProcessRunner runEditor;
+  final Future<void> Function() reloadSources;
 
   static Future<String> _loadSource(String url) async =>
       (await fetchSourceText(url)).data!;
+
+  static Future<void> _reloadSources() async {
+    await ComicSourceManager().reload();
+  }
 
   static Future<void> update(
     ComicSource source, [
@@ -375,14 +387,16 @@ class ComicSourcePage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(body: _Body(loadSource));
+    return Scaffold(body: _Body(loadSource, runEditor, reloadSources));
   }
 }
 
 class _Body extends StatefulWidget {
-  const _Body(this.loadSource);
+  const _Body(this.loadSource, this.runEditor, this.reloadSources);
 
   final Future<String> Function(String url) loadSource;
+  final SourceEditorProcessRunner runEditor;
+  final Future<void> Function() reloadSources;
 
   @override
   State<_Body> createState() => _BodyState();
@@ -390,6 +404,7 @@ class _Body extends StatefulWidget {
 
 class _BodyState extends State<_Body> {
   var url = "";
+  bool _editing = false;
 
   /// Working copy of the sources being rearranged. Non-null only in sort mode;
   /// the arrangement is persisted when the user confirms.
@@ -541,46 +556,60 @@ class _BodyState extends State<_Body> {
     purgeSourceLocalData(source, deleteScript: true);
   }
 
-  void edit(ComicSource source) async {
-    if (App.isDesktop) {
-      try {
-        await Process.run("code", [source.filePath], runInShell: true);
-        await showDialog(
-          context: App.rootContext,
-          builder: (context) => ContentDialog(
-            title: "Reload Configs".tl,
-            compact: true,
-            tone: DialogTone.confirm,
-            icon: Icons.refresh,
-            content: const SizedBox.shrink(),
-            actions: [
-              OutlinedButton(
-                onPressed: () => Navigator.pop(context),
-                child: Text("Cancel".tl),
-              ),
-              FilledButton(
-                onPressed: () async {
-                  Navigator.pop(context);
-                  await ComicSourceManager().reload();
-                  App.forceRebuild();
-                },
-                child: Text("Continue".tl),
-              ),
-            ],
-          ),
+  Future<void> edit(ComicSource source) async {
+    if (_editing || !mounted) return;
+    _editing = true;
+    final reloadSources = widget.reloadSources;
+    try {
+      if (App.isDesktop) {
+        final opened = await launchSourceEditor(
+          source.filePath,
+          platform: defaultTargetPlatform,
+          run: widget.runEditor,
         );
-        return;
-      } catch (e) {
-        //
+        if (!mounted || ModalRoute.of(context)?.isCurrent == false) return;
+        if (opened) {
+          final reload = await showDialog<bool>(
+            context: context,
+            builder: (context) => ContentDialog(
+              title: "Reload Configs".tl,
+              compact: true,
+              tone: DialogTone.confirm,
+              icon: Icons.refresh,
+              content: const SizedBox.shrink(),
+              actions: [
+                OutlinedButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: Text("Cancel".tl),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(context, true),
+                  child: Text("Continue".tl),
+                ),
+              ],
+            ),
+          );
+          if (reload == true) {
+            await reloadSources();
+            App.forceRebuild();
+          }
+          return;
+        }
+        context.showMessage(
+          message:
+              "Could not open VS Code. Opening the built-in editor instead.".tl,
+        );
       }
+      if (!mounted) return;
+      await context.to(
+        () => _EditFilePage(source.filePath, () async {
+          await reloadSources();
+          if (mounted) setState(() {});
+        }),
+      );
+    } finally {
+      _editing = false;
     }
-    if (!mounted) return;
-    context.to(
-      () => _EditFilePage(source.filePath, () async {
-        await ComicSourceManager().reload();
-        setState(() {});
-      }),
-    );
   }
 
   void update(ComicSource source, [bool showLoading = true]) {
