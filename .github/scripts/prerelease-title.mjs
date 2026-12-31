@@ -11,7 +11,7 @@ const formats = [
   ['iOS', /\.ipa$/i],
   ['Windows', /(?:\.exe|-windows\.zip)$/i],
   ['macOS', /\.dmg$/i],
-  ['Linux', /(?:\.deb|\.AppImage|\.pkg\.tar\.zst)$/i],
+  ['Linux', /(?:\.deb|\.rpm|\.AppImage|\.pkg\.tar\.zst)$/i],
 ];
 const platforms = formats
   .filter(([, pattern]) => assets.some(asset => pattern.test(asset)))

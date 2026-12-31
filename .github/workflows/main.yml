@@ -32,6 +32,10 @@ on:
         description: "Existing build run to test AppImages without rebuilding (platform: linux)"
         type: string
         required: false
+      rpm_run_id:
+        description: "Existing build run to test RPMs without rebuilding (platform: linux)"
+        type: string
+        required: false
 
 permissions:
   contents: write
@@ -339,7 +343,7 @@ jobs:
           path: build/windows/VeneraX-*
   Build_Linux:
     runs-on: ubuntu-22.04
-    if: ${{ !inputs.appimage_run_id && (github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'linux') }}
+    if: ${{ !inputs.appimage_run_id && !inputs.rpm_run_id && (github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'linux') }}
     steps:
       - uses: actions/checkout@v7
       - uses: subosito/flutter-action@v2
@@ -361,6 +365,21 @@ jobs:
           flutter test --no-pub --dart-define=VENERAX_TEST_OCR_NATIVE=true
           --dart-define=VENERAX_TEST_OCR_LIBRARY=$PWD/build/linux/x64/release/bundle/lib/libvenera_ocr.so
           test/ocr_detector_preprocess_test.dart
+      - name: Build RPM
+        run: python3 linux/rpm/build.py x64
+      - uses: actions/upload-artifact@v7
+        with:
+          name: rpm_build
+          path: build/linux/x64/release/rpm/VeneraX-*.rpm
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: rpm_test_inputs
+          retention-days: 7
+          path: |
+            build/linux/x64/release/rpm/venera-upgrade-fixture.rpm
+            build/linux/x64/release/rpm/rpm-*.txt
+          if-no-files-found: error
       - name: Build AppImage
         run: python3 linux/appimage/build.py x64
       - uses: actions/upload-artifact@v7
@@ -401,7 +420,7 @@ jobs:
           path: build/linux/arch/
   Build_Linux_ARM64:
     runs-on: ubuntu-22.04-arm
-    if: ${{ !inputs.appimage_run_id && (github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'linux') }}
+    if: ${{ !inputs.appimage_run_id && !inputs.rpm_run_id && (github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'linux') }}
     steps:
       - uses: actions/checkout@v7
       - uses: subosito/flutter-action@v2
@@ -426,6 +445,21 @@ jobs:
           flutter test --no-pub --dart-define=VENERAX_TEST_OCR_NATIVE=true
           --dart-define=VENERAX_TEST_OCR_LIBRARY=$PWD/build/linux/arm64/release/bundle/lib/libvenera_ocr.so
           test/ocr_detector_preprocess_test.dart
+      - name: Build RPM
+        run: python3 linux/rpm/build.py arm64
+      - uses: actions/upload-artifact@v7
+        with:
+          name: rpm_arm64_build
+          path: build/linux/arm64/release/rpm/VeneraX-*.rpm
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: rpm_arm64_test_inputs
+          retention-days: 7
+          path: |
+            build/linux/arm64/release/rpm/venera-upgrade-fixture.rpm
+            build/linux/arm64/release/rpm/rpm-*.txt
+          if-no-files-found: error
       - name: Build AppImage
         run: python3 linux/appimage/build.py arm64
       - uses: actions/upload-artifact@v7
@@ -737,6 +771,56 @@ jobs:
           path: build/appimage/smoke-test/
           if-no-files-found: ignore
 
+  Test_RPM:
+    needs: [Build_Linux, Build_Linux_ARM64]
+    if: ${{ !cancelled() && ((github.event_name == 'workflow_dispatch' && inputs.platform == 'linux' && inputs.rpm_run_id != '') || (needs.Build_Linux.result == 'success' && needs.Build_Linux_ARM64.result == 'success')) }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: ubuntu-22.04
+            artifact: rpm_build
+            test_input: rpm_test_inputs
+          - arch: arm64
+            runner: ubuntu-22.04-arm
+            artifact: rpm_arm64_build
+            test_input: rpm_arm64_test_inputs
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ matrix.artifact }}
+          path: build/rpm
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.rpm_run_id || github.run_id }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ matrix.test_input }}
+          path: build/rpm
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.rpm_run_id || github.run_id }}
+      - name: Test RPM install, update, GUI and WebView, uninstall
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          bash linux/rpm/smoke_test.sh build/rpm/VeneraX-*.rpm \
+            build/rpm/venera-upgrade-fixture.rpm build/rpm/smoke-test
+      - name: Upload RPM runtime diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: rpm_smoke_${{ matrix.arch }}
+          retention-days: 7
+          path: |
+            build/rpm/smoke-test/
+            build/rpm/rpm-*.txt
+          if-no-files-found: ignore
+
   Android_Deltas:
     needs: Build_Android
     if: github.event_name == 'push' || inputs.platform == 'all'
@@ -793,13 +877,14 @@ jobs:
 
   Release:
     runs-on: ubuntu-22.04
-    needs: [Build_MacOS, Build_IOS, Build_Android, Build_Windows, Build_Linux, Build_Linux_ARM64, Build_HarmonyOS, Test_AppImage, Merge_Deltas]
+    needs: [Build_MacOS, Build_IOS, Build_Android, Build_Windows, Build_Linux, Build_Linux_ARM64, Build_HarmonyOS, Test_AppImage, Test_RPM, Merge_Deltas]
     if: >-
       ${{ !cancelled() && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
           && needs.Build_MacOS.result == 'success' && needs.Build_IOS.result == 'success'
           && needs.Build_Android.result == 'success' && needs.Build_Windows.result == 'success'
           && needs.Build_Linux.result == 'success' && needs.Build_Linux_ARM64.result == 'success'
-          && needs.Build_HarmonyOS.result == 'success' && needs.Test_AppImage.result == 'success' }}
+          && needs.Build_HarmonyOS.result == 'success' && needs.Test_AppImage.result == 'success'
+          && needs.Test_RPM.result == 'success' }}
     outputs:
       prerelease: ${{ steps.release_meta.outputs.prerelease }}
       tag: ${{ steps.release_meta.outputs.tag }}
@@ -843,6 +928,14 @@ jobs:
           path: outputs
       - uses: actions/download-artifact@v8
         with:
+          name: rpm_build
+          path: outputs
+      - uses: actions/download-artifact@v8
+        with:
+          name: rpm_arm64_build
+          path: outputs
+      - uses: actions/download-artifact@v8
+        with:
           name: harmonyos_build_arm64
           path: outputs
 
@@ -883,7 +976,7 @@ jobs:
           shopt -s nullglob
           files=(
             outputs/*.ipa outputs/*.dmg outputs/*.apk outputs/*.zip
-            outputs/*.exe outputs/*.deb outputs/*.zst outputs/*.AppImage
+            outputs/*.exe outputs/*.deb outputs/*.zst outputs/*.AppImage outputs/*.rpm
             "outputs/VeneraX-${app_version}-harmonyos-unsigned.hap"
           )
           test "${#files[@]}" -gt 0 || { echo "No release assets found"; exit 1; }
@@ -907,6 +1000,17 @@ jobs:
           require_asset "release-assets/VeneraX-${version}-${app_version##*+}-x86_64.pkg.tar.zst"
           require_asset "release-assets/VeneraX-${version}-x86_64.AppImage"
           require_asset "release-assets/VeneraX-${version}-aarch64.AppImage"
+          for arch in x86_64 aarch64; do
+            require_asset "release-assets/VeneraX-${version}-${arch}.rpm"
+          done
+          # Transaction-only fixtures must never reach a Release.
+          for package in release-assets/*.rpm; do
+            [[ "$package" == "release-assets/VeneraX-${version}-x86_64.rpm" ||
+               "$package" == "release-assets/VeneraX-${version}-aarch64.rpm" ]] || {
+              echo "Unexpected RPM asset: $package"
+              exit 1
+            }
+          done
           require_asset "release-assets/VeneraX-${version}-windows.zip"
           require_asset "release-assets/VeneraX-${version}-windows-installer.exe"
           require_asset "release-assets/VeneraX-${app_version}-harmonyos-unsigned.hap"

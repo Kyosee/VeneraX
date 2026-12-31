@@ -55,6 +55,19 @@ chmod +x VeneraX-<版本>-x86_64.AppImage
 
 </details>
 
+<details>
+<summary><b>Fedora RPM 安装说明</b></summary>
+
+从 [Releases](https://github.com/Kyosee/VeneraX/releases) 下载对应架构的 `VeneraX-<版本>-x86_64.rpm` 或 `VeneraX-<版本>-aarch64.rpm`。在下载目录执行：
+
+```bash
+sudo dnf install ./VeneraX-<版本>-x86_64.rpm
+```
+
+请替换版本号和架构。RPM 使用 Fedora 的 GTK、WebKitGTK 和托盘运行库，DNF 负责解析依赖。新版 RPM 可以使用同样的命令升级，无需重新本地构建。卸载运行 `sudo dnf remove venera`，不会由 RPM 删除原有用户数据。目前不提供独立 DNF 软件仓库；应用内的更新提示仍打开发布页。RPM 无须 AppImage 的挂载过程，但不能保证解决所有启动或阅读卡顿。
+
+</details>
+
 ## 新功能&优化
 
 <details open>
@@ -179,7 +192,9 @@ fork 出来的仓库默认停用工作流，进 Actions 页点一下按钮启用
 
 Actions → **Build ALL** → Run workflow → 在 platform 里选 `windows` / `linux` / `macos` / `ios` / `android`，跑完在这次 run 的 Artifacts 里下载。
 
-Linux 同时生成 deb、Arch 包及 AppImage；AppImage 分别在 `appimage_build`（x86_64）和 `appimage_arm64_build`（ARM64）中，版本标签构建会自动附加到 Release。
+Linux 同时生成 deb、Arch 包、AppImage 及 RPM（x86_64、aarch64）；AppImage 分别在 `appimage_build`（x86_64）和 `appimage_arm64_build`（ARM64）中，版本标签构建会自动附加到 Release。
+
+RPM 复用 Flutter Linux release bundle，通过官方 Fedora 44 RPM 工具构建。执行 `python3 linux/rpm/build.py x64`（ARM64 用 `arm64`）产出 `build/linux/<架构>/release/rpm/VeneraX-*.rpm`；需要 Docker，测试 fixture 不属于发布文件。CI 在 Fedora 容器验证安装、包管理器升级、动态库、GUI／WebView 及卸载保留用户数据。
 
 CI 还会在未安装 GTK／WebKit 的 Ubuntu 22.04 容器中启动两个 AppImage，通过真实网页登录验证页面脚本及原生回调；截图和日志保存在 `appimage_smoke_x64`、`appimage_smoke_arm64`。仅重测已有安装包时，选择 `linux`，在 `appimage_run_id` 填入原构建运行 ID；留空则正常构建并验证。
 

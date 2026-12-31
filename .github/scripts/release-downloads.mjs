@@ -21,6 +21,8 @@ export function releaseDownloads(repositoryUrl, tag, appVersion, scope = 'all') 
     ].join(' · '), [
       link('Debian x86_64', `VeneraX-${version}-amd64.deb`),
       link('Debian ARM64', `VeneraX-${version}-arm64.deb`),
+      link('RPM x86_64', `VeneraX-${version}-x86_64.rpm`),
+      link('RPM ARM64', `VeneraX-${version}-aarch64.rpm`),
       link('Arch x86_64', `VeneraX-${version}-${build}-x86_64.pkg.tar.zst`),
     ].join(' · ')],
     ['HarmonyOS', link('ARM64 真机 / Unsigned HAP', `VeneraX-${appVersion}-harmonyos-unsigned.hap`), '—'],
