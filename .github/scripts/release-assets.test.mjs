@@ -25,6 +25,8 @@ const packages = [
   'VeneraX-9.8.7-windows-installer.exe',
   'VeneraX-9.8.7-amd64.deb',
   'VeneraX-9.8.7-arm64.deb',
+  'VeneraX-9.8.7-x86_64.rpm',
+  'VeneraX-9.8.7-aarch64.rpm',
   'VeneraX-9.8.7-654-x86_64.pkg.tar.zst',
   'VeneraX-9.8.7-x86_64.AppImage',
   'VeneraX-9.8.7-aarch64.AppImage',
@@ -136,6 +138,7 @@ test('prerelease titles describe only platforms with an installable package', ()
     ['3.0.2-beta.2', ['a.hap', 'one.apk', 'two.apk'], 'v3.0.2 Beta 2 (Android & HarmonyOS)'],
     ['3.0.2-beta.3', ['a.hap', 'one.apk', 'installer.exe', 'portable.zip'], 'v3.0.2 Beta 3 (Android, HarmonyOS & Windows)'],
     ['3.0.4-beta.1', ['one.apk', 'installer.exe', 'portable.zip'], 'v3.0.4 Beta 1 (Android & Windows)'],
+    ['3.0.8-beta.1', ['VeneraX-3.0.8-beta.1-x86_64.rpm'], 'v3.0.8 Beta 1 (Linux)'],
     ['2.3.12-test.1', ['device.hap', 'HarmonyOS-TESTING.md'], 'v2.3.12 Test 1 (HarmonyOS)'],
     ['9.8.7-rc.10', packages, 'v9.8.7 RC 10 (Android, HarmonyOS, iOS, Windows, macOS & Linux)'],
   ]) {
@@ -145,7 +148,7 @@ test('prerelease titles describe only platforms with an installable package', ()
   }
 });
 
-function validate(t, { missing, empty } = {}) {
+function validate(t, { missing, empty, extra } = {}) {
   const directory = mkdtempSync(join(tmpdir(), 'venera-release-assets-'));
   t.after(() => {
     assert.equal(dirname(resolve(directory)), resolve(tmpdir()));
@@ -158,6 +161,7 @@ function validate(t, { missing, empty } = {}) {
     }
   }
   writeFileSync(join(directory, 'release-assets', 'VeneraX-debug-9.8.7-654-x86_64.pkg.tar.zst'), 'debug symbols');
+  if (extra) writeFileSync(join(directory, 'release-assets', extra), 'unexpected');
   const validationScript = `set -euo pipefail
 app_version=9.8.7+654
 version=9.8.7
@@ -188,4 +192,10 @@ test('rejects an empty release package', (t) => {
   const result = validate(t, { empty: 'VeneraX-9.8.7.apk' });
   assert.equal(result.status, 1, result.stdout + result.stderr);
   assert.match(result.stdout, /Empty release asset/);
+});
+
+test('rejects a transaction-only RPM fixture in release assets', (t) => {
+  const result = validate(t, { extra: 'venera-upgrade-fixture.rpm' });
+  assert.equal(result.status, 1);
+  assert.match(result.stdout, /Unexpected RPM asset/);
 });

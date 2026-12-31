@@ -12,11 +12,14 @@ jobs:
       - uses: actions/checkout@v7
       - name: Check Issue automation
         run: node --test .github/scripts/issue-triage.test.mjs .github/scripts/issue-timeout.test.mjs .github/scripts/issue-tracking.test.mjs
-      - name: Check AppImage packaging
+      - name: Check Linux packaging
         run: |
           python3 -m unittest discover -s debian -p 'test_*.py'
           python3 -m unittest discover -s linux/arch -p 'test_*.py'
           python3 -m unittest discover -s linux/appimage -p 'test_*.py'
+          python3 -m unittest discover -s linux/rpm -p 'test_*.py'
+          bash -n linux/rpm/smoke_test.sh
+          bash -n linux/rpm/venera-launcher.sh
           bash -n linux/appimage/AppRun
           bash -n linux/appimage/smoke_test.sh
           python3 -m py_compile linux/appimage/smoke_test.py
