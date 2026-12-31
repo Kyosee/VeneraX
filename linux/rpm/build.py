@@ -108,7 +108,13 @@ def private_dependency_filter(provides):
     })
     if not private:
         raise ValueError("No app-private library capabilities found")
-    return "^(" + "|".join(re.escape(name) for name in private) + ")$"
+    # RPM macro expansion can consume backslashes in command-line --define
+    # values. Use POSIX ERE literal character classes rather than escape
+    # sequences, so the exact match survives both macro and regex layers.
+    def literal(name):
+        return "".join(f"[{char}]" if char in ".+()" else char for char in name)
+
+    return "^(" + "|".join(literal(name) for name in private) + ")$"
 
 
 def container_command(repo, bundle, output, arch, version):
@@ -153,6 +159,12 @@ def package_in_container(arch, app, rpm_version, release):
     ]
     provides = subprocess.check_output([str(Path(rpmconfig) / "rpmdeps"), "--provides", *libraries], text=True)
     excludes = private_dependency_filter(provides)
+    expanded = subprocess.check_output([
+        "rpm", "--define", f"__requires_exclude {excludes}",
+        "--eval", "%{__requires_exclude}",
+    ], text=True).strip()
+    if expanded != excludes:
+        raise RuntimeError("RPM dependency exclusion did not survive macro expansion")
 
     with tempfile.TemporaryDirectory(prefix="venera-rpmbuild-") as temp:
         top = Path(temp)
@@ -185,8 +197,9 @@ def package_in_container(arch, app, rpm_version, release):
         current = build(release, Path("/output") / version.filename(arch))
         for option in ("--provides", "--requires"):
             package_deps = subprocess.check_output(["rpm", "-qp", option, str(current)], text=True)
-            if any(re.fullmatch(excludes, dep.strip()) for dep in package_deps.splitlines()):
-                raise RuntimeError(f"App-private capability leaked into RPM {option}")
+            leaked = [dep.strip() for dep in package_deps.splitlines() if re.fullmatch(excludes, dep.strip())]
+            if leaked:
+                raise RuntimeError(f"App-private capability leaked into RPM {option}: {', '.join(leaked)}")
         # Audit the real packaged payload before publishing any artifact.
         # RPM's dependency scanning must not mutate the Flutter assets/ELFs.
         with tempfile.TemporaryDirectory(prefix="venera-rpm-audit-") as audit:

@@ -76,10 +76,12 @@ class BundleTests(unittest.TestCase):
 
 class PackagingTests(unittest.TestCase):
     def test_exact_private_library_filter_preserves_system_needs(self):
-        regex = re.compile(private_dependency_filter(
+        pattern = private_dependency_filter(
             "libapp.so()(64bit)\nlibonnxruntime.so.1()(64bit)\n"
             "libonnxruntime.so.1(VERS_1)(64bit)\nother = 1\n"
-        ))
+        )
+        self.assertNotIn(chr(92), pattern)
+        regex = re.compile(pattern)
         self.assertIsNotNone(regex.fullmatch("libapp.so()(64bit)"))
         self.assertIsNotNone(regex.fullmatch("libonnxruntime.so.1(VERS_1)(64bit)"))
         self.assertIsNone(regex.fullmatch("libgtk-3.so.0()(64bit)"))
