@@ -31,7 +31,7 @@ This is an experimental adaptation. The complete app can be built as x64 and ARM
 | Rust | Rust 1.95 with `aarch64-unknown-linux-ohos` for releases or `x86_64-unknown-linux-ohos` for emulator development |
 | Runtime | Official HarmonyOS 7 / API 26 x86_64 phone emulator; ARM64 phone runtime unverified |
 | App declaration | Minimum HarmonyOS 5.0.5 / API 17, target API 26; a minimum declaration is not acceptance testing |
-| Other platforms | Existing standard Flutter environment uses 3.44.3 and stays separate from the OH SDK and project directory |
+| Other platforms | Standard Flutter is pinned in `.fvmrc` (3.47.1); the OH SDK and project directory stay separate |
 
 CPF-Flutter is the OpenHarmony adaptation linked by [Huawei's documentation](https://developer.huawei.com/consumer/cn/doc/guidebook/solution-0000002784651007/), not a Google upstream Flutter release. These versions are a development-candidate combination that has been used; other versions are not assumed to be interchangeable.
 
@@ -137,7 +137,7 @@ Back up existing device data before exercising the features you changed. To vali
 
 | Order | Stage and entrypoint | Purpose and failure boundary |
 |---|---|---|
-| 1 | OH Flutter `pub get --enforce-lockfile` | Resolves locked dependencies; fix dependency, SDK and network problems here first |
+| 1 | OH Flutter `pub get --enforce-lockfile` | Uses the dedicated `pubspec.ohos.lock` for strict resolution, restoring the original root lock after the build; fix dependency, SDK and network problems here first |
 | 2 | [prepare_ohos.dart](../tool/prepare_ohos.dart) | Prepares icons, local OHOS dependency copies, WebView patches, package configuration and native source mappings |
 | 3 | `refresh_plugins.dart` | Registers adapters with the current OH SDK plugin generator; template is [tool/ohos](../tool/ohos/refresh_plugins.dart.template) |
 | 4 | [build_ohos_rhttp.ps1](../tool/build_ohos_rhttp.ps1) | Builds locked Rust sources for the selected OHOS ABI |
@@ -376,7 +376,7 @@ declarations; CPUINFO is disabled, and the complete CPU operator set is retained
 Upstream dependency download checks and TLS verification remain enabled.
 Both libraries and their license notices are packaged only in the OHOS target.
 
-The script enforces `pubspec.lock`, uses only process environment variables and
+The script temporarily selects `pubspec.ohos.lock` in the isolated OH checkout, enforces it and restores the original `pubspec.lock`. It uses only process environment variables and
 restores them afterwards. Always run preparation after `pub get`; the build script
 does both. Upstream Dart native hooks currently identify OHOS as Linux; the
 experimental build disables those code assets and builds the supported libraries

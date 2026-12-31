@@ -66,9 +66,6 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions{
-        jvmTarget = JavaVersion.VERSION_17
-    }
 
     testOptions {
         unitTests.includeAndroidResources = true
@@ -143,6 +140,13 @@ android {
         includeInApk = false
         // Disables dependency metadata when building Android App Bundles.
         includeInBundle = false
+    }
+}
+
+// Kotlin 2.3 uses the typed compiler options DSL. Keep the existing JVM 17 target.
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
     }
 }
 

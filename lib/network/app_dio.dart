@@ -203,8 +203,11 @@ class AppDio with DioMixin {
       _requests[path] = true;
       options!.headers!.remove('prevent-parallel');
     }
+    // Preserve the existing request-start cleanup boundary. Holding the
+    // prevent-parallel lock until completion is a separate behavior change.
+    late final Future<Response<T>> result;
     try {
-      return super.request<T>(
+      result = super.request<T>(
         path,
         data: data,
         queryParameters: queryParameters,
@@ -218,5 +221,6 @@ class AppDio with DioMixin {
         _requests.remove(path);
       }
     }
+    return result;
   }
 }

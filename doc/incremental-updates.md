@@ -92,7 +92,7 @@ an unsigned HarmonyOS release HAP differs from a locally re-signed installed HAP
 
 ## Development checks
 
-Use Flutter 3.44.3. Run the update tests listed in `.github/workflows/analyze.yml`.
+Use the exact standard Flutter SDK pinned in `.fvmrc`. Run the update tests listed in `.github/workflows/analyze.yml`.
 The release-only Python generator uses `bsdiff4==1.2.6`; the app uses the existing
 `archive` and `crypto` packages and adds no native patching dependency. Python
 tests exercise the generator independently from Dart decoding fixtures. Real

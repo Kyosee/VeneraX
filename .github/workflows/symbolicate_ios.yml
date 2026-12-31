@@ -36,18 +36,27 @@ jobs:
         run: |
           python3 - <<'PY'
           import os
+          import json
           import re
           from pathlib import Path
 
-          # Preserve the SDK used by historical builds; use the range floor for new refs.
-          match = re.search(
-              r'''(?m)^  flutter: *['"]?(?:>= *)?(\d+\.\d+\.\d+)''',
-              Path('pubspec.yaml').read_text(),
-          )
-          if match is None:
-              raise SystemExit('Cannot determine Flutter version for the selected ref')
+          # New refs pin the exact standard SDK separately from compatibility
+          # bounds; historical refs retain their original version derivation.
+          version_file = Path('.fvmrc')
+          if version_file.exists():
+              version = json.loads(version_file.read_text())['flutter']
+          else:
+              match = re.search(
+                  r'''(?m)^  flutter: *['"]?(?:>= *)?(\d+\.\d+\.\d+)''',
+                  Path('pubspec.yaml').read_text(),
+              )
+              if match is None:
+                  raise SystemExit('Cannot determine Flutter version for the selected ref')
+              version = match.group(1)
+          if not re.fullmatch(r'\d+\.\d+\.\d+', version):
+              raise SystemExit('Expected an exact stable Flutter SDK version')
           with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
-              output.write(f'version={match.group(1)}\n')
+              output.write(f'version={version}\n')
           PY
       - uses: subosito/flutter-action@v2
         with:
@@ -55,8 +64,9 @@ jobs:
           flutter-version: ${{ steps.flutter-version.outputs.version }}
           architecture: x64
       - run: sudo xcode-select --switch /Applications/Xcode_16.4.app
-      - run: flutter pub get
-      - run: flutter build ios --release --no-codesign
+      - run: |
+          if test -f .fvmrc; then flutter pub get --enforce-lockfile; else flutter pub get; fi
+      - run: flutter build ios --release --no-codesign --no-pub
       - name: Locate dSYM and verify UUID
         run: |
           set -euo pipefail
