@@ -258,8 +258,10 @@ class FileDownloader {
       }
       block.downloading = true;
       var task = _fetchBlock(block);
-      task.then((value) => tasks.remove(task), onError: (e) {
-        if(_canceled) return;
+      task.then<void>((_) {
+        tasks.remove(task);
+      }, onError: (e) {
+        if (_canceled) return;
         throw e;
       });
       tasks.add(task);
