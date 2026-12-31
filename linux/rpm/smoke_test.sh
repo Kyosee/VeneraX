@@ -19,7 +19,7 @@ docker run --rm \
     # Runtime dependencies must be resolved by the RPM transaction itself.
     dnf -y install /artifacts/previous.rpm
     [[ "$(rpm -q --qf "%{RELEASE}" venera)" == 0 ]]
-    dnf -y install shadow-utils
+    dnf -y install shadow-utils util-linux
     useradd --create-home --uid "$1" smoke
     # A synthetic user marker must survive package update/uninstall.
     runuser -u smoke -- mkdir -p /home/smoke/.local/share/io.github.kyosee.venera

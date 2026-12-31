@@ -32,6 +32,10 @@ on:
         description: "Existing build run to test AppImages without rebuilding (platform: linux)"
         type: string
         required: false
+      rpm_run_id:
+        description: "Existing build run to test RPMs without rebuilding (platform: linux)"
+        type: string
+        required: false
 
 permissions:
   contents: write
@@ -339,7 +343,7 @@ jobs:
           path: build/windows/VeneraX-*
   Build_Linux:
     runs-on: ubuntu-22.04
-    if: ${{ !inputs.appimage_run_id && (github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'linux') }}
+    if: ${{ !inputs.appimage_run_id && !inputs.rpm_run_id && (github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'linux') }}
     steps:
       - uses: actions/checkout@v7
       - uses: subosito/flutter-action@v2
@@ -414,7 +418,7 @@ jobs:
           path: build/linux/arch/
   Build_Linux_ARM64:
     runs-on: ubuntu-22.04-arm
-    if: ${{ !inputs.appimage_run_id && (github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'linux') }}
+    if: ${{ !inputs.appimage_run_id && !inputs.rpm_run_id && (github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'linux') }}
     steps:
       - uses: actions/checkout@v7
       - uses: subosito/flutter-action@v2
@@ -756,7 +760,7 @@ jobs:
 
   Test_RPM:
     needs: [Build_Linux, Build_Linux_ARM64]
-    if: ${{ !cancelled() && needs.Build_Linux.result == 'success' && needs.Build_Linux_ARM64.result == 'success' }}
+    if: ${{ !cancelled() && ((github.event_name == 'workflow_dispatch' && inputs.platform == 'linux' && inputs.rpm_run_id != '') || (needs.Build_Linux.result == 'success' && needs.Build_Linux_ARM64.result == 'success')) }}
     strategy:
       fail-fast: false
       matrix:
@@ -779,10 +783,14 @@ jobs:
         with:
           name: ${{ matrix.artifact }}
           path: build/rpm
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.rpm_run_id || github.run_id }}
       - uses: actions/download-artifact@v8
         with:
           name: ${{ matrix.test_input }}
           path: build/rpm
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.rpm_run_id || github.run_id }}
       - name: Test RPM install, update, GUI and WebView, uninstall
         timeout-minutes: 15
         run: |
