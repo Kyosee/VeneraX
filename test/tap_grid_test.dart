@@ -62,25 +62,52 @@ void main() {
     },
   );
 
-  test(
-    'default layout follows physical reading direction and existing switch',
-    () {
-      final vertical = TapGridProfile.defaults('continuousTopToBottom');
-      expect(vertical.actions[0], TapGridAction.prev);
-      expect(vertical.actions[7], TapGridAction.next);
-      expect(vertical.actions[4], TapGridAction.toolbar);
-      final rtl = TapGridProfile.defaults('galleryRightToLeft');
-      expect(rtl.actions[0], TapGridAction.next);
-      expect(rtl.actions[8], TapGridAction.prev);
-      final reverse = TapGridProfile.defaults(
-        'galleryLeftToRight',
-        reverse: true,
-      );
-      expect(reverse.actions[0], TapGridAction.next);
+  test('default layouts cover all nine cells in every reading direction', () {
+    const prev = TapGridAction.prev;
+    const next = TapGridAction.next;
+    const toolbar = TapGridAction.toolbar;
+    const vertical = [prev, prev, prev, prev, toolbar, next, next, next, next];
+    const ltr = [prev, prev, next, prev, toolbar, next, prev, next, next];
+    const rtl = [next, prev, prev, next, toolbar, prev, next, next, prev];
+    for (final (mode, expected) in [
+      ('galleryTopToBottom', vertical),
+      ('continuousTopToBottom', vertical),
+      ('galleryLeftToRight', ltr),
+      ('continuousLeftToRight', ltr),
+      ('galleryRightToLeft', rtl),
+      ('continuousRightToLeft', rtl),
+    ]) {
+      expect(TapGridProfile.defaults(mode).actions, expected, reason: mode);
       expect(
-        TapGridProfile.defaults('galleryLeftToRight', tapToTurn: false).actions,
-        TapGridProfile.antiAccidental().actions,
+        TapGridProfile.defaults(mode, reverse: true).actions,
+        expected.map(
+          (action) => switch (action) {
+            TapGridAction.prev => next,
+            TapGridAction.next => prev,
+            _ => action,
+          },
+        ),
+        reason: '$mode (reverse)',
       );
-    },
-  );
+      expect(
+        TapGridProfile.defaults(mode, tapToTurn: false, reverse: true).actions,
+        TapGridProfile.antiAccidental().actions,
+        reason: '$mode (tap-to-turn off)',
+      );
+    }
+  });
+
+  test('stored profiles are not changed to the new defaults', () {
+    for (final enabled in ['on', 'off']) {
+      final original =
+          '$enabled:prev,prev,prev,toolbar,toolbar,toolbar,next,next,next';
+      final profile = TapGridProfile.parse(original)!;
+      expect(profile.encode(), original);
+      expect(
+        profile.actions.where((a) => a == TapGridAction.toolbar).length,
+        3,
+      );
+      expect(profile.withEnabled(enabled == 'on').encode(), original);
+    }
+  });
 }

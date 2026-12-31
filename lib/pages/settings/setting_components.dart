@@ -197,11 +197,18 @@ class _PageTurnModeSettingState extends State<_PageTurnModeSetting> {
           widget.onChanged?.call('reverseTapToTurnPages');
         },
       ),
-      trailing: Select(
-        current: options[current],
-        values: options.values.toList(),
-        minWidth: 64,
-        onTap: (index) => apply(options.keys.elementAt(index)),
+      // The long reversed-mode label must not consume the entire trailing
+      // width of a narrow reader sidebar or device/comic scope row.
+      subtitle: Text(options[current]!),
+      trailing: PopupMenuButton<String>(
+        tooltip: 'Page turn mode'.tl,
+        initialValue: current,
+        icon: const Icon(Icons.arrow_drop_down),
+        itemBuilder: (_) => [
+          for (final option in options.entries)
+            PopupMenuItem(value: option.key, child: Text(option.value)),
+        ],
+        onSelected: apply,
       ),
     );
   }
@@ -354,9 +361,7 @@ class _TapGridSetting extends StatelessWidget {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  IgnorePointer(
-                    child: CustomPaint(painter: _TapGridComicPainter(colors)),
-                  ),
+                  IgnorePointer(child: _TapGridComicBackdrop(colors: colors)),
                   Material(
                     type: MaterialType.transparency,
                     child: Column(

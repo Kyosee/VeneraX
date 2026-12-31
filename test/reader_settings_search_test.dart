@@ -516,6 +516,20 @@ void main() {
       await tester.ensureVisible(preview);
       await tester.pumpAndSettle();
       final frame = tester.getRect(preview);
+      final artwork = find.descendant(
+        of: preview,
+        matching: find.byType(Image),
+      );
+      expect(artwork, findsOneWidget);
+      final image = tester.widget<Image>(artwork);
+      expect(image.image, isA<AssetImage>());
+      expect(
+        (image.image as AssetImage).assetName,
+        'assets/reader/tap_grid_preview.webp',
+      );
+      expect(image.fit, BoxFit.cover);
+      expect(image.excludeFromSemantics, isTrue);
+      expect(tester.getRect(artwork), frame);
       final cells = List.generate(9, (index) {
         expect(gridCell(index), findsOneWidget);
         return tester.getRect(gridCell(index));
@@ -620,6 +634,99 @@ void main() {
     },
     variant: TargetPlatformVariant.only(TargetPlatform.windows),
   );
+
+  for (final scope in ['global', 'device', 'comic']) {
+    testWidgets(
+      'tap grid $scope first enable and restore use scoped defaults',
+      (tester) async {
+        const key = TapGridProfile.settingKey;
+        appdata.settings['readerMode'] = 'galleryLeftToRight';
+        if (scope != 'global') {
+          appdata.settings.setEnabledDeviceSpecificSettings(true);
+          appdata.settings.setDeviceReaderSetting(
+            'readerMode',
+            'continuousTopToBottom',
+          );
+          appdata.settings.setDeviceReaderSetting(
+            'reverseTapToTurnPages',
+            true,
+          );
+        }
+        if (scope == 'comic') {
+          appdata.settings.setEnabledComicSpecificSettings(
+            'comic',
+            'source',
+            true,
+          );
+          appdata.settings.setReaderSetting(
+            'comic',
+            'source',
+            'readerMode',
+            'galleryRightToLeft',
+          );
+          appdata.settings.setReaderSetting(
+            'comic',
+            'source',
+            'reverseTapToTurnPages',
+            false,
+          );
+        }
+        final expected = switch (scope) {
+          'global' => 'on:prev,prev,next,prev,toolbar,next,prev,next,next',
+          'device' => 'on:next,next,next,next,toolbar,prev,prev,prev,prev',
+          _ => 'on:next,prev,prev,next,toolbar,prev,next,next,prev',
+        };
+        await open(tester);
+        await search(tester, 'Custom tap grid');
+        await select(tester, 'Custom tap grid');
+        expect(tester.widget<Switch>(gridToggle).value, isFalse);
+
+        await tapAndSave(tester, gridToggle);
+        expect(effectiveGrid().encode(), expected);
+        expect(tester.widget<Switch>(gridToggle).value, isTrue);
+        await tapAndSave(tester, find.text('Anti-accidental tap preset'));
+        expect(
+          effectiveGrid().encode(),
+          TapGridProfile.antiAccidental().encode(),
+        );
+        await tapAndSave(tester, find.text('Restore default grid'));
+        expect(effectiveGrid().encode(), expected);
+        expect(appdata.settings[key], scope == 'global' ? expected : '');
+        if (scope != 'global') {
+          expect(
+            appdata.settings.getDeviceReaderSetting(key),
+            scope == 'device' ? expected : '',
+          );
+        }
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
+
+  testWidgets('saved grid stays unchanged until explicit restore', (
+    tester,
+  ) async {
+    const key = TapGridProfile.settingKey;
+    const original = 'on:prev,prev,prev,toolbar,toolbar,toolbar,next,next,next';
+    const updated = 'on:prev,prev,prev,prev,toolbar,next,next,next,next';
+    appdata.settings['readerMode'] = 'continuousTopToBottom';
+    appdata.settings[key] = original;
+    await open(tester);
+    await search(tester, 'Custom tap grid');
+    await select(tester, 'Custom tap grid');
+    expect(effectiveGrid().encode(), original);
+
+    await tapAndSave(tester, gridToggle);
+    expect(effectiveGrid().encode(), original.replaceFirst('on:', 'off:'));
+    await tapAndSave(tester, gridToggle);
+    expect(effectiveGrid().encode(), original);
+
+    await tapAndSave(tester, find.text('Restore default grid'));
+    expect(effectiveGrid().encode(), updated);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
 
   for (final scope in ['device', 'comic']) {
     testWidgets('tap grid $scope override preserves and restores inheritance', (

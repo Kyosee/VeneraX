@@ -63,18 +63,18 @@ class TapGridProfile {
     if (!tapToTurn) return TapGridProfile.antiAccidental();
     final vertical = mode.endsWith('TopToBottom');
     final rtl = mode.endsWith('RightToLeft');
-    final flipped = rtl != reverse;
-    final first = flipped ? TapGridAction.next : TapGridAction.prev;
-    final last = flipped ? TapGridAction.prev : TapGridAction.next;
     return TapGridProfile._(
       true,
       List.generate(9, (index) {
-        final axis = vertical ? index ~/ 3 : index % 3;
-        return switch (axis) {
-          0 => first,
-          2 => last,
-          _ => TapGridAction.toolbar,
-        };
+        if (index == 4) return TapGridAction.toolbar;
+        final row = index ~/ 3;
+        final column = index % 3;
+        // The primary reading axis takes precedence. Fill its middle strip
+        // using the perpendicular axis, leaving just the center for controls.
+        final previous = vertical
+            ? (row == 1 ? column == 0 : row == 0)
+            : (column == 1 ? row == 0 : (column == 0) != rtl);
+        return previous != reverse ? TapGridAction.prev : TapGridAction.next;
       }),
     );
   }

@@ -150,6 +150,7 @@ flutter:
     - assets/new_logo3.ico
     - assets/user_logo.ico
     - assets/venera_original.ico
+    - assets/reader/tap_grid_preview.webp
     - assets/holidays/card_christmas.webp
     - assets/holidays/card_newyear.webp
     - assets/holidays/home_gift.png
