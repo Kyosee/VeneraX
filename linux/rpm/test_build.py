@@ -118,6 +118,9 @@ class PackagingTests(unittest.TestCase):
         self.assertNotIn("/home/", spec)
         launcher = (Path(__file__).parent / "venera-launcher.sh").read_text()
         self.assertIn("/usr/libexec/venera-compat", launcher)
+        self.assertIn("readlink -f /usr/bin/java", launcher)
+        self.assertIn('"${java_executable%/bin/java}/lib/server"', launcher)
+        self.assertIn('if [ -f "$jvm_dir/libjvm.so" ]', launcher)
         self.assertIn('exec /usr/libexec/venera/venera "$@"', launcher)
         self.assertNotIn("/usr/lib64/libgio-2.0.so", launcher)
 

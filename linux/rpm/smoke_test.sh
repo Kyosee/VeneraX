@@ -41,13 +41,22 @@ docker run --rm \
     rpm -V venera
     rpm -q venera > /results/installed.txt
     rpm -qpR /artifacts/current.rpm > /results/requires.txt
-    # Inspect unmodified system loader resolution BEFORE test tools can
+    # Match the private launcher compatibility/JVM search paths.
+    # Verify that DNF resolved the JVM provider before test-only tools can
     # accidentally pull in a missing runtime dependency.
+    native_path=/usr/libexec/venera-compat
+    if [[ -f /usr/libexec/venera/lib/libdartjni.so ]]; then
+      java_executable="$(readlink -f /usr/bin/java)"
+      jvm_dir="${java_executable%/bin/java}/lib/server"
+      test -f "$jvm_dir/libjvm.so"
+      rpm -qf "$jvm_dir/libjvm.so"
+      native_path="$native_path:$jvm_dir"
+    fi
     {
       for binary in /usr/libexec/venera/venera /usr/libexec/venera/lib/*.so*; do
         [[ -f "$binary" && ! -L "$binary" ]] || continue
         printf "\n--- %s ---\n" "$binary"
-        env -u LD_LIBRARY_PATH ldd "$binary"
+        LD_LIBRARY_PATH="$native_path" ldd "$binary"
       done
     } | tee /results/ldd.txt
     if grep -F "not found" /results/ldd.txt; then exit 1; fi
@@ -63,6 +72,10 @@ docker run --rm \
     # also load using the target system loader.
     env -u LD_LIBRARY_PATH python3 -c "import ctypes,sys; [ctypes.CDLL(path) for path in sys.argv[1:]]; print(\"Native OCR and ONNX libraries loaded\")" \
       /usr/libexec/venera/lib/libonnxruntime.so.1 /usr/libexec/venera/lib/libvenera_ocr.so | tee /results/native-loader.txt
+    if [[ -f /usr/libexec/venera/lib/libdartjni.so ]]; then
+      LD_LIBRARY_PATH="$native_path" python3 -c "import ctypes,sys; ctypes.CDLL(sys.argv[1]); print(\"Dart JNI library loaded\")" \
+        /usr/libexec/venera/lib/libdartjni.so | tee -a /results/native-loader.txt
+    fi
     mkdir -p /run/dbus
     dbus-daemon --system --fork
     runuser -u smoke -- xvfb-run -a -s "-screen 0 1280x900x24" \
