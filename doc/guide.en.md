@@ -39,7 +39,7 @@ Open Settings: wide windows show categories on the left and their contents on th
 
 | Category | Main options |
 | --- | --- |
-| Appearance & layout | Theme and language; the "Layout and navigation" group appears directly on this page with Home Page Layout, Image Favorites Tabs, and app icons and predictive back animation on supported platforms |
+| Appearance & layout | Theme, language and holiday effects. The "Layout and navigation" group includes Home Page Layout, Image Favorites Tabs, and app icons and predictive back animation on supported platforms |
 | Reading settings | Reading mode; "Page layout", "Auto turning & preload", "Gesture settings", "Display settings", "Image processing / enhancement", "Favorites settings" and "E-ink screen" |
 | AI Translation | Languages, performance mode, providers, models and prompt; "Advanced translation settings" and "Help & cleanup" |
 | Library & favorites | Favorite actions, follow updates, sorting and new favorite position, and invalid favorite cleanup |
@@ -49,6 +49,8 @@ Open Settings: wide windows show categories on the left and their contents on th
 | Network | Proxy and DNS overrides; download options are under "Downloads & storage" |
 | Privacy & device | App lock, background behavior, and window, tray and keyboard shortcut options on supported platforms |
 | About & help | Check for updates, Changelog and Guide. Under "Diagnostics & debugging" you can view app logs and crash history, export a diagnostic report or open debugging tools |
+
+On the Home card, **Turn off effects for this holiday** hides the current holiday on this device only. December 31 and January 1 count as one New Year celebration. To bring it back during the holiday, turn on **Settings → Appearance & layout → Holiday effects**. If the switch is already on, turn it off and back on. The switch still follows your appearance sync preference.
 
 To hide covers on Home, tap **Edit Home** to the right of the search bar. Turn off **Show thumbnails** under History, Read Later, Translation Library, Local or Collections, then tap **Done**. Each card has its own switch, on by default. You can still tap the heading to open the list or use Reading Statistics on the History card. The eye icon hides the whole card and keeps your thumbnail preference for when you show it again.
 

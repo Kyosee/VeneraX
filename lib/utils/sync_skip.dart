@@ -46,7 +46,6 @@ const syncSkipCategories = <SyncSkipCategory>[
       "color",
       "theme_mode",
       "holidayEffects",
-      "dismissedHoliday",
       "comicDisplayMode",
       "comicTileScale",
       "initialPage",
@@ -303,7 +302,8 @@ class SyncSkipSelection {
     final fields = <String>{};
     for (final raw in entries) {
       final entry = raw.trim();
-      if (entry.isEmpty) continue;
+      // Older appearance selections also listed this now device-local key.
+      if (entry.isEmpty || entry == 'dismissedHoliday') continue;
       if (entry.startsWith('@') && _category(entry.substring(1)) != null) {
         ids.add(entry.substring(1));
       } else {

@@ -19,6 +19,8 @@ void main() {
       'webdavBackupRetention': appdata.settings['webdavBackupRetention'],
       'disableSyncFields': appdata.settings['disableSyncFields'],
       'dataVersion': appdata.settings['dataVersion'],
+      'holidayEffects': appdata.settings['holidayEffects'],
+      'dismissedHoliday': appdata.settings['dismissedHoliday'],
     };
     originalSearchHistory = List<String>.from(appdata.searchHistory);
     App.dataPath = tempDir.path;
@@ -38,6 +40,49 @@ void main() {
     final file = File('${tempDir.path}${Platform.pathSeparator}$name');
     return Map<String, dynamic>.from(jsonDecode(await file.readAsString()));
   }
+
+  test('holiday dismissals stay local when appearance syncs', () async {
+    appdata.settings['holidayEffects'] = false;
+    appdata.settings['dismissedHoliday'] = 'newYear-2027';
+    await appdata.saveData(false);
+
+    final local = (await readSnapshot('appdata.json'))['settings'];
+    final synced = (await readSnapshot('syncdata.json'))['settings'];
+    expect(local['dismissedHoliday'], 'newYear-2027');
+    expect(synced, isNot(contains('dismissedHoliday')));
+    expect(synced['holidayEffects'], isFalse);
+
+    appdata.syncData({
+      'settings': {'holidayEffects': true, 'dismissedHoliday': ''},
+    });
+    await appdata.saveData(false);
+    expect(appdata.settings['holidayEffects'], isTrue);
+    expect(appdata.settings['dismissedHoliday'], 'newYear-2027');
+  });
+
+  test('a legacy backup cannot dismiss a holiday on this device', () async {
+    appdata.settings['dismissedHoliday'] = '';
+    appdata.syncData({
+      'settings': {'dismissedHoliday': 'newYear-2027'},
+    });
+    await appdata.saveData(false);
+    expect(appdata.settings['dismissedHoliday'], isEmpty);
+  });
+
+  test('skipping appearance still excludes the holiday switch', () async {
+    appdata.settings['disableSyncFields'] = '@appearance';
+    appdata.settings['holidayEffects'] = true;
+    appdata.settings['dismissedHoliday'] = 'christmas-2026';
+    appdata.syncData({
+      'settings': {'holidayEffects': false, 'dismissedHoliday': 'newYear-2027'},
+    });
+    await appdata.saveData(false);
+    expect(appdata.settings['holidayEffects'], isTrue);
+    expect(appdata.settings['dismissedHoliday'], 'christmas-2026');
+    final synced = (await readSnapshot('syncdata.json'))['settings'];
+    expect(synced, isNot(contains('holidayEffects')));
+    expect(synced, isNot(contains('dismissedHoliday')));
+  });
 
   test('writes WebDAV backup settings to local and sync snapshots', () async {
     appdata.settings['webdavUseProxy'] = false;

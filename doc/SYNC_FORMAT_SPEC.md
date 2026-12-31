@@ -55,11 +55,12 @@ backup.venera (ZIP, compression=stored)
 **不同步的设备特定字段 (_disableSync):**
 ```
 proxy, authorizationRequired, customImageProcessing,
-webdav, disableSyncFields, deviceId, followUpdatesFolder,
+webdav, disableSyncFields, deviceId, followUpdatesFolder, dismissedHoliday,
 updateRepoOwner, updateRepoName, updateUsePrivateRepo, updateRepoToken
 ```
 
 - 上述字段在导入时跳过，保留本机值
+- 节日彩蛋总开关 `holidayEffects` 随外观设置同步。关闭本次彩蛋的记录 `dismissedHoliday` 只保存在本机和手动完整备份中，导入旧快照或完整备份时保留本机的记录。
 - 用户可通过 `disableSyncFields` 自定义额外不同步字段（逗号分隔）
 - 新增设备特定字段时，必须同时加入 APP 和 Web 的 _disableSync 列表
 - 图片翻译的 LLM 服务商列表（`imageTranslationProviders`，每项含 name/url/key/model）与当前选中项（`imageTranslationActiveProviderId`）整份同步（用户选择跨设备共用账户配置），随备份以明文保存 key。旧的单套配置键（`imageTranslationLlmUrl` / `imageTranslationLlmKey` / `imageTranslationLlmModel`）已迁移进列表，仅作旧版迁移来源保留

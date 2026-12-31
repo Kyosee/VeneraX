@@ -1,16 +1,45 @@
 part of 'settings_page.dart';
 
 class AppSettings extends StatefulWidget {
-  const AppSettings({super.key, this.deviceOnly = false, this.section});
+  const AppSettings({
+    super.key,
+    this.deviceOnly = false,
+    this.section,
+    this.now = DateTime.now,
+  });
 
   final bool deviceOnly;
   final String? section;
+  final DateTime Function() now;
 
   @override
   State<AppSettings> createState() => _AppSettingsState();
 }
 
 class _AppSettingsState extends State<AppSettings> {
+  Timer? _holidayMidnight;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!widget.deviceOnly) _watchHolidayDismissal();
+  }
+
+  void _watchHolidayDismissal() {
+    if (!_currentHolidayDismissed) return;
+    final now = widget.now();
+    final midnight = DateTime(now.year, now.month, now.day + 1);
+    _holidayMidnight = Timer(midnight.difference(now), () {
+      setState(_watchHolidayDismissal);
+    });
+  }
+
+  @override
+  void dispose() {
+    _holidayMidnight?.cancel();
+    super.dispose();
+  }
+
   String _appLockTypeName(AppLockType type) {
     return switch (type) {
       AppLockType.biometric => "Biometric".tl,
@@ -22,10 +51,38 @@ class _AppSettingsState extends State<AppSettings> {
 
   Future<void> _openSection(String section) async {
     await context.to(
-      () => AppSettings(deviceOnly: widget.deviceOnly, section: section),
+      () => AppSettings(
+        deviceOnly: widget.deviceOnly,
+        section: section,
+        now: widget.now,
+      ),
     );
     if (mounted) setState(() {});
   }
+
+  bool get _currentHolidayDismissed {
+    final current = holidayAt(widget.now());
+    return current != null &&
+        current.dismissalKey == appdata.settings['dismissedHoliday'];
+  }
+
+  Widget _holidayEffectsSetting() => ListenableBuilder(
+    listenable: appdata.settings,
+    builder: (context, _) => _SwitchSetting(
+      title: 'Holiday effects'.tl,
+      settingKey: 'holidayEffects',
+      subtitle:
+          appdata.settings['holidayEffects'] == true && _currentHolidayDismissed
+          ? 'Hidden on this device for this holiday. Turn the switch off and back on to restore effects.'
+                .tl
+          : null,
+      onToggleBeforeSave: (enabled) {
+        if (enabled && _currentHolidayDismissed) {
+          appdata.settings['dismissedHoliday'] = '';
+        }
+      },
+    ),
+  );
 
   Widget _themeSample(bool dark) {
     final ink = dark ? const Color(0xFFAAA5B7) : const Color(0xFFDAD6E4);
@@ -190,10 +247,7 @@ class _AppSettingsState extends State<AppSettings> {
                       App.forceRebuild();
                     },
                   ),
-                  _SwitchSetting(
-                    title: "Holiday effects".tl,
-                    settingKey: "holidayEffects",
-                  ),
+                  _holidayEffectsSetting(),
                 ],
               ),
               _SettingsSection(

@@ -271,7 +271,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         onBack: () => Navigator.of(dialogContext).pop(),
         onDismiss: () {
           appdata.settings['dismissedHoliday'] = occurrence.dismissalKey;
-          unawaited(appdata.saveData());
+          unawaited(appdata.saveData(false));
         },
       ),
     );
