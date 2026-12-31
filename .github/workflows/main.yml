@@ -22,6 +22,7 @@ on:
           - linux
           - harmonyos
           - native-cache
+          - sdk-compat
           - mobile-preview
           - android-windows-preview
       preview_windows:
@@ -43,6 +44,45 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'push' }}
 
 jobs:
+  SDK_Compat_Resolve:
+    # Isolated dependency-resolution experiment; no signing, build or release.
+    if: github.event_name == 'workflow_dispatch' && inputs.platform == 'sdk-compat'
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Verify official Flutter 3.47.1 archive
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/flutter-linux-3.47.1.tar.xz"
+          curl --fail --location --retry 3 --output "$archive" \
+            https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_3.47.1-stable.tar.xz
+          printf '%s  %s\n' a1d8166c0309267cb7dc99f1424eecf08b86946ad3b50723c6f59945964aea45 "$archive" | sha256sum --check --strict
+          tar -xJf "$archive" -C "$RUNNER_TEMP"
+          git -C "$RUNNER_TEMP/flutter" rev-parse HEAD | grep -Fx 6655482ec06e547f90abf8ae7590466f4415978d
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - name: Resolve and verify locked dependencies
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/sdk-compat"
+          flutter --version --machine | tee "$RUNNER_TEMP/sdk-compat/sdk.json"
+          jq -e '.frameworkVersion == "3.47.1" and .dartSdkVersion == "3.13.1"' "$RUNNER_TEMP/sdk-compat/sdk.json"
+          flutter pub get
+          git diff -- pubspec.lock | tee "$RUNNER_TEMP/sdk-compat/lock.diff"
+          cp pubspec.lock "$RUNNER_TEMP/sdk-compat/pubspec.lock"
+          flutter pub get --enforce-lockfile
+          cmp pubspec.lock "$RUNNER_TEMP/sdk-compat/pubspec.lock"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: sdk-compat-resolved-lock
+          path: ${{ runner.temp }}/sdk-compat/
+          retention-days: 7
+          if-no-files-found: ignore
+
   Build_MacOS:
     runs-on: macos-15
     if: ${{ github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'macos' }}
