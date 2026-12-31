@@ -1283,6 +1283,7 @@ class DataSync with ChangeNotifier, WidgetsBindingObserver {
     String url = config[0];
     String user = config[1];
     String pass = config[2];
+    late final Future<Res<bool>> operation;
     try {
       var client = newClient(url, user: user, password: pass, adapter: _syncAdapter(_syncRequestTimeout));
       var files = await client.readDir('/');
@@ -1291,12 +1292,12 @@ class DataSync with ChangeNotifier, WidgetsBindingObserver {
         // Empty server: this device's data is the fleet's only copy. Mark
         // initial sync complete so the first publish isn't gated, then upload.
         await _markInitialSyncCompleted();
-        return uploadData();
+        operation = uploadData();
+      } else if (_versionOfFileName(file.name!) > _dataVersion()) {
+        operation = downloadData();
+      } else {
+        operation = uploadData();
       }
-      if (_versionOfFileName(file.name!) > _dataVersion()) {
-        return downloadData();
-      }
-      return uploadData();
     } catch (e) {
       // Could not even LIST the server. Blindly falling back to an upload
       // here could push stale data whose staleness we failed to detect; the
@@ -1307,6 +1308,9 @@ class DataSync with ChangeNotifier, WidgetsBindingObserver {
       notifyListeners();
       return Res.error(e.toString());
     }
+    // Preserve the listing error boundary; asynchronous transfer errors belong
+    // to the selected upload/download operation, not the listing catch above.
+    return operation;
   }
 
   Future<Res<List<RemoteBackupInfo>>> listRemoteBackups({List<String>? configuration}) async {

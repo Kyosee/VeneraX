@@ -95,7 +95,7 @@ Future<ComicUpdateResult> updateComic(
     try {
       var comicSource = c.type.comicSource;
       if (comicSource == null) {
-        return sourceFailure("Comic source not found");
+        break;
       }
       final request = comicSource.loadComicInfo!(c.id);
       // Automatic checks cannot hold an OS job indefinitely on a stalled source.
@@ -196,6 +196,9 @@ Future<ComicUpdateResult> updateComic(
       }
     }
   }
+  // A missing source is final. Keep its asynchronous database error outside
+  // the network retry handler, as before.
+  return sourceFailure("Comic source not found");
 }
 
 class UpdateProgress {
