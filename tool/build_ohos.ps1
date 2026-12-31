@@ -27,8 +27,14 @@ foreach ($name in $environmentNames) {
     $previousEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
 }
 
+$standardLock = Join-Path $projectRoot 'pubspec.lock'
+$ohosLock = Join-Path $projectRoot 'pubspec.ohos.lock'
+$originalLockBytes = $null
 Push-Location $projectRoot
 try {
+    if (-not (Test-Path -LiteralPath $ohosLock)) { throw 'Missing HarmonyOS dependency lock.' }
+    $originalLockBytes = [IO.File]::ReadAllBytes($standardLock)
+    [IO.File]::WriteAllBytes($standardLock, [IO.File]::ReadAllBytes($ohosLock))
     $env:DEVECO_SDK_HOME = Join-Path $DevEcoStudio 'sdk'
     if (Test-Path -LiteralPath (Join-Path $DevEcoStudio 'jbr')) {
         $env:JAVA_HOME = Join-Path $DevEcoStudio 'jbr'
@@ -76,6 +82,9 @@ try {
     & $flutter @buildArguments
     if ($LASTEXITCODE -ne 0) { throw 'HarmonyOS HAP build failed.' }
 } finally {
+    if ($null -ne $originalLockBytes) {
+        [IO.File]::WriteAllBytes($standardLock, $originalLockBytes)
+    }
     foreach ($name in $environmentNames) {
         if ($null -eq $previousEnvironment[$name]) {
             Remove-Item -LiteralPath "Env:$name" -ErrorAction SilentlyContinue

@@ -2,7 +2,7 @@
   <img src="assets/new_logo.png" width="180" alt="VeneraX" />
   <h1>VeneraX</h1>
 
-[![Flutter](https://img.shields.io/badge/flutter-3.44.3-blue)](https://flutter.dev/)
+[![Flutter](https://img.shields.io/badge/flutter-3.47.1-blue)](https://flutter.dev/)
 ![AI-Driven](https://img.shields.io/badge/AI--Driven-Claude%20|%20Codex%20|%20DeepSeek-6e47ff)
 [![License](https://img.shields.io/github/license/Kyosee/VeneraX)](https://github.com/Kyosee/VeneraX/blob/master/LICENSE)
 [![Stars](https://img.shields.io/github/stars/Kyosee/VeneraX?style=flat)](https://github.com/Kyosee/VeneraX/stargazers)

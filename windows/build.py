@@ -7,7 +7,8 @@ file = open('pubspec.yaml', 'r')
 content = file.read()
 file.close()
 
-subprocess.run(["flutter", "build", "windows"], shell=True, check=True)
+subprocess.run(["flutter", "pub", "get", "--enforce-lockfile"], shell=True, check=True)
+subprocess.run(["flutter", "build", "windows", "--no-pub"], shell=True, check=True)
 
 release_dir = "build/windows/x64/runner/Release"
 if not os.path.isfile(os.path.join(release_dir, "venera_ocr.dll")):

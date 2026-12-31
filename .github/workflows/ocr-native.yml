@@ -66,7 +66,7 @@ jobs:
         run: choco install unzip -y --no-progress
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.44.3'
+          flutter-version-file: .fvmrc
           channel: ${{ matrix.channel || 'stable' }}
           architecture: ${{ matrix.arch }}
       - uses: actions/setup-python@v7
@@ -133,7 +133,7 @@ jobs:
           xcodebuild -version
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.44.3'
+          flutter-version-file: .fvmrc
           channel: stable
           architecture: ${{ matrix.arch }}
       - uses: ./.github/actions/onnx-prebuilt
@@ -148,13 +148,13 @@ jobs:
         run: |
           rustup target add x86_64-apple-ios
           mkdir -p build/ocr
-          flutter build ios --simulator --debug --verbose --target tool/ocr_preprocess_probe.dart --dart-define=VENERAX_BENCH_ALLOW_MISSING=true --dart-define=VENERAX_BENCH_ROUNDS=3 --dart-define=VENERAX_BENCH_WARMUPS=1 > build/ocr/ios-build.log 2>&1 || { tail -n 200 build/ocr/ios-build.log; exit 1; }
+          flutter build ios --simulator --debug --no-pub --verbose --target tool/ocr_preprocess_probe.dart --dart-define=VENERAX_BENCH_ALLOW_MISSING=true --dart-define=VENERAX_BENCH_ROUNDS=3 --dart-define=VENERAX_BENCH_WARMUPS=1 > build/ocr/ios-build.log 2>&1 || { tail -n 200 build/ocr/ios-build.log; exit 1; }
           python3 native/ocr/verify.py --apple-app build/ios/iphonesimulator/Runner.app
           python3 native/ocr/run_apple_probe.py --platform ios --app build/ios/iphonesimulator/Runner.app
       - name: Build and run the packaged macOS AOT probe
         if: matrix.platform == 'macos'
         run: |
-          flutter build macos --release --target tool/ocr_preprocess_probe.dart --dart-define=VENERAX_BENCH_ALLOW_MISSING=true
+          flutter build macos --release --no-pub --target tool/ocr_preprocess_probe.dart --dart-define=VENERAX_BENCH_ALLOW_MISSING=true
           python3 native/ocr/verify.py --apple-app build/macos/Build/Products/Release/venera.app
           python3 native/ocr/run_apple_probe.py --platform macos --app build/macos/Build/Products/Release/venera.app
       - uses: actions/upload-artifact@v7
@@ -174,7 +174,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.44.3'
+          flutter-version-file: .fvmrc
           channel: stable
           architecture: x64
       - uses: actions/setup-java@v6
@@ -192,7 +192,7 @@ jobs:
           printf 'storeFile=ocr-test.jks\nstorePassword=android\nkeyAlias=ocr-test\nkeyPassword=android\n' > android/key.properties
       - run: flutter pub get --enforce-lockfile
       - name: Build the AOT comparison probe
-        run: flutter build apk --release --target tool/ocr_preprocess_probe.dart
+        run: flutter build apk --release --no-pub --target tool/ocr_preprocess_probe.dart
       - name: Verify every packaged CPU library
         run: |
           for apk in build/app/outputs/apk/release/*.apk; do

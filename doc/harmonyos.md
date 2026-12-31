@@ -31,7 +31,7 @@
 | Rust | Rust 1.95；发布使用 `aarch64-unknown-linux-ohos`，模拟器开发使用 `x86_64-unknown-linux-ohos` |
 | 运行环境 | 官方 HarmonyOS 7 / API 26 x86_64 手机模拟器；ARM64 真机运行未验证 |
 | 应用声明 | 最低 HarmonyOS 5.0.5 / API 17，目标 API 26；最低版本声明不等于最低版本验收 |
-| 其他平台 | 现有标准 Flutter 环境使用 3.44.3，与 OH SDK 及项目目录分开 |
+| 其他平台 | 标准 Flutter 版本由 `.fvmrc` 固定为 3.47.1，与 OH SDK 及项目目录分开 |
 
 CPF-Flutter 是 [华为文档](https://developer.huawei.com/consumer/cn/doc/guidebook/solution-0000002784651007/) 链接的 OpenHarmony 适配项目，不是 Google 上游 Flutter 发布版。这里记录的是已用过的开发候选版组合，不保证其他版本可以直接替换。
 
@@ -137,7 +137,7 @@ $hap = 'build/ohos/hap/entry-default-unsigned.hap'
 
 | 顺序 | 阶段与入口 | 作用及失败定位 |
 |---|---|---|
-| 1 | OH Flutter `pub get --enforce-lockfile` | 从 `pubspec.lock` 解析依赖；依赖获取或 SDK 版本错误先在这里解决 |
+| 1 | OH Flutter `pub get --enforce-lockfile` | 严格解析专用 `pubspec.ohos.lock`；构建结束恢复原根锁；依赖获取或 SDK 版本错误先在这里解决 |
 | 2 | [prepare_ohos.dart](../tool/prepare_ohos.dart) | 准备图标、OHOS 依赖副本、WebView 补丁、包配置和 native 源码映射 |
 | 3 | `refresh_plugins.dart` | 使用当前 OH SDK 的插件生成器注册适配器；模板在 [tool/ohos](../tool/ohos/refresh_plugins.dart.template) |
 | 4 | [build_ohos_rhttp.ps1](../tool/build_ohos_rhttp.ps1) | 从锁定 Rust 源码构建所选 OHOS ABI |
@@ -336,4 +336,4 @@ QuickJS、ZIP、7z 和 PNG 使用锁定依赖中已有的源码。`prepare_ohos.
 
 `build_ohos_onnx.ps1` 使用微软提交 `f217402897f40ebba457e2421bc0a4702771968e` 构建 ONNX Runtime 1.22.0，并使用 Eigen 官方 GitLab 仓库锁定的提交 `1d8b82b0740839c0de7f1242a3585e3390ff5f33`。首次构建会将这些 Git 源码获取到 `.dart_tool/ohos/sources`。微软仓库不可用时，从 Intel 的 fork 获取同一个固定提交，不使用 Intel 后续改动或预编译库。可以在主构建脚本中通过 `-OnnxSource` 和 `-EigenSource` 提供现有检出目录。除 `tool/ohos/onnxruntime.patch` 外的源码修改会被拒绝。该补丁处理缺失的 pthread 亲和性及编译器特性声明；CPUINFO 被禁用，完整 CPU 算子集保持启用。上游依赖下载检查和 TLS 验证保持启用。相关库及其许可证说明仅打包到 OHOS 目标中。
 
-脚本严格使用 `pubspec.lock`，仅修改进程环境变量，并在结束后恢复。每次 `pub get` 后都需要运行准备步骤；构建脚本会依次执行这两步。上游 Dart 原生钩子目前会将 OHOS 识别为 Linux；实验性构建会禁用这些代码资源，改用鸿蒙工具链构建支持的库。PDF 在支持的设备上使用官方系统 Kit，不使用 Linux PDFium 二进制库。不得通过关闭 TLS 验证、应用锁检查或签名要求来绕过缺失的平台实现。
+脚本在隔离的 OH 工作区暂时选择 `pubspec.ohos.lock` 并严格解析，在结束后恢复原 `pubspec.lock`。环境变量修改仅作用于当前进程，并在结束后恢复。每次 `pub get` 后都需要运行准备步骤；构建脚本会依次执行这两步。上游 Dart 原生钩子目前会将 OHOS 识别为 Linux；实验性构建会禁用这些代码资源，改用鸿蒙工具链构建支持的库。PDF 在支持的设备上使用官方系统 Kit，不使用 Linux PDFium 二进制库。不得通过关闭 TLS 验证、应用锁检查或签名要求来绕过缺失的平台实现。
