@@ -327,6 +327,12 @@ class _ShortReadHandle implements RandomAccessFile {
   void closeSync() => handle.closeSync();
 
   @override
+  Uint8List readSync(int count) {
+    if (earlyEnd && handle.positionSync() >= 1024) return Uint8List(0);
+    return handle.readSync(count > 1024 ? 1024 : count);
+  }
+
+  @override
   int readIntoSync(List<int> buffer, [int start = 0, int? end]) {
     if (earlyEnd && handle.positionSync() >= 1024) return 0;
     return handle.readIntoSync(
