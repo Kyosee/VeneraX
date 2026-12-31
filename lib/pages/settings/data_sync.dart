@@ -257,6 +257,7 @@ class _DataSyncSettingsState extends State<DataSyncSettings> {
                     result = await selectDirectory();
                   }
                   if (result == null) return;
+                  final String targetPath = result;
                   Future<void> apply({bool allowNonEmpty = false}) async {
                     var loadingDialog = showLoadingDialog(
                       App.rootContext,
@@ -264,7 +265,7 @@ class _DataSyncSettingsState extends State<DataSyncSettings> {
                       allowCancel: false,
                     );
                     var res = await LocalManager().setNewPath(
-                      result!,
+                      targetPath,
                       allowNonEmpty: allowNonEmpty,
                     );
                     loadingDialog.close();
@@ -278,7 +279,7 @@ class _DataSyncSettingsState extends State<DataSyncSettings> {
                         icon: Icons.drive_file_move_outline,
                         detail: DialogDetails(
                           icon: Icons.folder_outlined,
-                          entries: {'Target directory'.tl: result},
+                          entries: {'Target directory'.tl: targetPath},
                         ),
                         confirmText: 'Continue merging',
                         onConfirm: () => apply(allowNonEmpty: true),
