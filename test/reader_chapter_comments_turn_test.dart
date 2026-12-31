@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:venera/foundation/app.dart';
 import 'package:venera/foundation/appdata.dart';
@@ -68,10 +69,17 @@ ComicSource _source() => ComicSource(
 );
 
 void main() {
-  TestWidgetsFlutterBinding.ensureInitialized();
+  final binding = TestWidgetsFlutterBinding.ensureInitialized();
+  const memoryChannel = MethodChannel('flutter_memory_info');
   late Directory temp;
 
   setUpAll(() async {
+    // Widget tests do not register the native memory plugin on Unix hosts.
+    binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      memoryChannel,
+      (call) async =>
+          call.method == 'getFreePhysicalMemorySize' ? 4 << 30 : null,
+    );
     Log.isMuted = true;
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
     temp = Directory.systemTemp.createTempSync('comments-turn-');
@@ -93,6 +101,10 @@ void main() {
     HistoryManager().close();
     LocalManager().close();
     JsEngine().dispose();
+    binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      memoryChannel,
+      null,
+    );
     Log.isMuted = false;
     temp.deleteSync(recursive: true);
   });
