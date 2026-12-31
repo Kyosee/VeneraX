@@ -50,7 +50,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header('Content-Type', 'text/html; charset=utf-8')
         self.end_headers()
-        self.wfile.write(PAGE)
+        self.wfile.write(PAGE.replace(b"AppImage WebView passed", b"RPM WebView passed")
+                         if getattr(self.server, "installed_rpm", False) else PAGE)
 
     def do_POST(self):
         if self.path == '/ready' and 'AppleWebKit' in self.headers.get('User-Agent', ''):
@@ -73,6 +74,7 @@ def main():
     output = Path(sys.argv[2]).resolve()
     output.mkdir(parents=True, exist_ok=True)
     server = ThreadingHTTPServer(('127.0.0.1', 5173), Handler)
+    server.installed_rpm = installed
     threading.Thread(target=server.serve_forever, daemon=True).start()
     with tempfile.TemporaryDirectory(prefix='venerax-smoke-') as tmp:
         root = Path(tmp)
@@ -158,9 +160,11 @@ def main():
                 if process.poll() is not None:
                     raise RuntimeError(f'{package_type} exited after WebView load')
                 if installed:
-                    data_dirs = sorted(p.name for p in (root / 'data').iterdir() if p.is_dir())
-                    if data_dirs != ['io.github.kyosee.venera']:
-                        raise RuntimeError(f'Unexpected installed XDG profile directories: {data_dirs}')
+                    # WebKitGTK may separately own data/venera, so check the
+                    # actual application-generated databases, not unrelated dirs.
+                    for name in ('history.db', 'local.db', 'appdata.json'):
+                        if not (data / name).is_file() or (root / 'data/venera' / name).exists():
+                            raise RuntimeError(f'Installed XDG application data mislocated: {name}')
                     print('PASS: installed application used expected XDG application ID', flush=True)
                 (output / 'result.json').write_text(json.dumps({
                     ('rpm' if installed else 'appimage'): launcher.name, 'gui': True, 'webview_javascript': True,
