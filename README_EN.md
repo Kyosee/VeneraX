@@ -55,6 +55,19 @@ To update, download the new AppImage and replace the old file. Application data 
 
 </details>
 
+<details>
+<summary><b>Fedora RPM installation</b></summary>
+
+Download `VeneraX-<version>-x86_64.rpm` or `VeneraX-<version>-aarch64.rpm` for your architecture from [Releases](https://github.com/Kyosee/VeneraX/releases). From the download directory, run:
+
+```bash
+sudo dnf install ./VeneraX-<version>-x86_64.rpm
+```
+
+Replace the version and architecture. The RPM uses Fedora's GTK, WebKitGTK and tray libraries; DNF resolves the dependencies. Use the same command with a newer RPM to update without building locally. To uninstall, run `sudo dnf remove venera`; the package manager does not remove existing user data. There is no dedicated DNF repository, and the in-app update notice still opens the release page. RPM avoids the AppImage mount but does not guarantee a fix for all startup or reading slowdowns.
+
+</details>
+
 ## New Features & Improvements
 
 <details open>
@@ -179,7 +192,9 @@ Workflows are disabled in a fresh fork. Open the Actions tab and enable them.
 
 Actions → **Build ALL** → Run workflow → pick `windows` / `linux` / `macos` / `ios` / `android` under platform. Download the result from that run's Artifacts.
 
-Linux builds produce deb and Arch packages plus AppImages. The AppImages are in `appimage_build` (x86_64) and `appimage_arm64_build` (ARM64); version-tag builds attach them to the Release automatically.
+Linux builds produce deb and Arch packages, AppImages, and RPMs (x86_64 and aarch64). The AppImages are in `appimage_build` (x86_64) and `appimage_arm64_build` (ARM64); version-tag builds attach them to the Release automatically.
+
+RPM packaging reuses the existing Flutter Linux release bundle and official Fedora 44 RPM tooling. Run `python3 linux/rpm/build.py x64` (or `arm64`); the RPM is in `build/linux/<architecture>/release/rpm/VeneraX-*.rpm`. Docker is required, and the transaction-test fixture is not a release asset. CI tests install, package-manager update, shared libraries, GUI/WebView, and uninstall with user data preserved in a Fedora container.
 
 CI also launches both AppImages in Ubuntu 22.04 containers without system GTK or WebKit, then exercises the real web login flow to verify page JavaScript and native callbacks. Screenshots and logs are in `appimage_smoke_x64` and `appimage_smoke_arm64`. To retest existing packages, select `linux` and set `appimage_run_id` to the original build run ID; leave it empty to build and test normally.
 
