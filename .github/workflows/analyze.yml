@@ -95,6 +95,7 @@ jobs:
           test/collection_download_test.dart
           test/image_downloader_local_thumbnail_test.dart
           test/image_downloader_stream_test.dart
+          test/image_script_test.dart
           test/thumbnail_cache_retention_test.dart
           test/pdf_export_failure_test.dart
           test/webdav_migration_layout_test.dart
