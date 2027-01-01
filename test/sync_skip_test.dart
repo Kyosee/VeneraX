@@ -44,6 +44,18 @@ void main() {
     }
   });
 
+  test('legacy appearance exclusions do not expose a device-local key', () {
+    final appearance = _cat('appearance');
+    expect(appearance.keys, contains('holidayEffects'));
+    expect(appearance.keys, isNot(contains('dismissedHoliday')));
+    final old = SyncSkipSelection.parse(
+      '@appearance, holidayEffects, dismissedHoliday, customField',
+    );
+    expect(old.isSelected(appearance), isTrue);
+    expect(old.otherFields, ['customField']);
+    expect(old.withCategory(appearance, false).serialize(), 'customField');
+  });
+
   test('a token covers keys added to the category later', () {
     final skipped = Appdata.syncDisabledFields(const ['@reading']);
     expect(skipped, contains('chapterOrderOverrides'));

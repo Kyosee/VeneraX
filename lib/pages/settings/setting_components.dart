@@ -5,6 +5,7 @@ class _SwitchSetting extends StatefulWidget {
     required this.title,
     required this.settingKey,
     this.onChanged,
+    this.onToggleBeforeSave,
     this.subtitle,
     this.comicId,
     this.comicSource,
@@ -17,6 +18,9 @@ class _SwitchSetting extends StatefulWidget {
   final String settingKey;
 
   final VoidCallback? onChanged;
+
+  /// Runs only for a user toggle, so related changes share the same save.
+  final ValueChanged<bool>? onToggleBeforeSave;
 
   final String? subtitle;
 
@@ -91,6 +95,7 @@ class _SwitchSettingState extends State<_SwitchSetting> {
                     appdata.settings[widget.settingKey] = value;
                   }
                 });
+                widget.onToggleBeforeSave?.call(value);
                 appdata.saveData().then((_) {
                   widget.onChanged?.call();
                 });

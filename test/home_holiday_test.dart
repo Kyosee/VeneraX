@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -11,6 +12,7 @@ import 'package:venera/foundation/appdata.dart';
 import 'package:venera/foundation/home_layout.dart';
 import 'package:venera/pages/home_page.dart';
 import 'package:venera/pages/search_page.dart';
+import 'package:venera/pages/settings/settings_page.dart';
 import 'package:venera/utils/translations.dart';
 
 void main() {
@@ -19,15 +21,25 @@ void main() {
   final card = find.byType(HolidayCard);
   final entry = find.byTooltip('Open holiday card');
   final bank = find.byType(HolidaySnowbank);
+  final toggle = find.descendant(
+    of: find.widgetWithText(ListTile, 'Holiday effects'),
+    matching: find.byType(Switch),
+  );
+  final hint = find.text(
+    'Hidden on this device for this holiday. Turn the switch off and back on to restore effects.',
+  );
 
   setUpAll(() async {
     TestWidgetsFlutterBinding.ensureInitialized();
     await AppTranslation.init();
+    expect(appdata.settings['holidayEffects'], isTrue);
+    expect(appdata.settings['dismissedHoliday'], isEmpty);
     dataDir = Directory.systemTemp.createTempSync('venera-holiday-');
     App.dataPath = dataDir.path;
   });
 
   setUp(() {
+    appdata.settings['language'] = 'en-US';
     appdata.settings['holidayEffects'] = true;
     appdata.settings['dismissedHoliday'] = '';
     appdata.settings['searchSources'] = <String>[];
@@ -72,6 +84,133 @@ void main() {
     await tester.pump(const Duration(milliseconds: 250));
     expect(card, findsOneWidget);
   }
+
+  Future<void> openAppearance(WidgetTester tester) async {
+    App.rootNavigatorKey.currentState!.push(
+      MaterialPageRoute<void>(builder: (_) => AppSettings(now: () => now)),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+  }
+
+  Future<void> tapAndWaitForSave(WidgetTester tester, Finder control) async {
+    await tester.ensureVisible(control);
+    await tester.runAsync(() async {
+      final saved = Completer<void>();
+      void onSave() => saved.complete();
+      appdata.addListener(onSave);
+      try {
+        await tester.tap(control);
+        await saved.future.timeout(const Duration(seconds: 5));
+      } finally {
+        appdata.removeListener(onSave);
+      }
+    });
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+  }
+
+  for (final (date, key, year) in [
+    (DateTime(2026, 12, 25), 'christmas-2026', 2026),
+    (DateTime(2026, 12, 31), 'newYear-2027', 2027),
+    (DateTime(2027, 1, 1), 'newYear-2027', 2027),
+  ]) {
+    testWidgets(
+      'manually re-enabling holiday effects restores ${date.day}/${date.month}',
+      (tester) async {
+        now = date;
+        await home(tester);
+        await openCard(tester);
+        await tapAndWaitForSave(
+          tester,
+          find.text('Turn off effects for this holiday'),
+        );
+        expect(entry, findsNothing);
+        await openAppearance(tester);
+        expect(hint, findsOneWidget);
+        await tapAndWaitForSave(tester, toggle);
+        expect(appdata.settings['holidayEffects'], isFalse);
+        expect(appdata.settings['dismissedHoliday'], key);
+        expect(hint, findsNothing);
+        await tapAndWaitForSave(tester, toggle);
+        expect(appdata.settings['holidayEffects'], isTrue);
+        expect(hint, findsNothing);
+        App.rootNavigatorKey.currentState!.pop();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(entry, findsOneWidget);
+        await openCard(tester);
+        expect(tester.widget<HolidayCard>(card).year, year);
+        final saved = jsonDecode(
+          File('${dataDir.path}/appdata.json').readAsStringSync(),
+        );
+        expect(saved['settings']['dismissedHoliday'], isEmpty);
+      },
+    );
+  }
+
+  testWidgets('the restore hint expires while appearance stays open', (
+    tester,
+  ) async {
+    now = DateTime(2026, 12, 31, 23, 59, 59);
+    appdata.settings['dismissedHoliday'] = 'newYear-2027';
+    await home(tester);
+    await openAppearance(tester);
+    expect(hint, findsOneWidget);
+    now = DateTime(2027, 1, 1);
+    await tester.pump(const Duration(seconds: 1));
+    expect(hint, findsOneWidget);
+    now = DateTime(2027, 1, 2);
+    await tester.pump(const Duration(days: 1));
+    expect(hint, findsNothing);
+    await tapAndWaitForSave(tester, toggle);
+    await tapAndWaitForSave(tester, toggle);
+    expect(appdata.settings['dismissedHoliday'], 'newYear-2027');
+  });
+
+  testWidgets('a remote switch change cannot restore a dismissed holiday', (
+    tester,
+  ) async {
+    now = DateTime(2027, 1, 1);
+    appdata.settings['dismissedHoliday'] = 'newYear-2027';
+    appdata.settings['holidayEffects'] = false;
+    await home(tester);
+    expect(entry, findsNothing);
+    await openAppearance(tester);
+    expect(tester.widget<Switch>(toggle).value, isFalse);
+    await tester.runAsync(() async {
+      appdata.syncData({
+        'settings': {'holidayEffects': true},
+      });
+      await appdata.saveData(false);
+    });
+    appdata.settings['theme_mode'] = 'system';
+    await tester.pump();
+    expect(tester.widget<Switch>(toggle).value, isTrue);
+    expect(hint, findsOneWidget);
+    expect(appdata.settings['dismissedHoliday'], 'newYear-2027');
+    App.rootNavigatorKey.currentState!.pop();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(entry, findsNothing);
+  });
+
+  testWidgets('enabling a different holiday leaves the local dismissal alone', (
+    tester,
+  ) async {
+    now = DateTime(2026, 12, 31);
+    appdata.settings['dismissedHoliday'] = 'christmas-2026';
+    appdata.settings['holidayEffects'] = false;
+    await home(tester);
+    await openAppearance(tester);
+    await tapAndWaitForSave(tester, toggle);
+    expect(hint, findsNothing);
+    expect(appdata.settings['dismissedHoliday'], 'christmas-2026');
+    App.rootNavigatorKey.currentState!.pop();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(entry, findsOneWidget);
+  });
 
   testWidgets(
     'Christmas arrives and expires on screen without shifting the toolbar',
@@ -164,17 +303,19 @@ void main() {
       now = DateTime(2026, 12, 31);
       await home(tester, width: 1080);
       await openCard(tester);
-      await tester.runAsync(() async {
-        await tester.tap(find.text('Turn off effects for this holiday'));
-        await appdata.saveData(false);
-      });
-      await tester.pump();
+      await tapAndWaitForSave(
+        tester,
+        find.text('Turn off effects for this holiday'),
+      );
       expect(entry, findsNothing);
       expect(card, findsNothing);
       final settingsFile = File('${dataDir.path}/appdata.json');
       final saved = jsonDecode(settingsFile.readAsStringSync())['settings'];
       expect(saved['dismissedHoliday'], 'newYear-2027');
       await tester.pumpWidget(const SizedBox.shrink());
+      appdata.settings['dismissedHoliday'] = '';
+      await tester.runAsync(appdata.doInit);
+      expect(appdata.settings['dismissedHoliday'], 'newYear-2027');
       now = DateTime(2027, 1, 1);
       await home(tester);
       expect(entry, findsNothing);

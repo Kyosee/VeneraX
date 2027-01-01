@@ -155,6 +155,8 @@ class Appdata with Init, ChangeNotifier {
     // Launcher icon is a per-device choice: the alias enabled on this device's
     // system must not propagate to (or be overwritten by) another device.
     "appLauncherIcon",
+    // Dismissing one holiday applies only here. The main switch can sync.
+    "dismissedHoliday",
     // Per-source offering provenance is device-local: libraryIds and
     // updateLibraryId are rebuilt from the library list on every update check,
     // and syncing the map whole-blob would let one device's copy overwrite

@@ -70,6 +70,34 @@ void main() {
     root.deleteSync(recursive: true);
   });
 
+  test('only full backups include device-local holiday dismissals', () async {
+    appdata.settings['holidayEffects'] = false;
+    appdata.settings['dismissedHoliday'] = 'newYear-2027';
+    addTearDown(() async {
+      appdata.settings['holidayEffects'] = true;
+      appdata.settings['dismissedHoliday'] = '';
+      await appdata.saveData(false);
+    });
+
+    Map settingsIn(File backup) {
+      final archive = ZipDecoder().decodeBytes(backup.readAsBytesSync());
+      final bytes = archive.findFile('appdata.json')!.content;
+      return jsonDecode(utf8.decode(bytes))['settings'] as Map;
+    }
+
+    final sync = settingsIn(await exportAppData());
+    expect(sync, isNot(contains('dismissedHoliday')));
+    expect(sync['holidayEffects'], isFalse);
+    final backup = await exportAppData(sync: false);
+    expect(settingsIn(backup)['dismissedHoliday'], 'newYear-2027');
+
+    appdata.settings['holidayEffects'] = true;
+    appdata.settings['dismissedHoliday'] = 'christmas-2026';
+    await importAppData(backup, userRestore: true, restoreDeviceSettings: true);
+    expect(appdata.settings['holidayEffects'], isFalse);
+    expect(appdata.settings['dismissedHoliday'], 'christmas-2026');
+  });
+
   test('manual backups restore comic and collection covers even on a skipping device', () async {
     const ref = 'collection://picked.png';
     const remote = 'collection://other.jpg';
