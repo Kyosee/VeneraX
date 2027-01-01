@@ -143,6 +143,7 @@ jobs:
           test/follow_updates_lifecycle_test.dart
           test/follow_updates_visibility_test.dart
           test/follow_updates_worker_cancellation_test.dart
+          test/js_pool_test.dart
           test/translation_sources_test.dart
           test/translation_line_layout_test.dart
           test/translation_layout_matrix_test.dart
