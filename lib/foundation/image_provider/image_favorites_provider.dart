@@ -9,6 +9,7 @@ import 'package:venera/foundation/local.dart';
 import 'package:venera/network/images.dart';
 import 'package:venera/utils/io.dart';
 import '../history.dart';
+import 'avif_fallback.dart';
 import 'base_image_provider.dart';
 import 'image_favorites_provider.dart' as image_provider;
 
@@ -156,7 +157,7 @@ class ImageFavoritesProvider
 
   @override
   String get diskCacheKey => ImageDownloader.imageCacheKey(
-    imageFavorite.imageKey,
+    AvifFallbackRegistry.instance.applyFallback(imageFavorite.imageKey),
     sourceKey,
     cid,
     eid,
@@ -169,8 +170,8 @@ class ImageFavoritesProvider
   /// [imageFavorite.imageKey] may be empty or stale — [load] then re-resolves
   /// the real page url — which makes the [CacheManager] delete best-effort.
   @override
-  Future<void> evictCorruptedCache() async {
+  Future<void> evictCorruptedCache([String? pageKey]) async {
     await ImageFavoritesProvider.deleteFromCache(imageFavorite);
-    await super.evictCorruptedCache();
+    await super.evictCorruptedCache(pageKey);
   }
 }

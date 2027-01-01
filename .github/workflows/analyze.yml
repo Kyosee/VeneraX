@@ -58,9 +58,11 @@ jobs:
           cmake --build "$native_dir/zip" --target zip_flutter --parallel
           cmake -S "$(plugin_path flutter_qjs)/test" -B "$native_dir/qjs"
           cmake --build "$native_dir/qjs" --target ffiquickjs --parallel
+          cmake -S "$(plugin_path lodepng_flutter)/src" -B "$native_dir/png"
+          cmake --build "$native_dir/png" --target lodepng_flutter --parallel
           # The headless target exposes the same FFI symbols under its test name.
           ln -s libffiquickjs.so "$native_dir/qjs/libflutter_qjs_plugin.so"
-          echo "LD_LIBRARY_PATH=$native_dir/zip:$native_dir/qjs${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=$native_dir/zip:$native_dir/qjs:$native_dir/png${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
       - name: Check maintained packages and reader integration
         run: >-
           flutter test --no-pub
@@ -92,6 +94,8 @@ jobs:
           test/download_missing_pages_test.dart
           test/collection_download_test.dart
           test/image_downloader_local_thumbnail_test.dart
+          test/image_downloader_stream_test.dart
+          test/image_script_test.dart
           test/thumbnail_cache_retention_test.dart
           test/pdf_export_failure_test.dart
           test/webdav_migration_layout_test.dart

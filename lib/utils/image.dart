@@ -2,6 +2,7 @@ import 'dart:ffi';
 import 'dart:isolate';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart';
 import 'package:flutter_qjs/flutter_qjs.dart';
 import 'package:venera/foundation/image_provider/comic_image_codec.dart';
@@ -25,22 +26,22 @@ class Image {
   Image.empty(this.width, this.height) : _data = Uint32List(width * height);
 
   static Future<Image> decodeImage(Uint8List data) async {
-    var codec = await decodeComicImage(data);
-    var frame = await codec.getNextFrame();
-    codec.dispose();
-    var info = await frame.image.toByteData(
-      format: ui.ImageByteFormat.rawStraightRgba,
-    );
-    if (info == null) {
-      throw Exception('Failed to decode image');
+    final codec = await decodeComicImage(data);
+    final ui.Image frame;
+    try {
+      frame = (await codec.getNextFrame()).image;
+    } finally {
+      codec.dispose();
     }
-    var image = Image(
-      info.buffer.asUint32List(),
-      frame.image.width,
-      frame.image.height,
-    );
-    frame.image.dispose();
-    return image;
+    try {
+      final info = await frame.toByteData(
+        format: ui.ImageByteFormat.rawStraightRgba,
+      );
+      if (info == null) throw Exception('Failed to decode image');
+      return Image(info.buffer.asUint32List(), frame.width, frame.height);
+    } finally {
+      frame.dispose();
+    }
   }
 
   Color getPixelAtIndex(int index) {
@@ -224,28 +225,19 @@ class Color {
   int get a => (value >> 24) & 0xFF;
 }
 
-class JsEngine {
-  static final JsEngine _instance = JsEngine._();
-
-  factory JsEngine() => _instance;
-
-  JsEngine._() {
-    _engine = FlutterQjs();
-    _engine!.dispatch();
-    var setGlobalFunc = _engine!.evaluate(
-      "(key, value) => { this[key] = value; }",
-    );
-    (setGlobalFunc as JSInvokable)(["sendMessage", _messageReceiver]);
-    setGlobalFunc.free();
+class _ImageBridge {
+  void install(FlutterQjs engine) {
+    final setGlobalFunc =
+        engine.evaluate("(key, value) => { this[key] = value; }")
+            as JSInvokable;
+    try {
+      setGlobalFunc(["sendMessage", _messageReceiver]);
+    } finally {
+      setGlobalFunc.free();
+    }
   }
 
-  FlutterQjs? _engine;
-
-  dynamic runCode(String js, [String? name]) {
-    return _engine!.evaluate(js, name: name);
-  }
-
-  var images = <int, Image>{};
+  final images = <int, Image>{};
 
   int _key = 0;
 
@@ -323,6 +315,43 @@ class JsEngine {
   }
 }
 
+/// Owns one worker runtime until the processed pixels have been copied out.
+@visibleForTesting
+Future<Uint8List> runImageScript(
+  FlutterQjs engine,
+  Image image,
+  String initJs,
+  String script,
+) async {
+  final dispatch = engine.dispatch();
+  try {
+    final bridge = _ImageBridge()..install(engine);
+    // A final assignment can evaluate to a function. Keep those references
+    // inside QuickJS instead of returning an unused JSInvokable to Dart.
+    engine.evaluate('$initJs\n;void 0;', name: '<init>');
+    engine.evaluate('$script\n;void 0;');
+    final key = bridge.setImage(image);
+    final result = engine.evaluate('''
+      (() => {
+        const key = modifyImage(new Image($key)).key;
+        return Number.isInteger(key) ? key : null;
+      })()
+    ''');
+    final output = bridge.images[result];
+    if (output == null) {
+      throw const FormatException('modifyImage must return an image');
+    }
+    return Uint8List.fromList(output.encodePng());
+  } finally {
+    try {
+      engine.port.close();
+      await dispatch;
+    } finally {
+      engine.close();
+    }
+  }
+}
+
 var _tasksCount = 0;
 
 Future<Uint8List> modifyImageWithScript(Uint8List data, String script) async {
@@ -333,23 +362,9 @@ Future<Uint8List> modifyImageWithScript(Uint8List data, String script) async {
   try {
     var image = await Image.decodeImage(data);
     var initJs = await rootBundle.loadString('assets/init.js');
-    return await Isolate.run(() {
-      var jsEngine = JsEngine();
-      jsEngine.runCode(initJs, '<init>');
-      jsEngine.runCode(script);
-      var key = jsEngine.setImage(image);
-      var res = jsEngine.runCode('''
-        let func = () => {
-          let image = new Image($key);
-          let result = modifyImage(image);
-          return result.key;
-        }
-        func();
-      ''');
-      var newImage = jsEngine.images[res];
-      var data = newImage!.encodePng();
-      return Uint8List.fromList(data);
-    });
+    return await Isolate.run(
+      () => runImageScript(FlutterQjs(), image, initJs, script),
+    );
   } finally {
     _tasksCount--;
   }

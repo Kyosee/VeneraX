@@ -110,7 +110,7 @@ void main() {
         return Res(List<String>.of(images));
       },
       (image, cid, eid) async {
-        // Cache hits still run this hook; fail before any HTTP fallback.
+        // Fail any cache miss before it can make an HTTP request.
         throw const HttpException('Network is disabled in this test');
       },
       null,

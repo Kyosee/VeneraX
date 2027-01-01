@@ -67,9 +67,16 @@ abstract class BaseImageProvider<T extends BaseImageProvider<T>>
       };
 
       Uint8List? data;
+      String? pageKey;
 
       while (data == null && !stop) {
         try {
+          // A concurrent frame failure can redirect later requests. A delayed
+          // error must only evict the encoding selected for this attempt.
+          final url = fallbackUrl;
+          pageKey = url != null && AvifFallbackRegistry.canFallBack(url)
+              ? diskCacheKey
+              : null;
           data = await load(chunkEvents, () {
             if (stop) {
               throw const _ImageLoadingStopException();
@@ -116,7 +123,7 @@ abstract class BaseImageProvider<T extends BaseImageProvider<T>>
       if (data!.isEmpty) {
         // Zero bytes are as unusable as undecodable ones and equally sticky:
         // a truncated write stays cached and every later load replays it.
-        await evictCorruptedCache();
+        await evictCorruptedCache(pageKey);
         throw Exception("Empty image data: ${this.key}");
       }
 
@@ -127,12 +134,12 @@ abstract class BaseImageProvider<T extends BaseImageProvider<T>>
           getTargetSize: enableResize ? _getTargetSize : null,
         );
         // The framework can still encounter a bad frame after the codec opens.
-        return _GuardedCodec(codec, _onFrameDecodeFailed);
+        return _GuardedCodec(codec, (e) => _onFrameDecodeFailed(e, pageKey));
       } catch (e) {
         if (isAvifImage(data)) {
-          await _onFrameDecodeFailed(e);
+          await _onFrameDecodeFailed(e, pageKey);
         } else {
-          await evictCorruptedCache();
+          await evictCorruptedCache(pageKey);
         }
         if (data.length < 2 * 1024) {
           // data is too short, it's likely that the data is text, not image
@@ -165,7 +172,7 @@ abstract class BaseImageProvider<T extends BaseImageProvider<T>>
   /// reported it. What this does is stop the failure repeating: the cached bytes
   /// go away, and a URL with a known alternative encoding is recorded so the
   /// next load asks for that instead.
-  Future<void> _onFrameDecodeFailed(Object error) async {
+  Future<void> _onFrameDecodeFailed(Object error, String? pageKey) async {
     Log.error("Image Loading", "Frame decode failed for $key: $error");
     // A local file has no server-side alternative to ask for, and rewriting its
     // path would only point at a file that does not exist.
@@ -174,7 +181,7 @@ abstract class BaseImageProvider<T extends BaseImageProvider<T>>
       AvifFallbackRegistry.instance.markFailed(url);
     }
     try {
-      await evictCorruptedCache();
+      await evictCorruptedCache(pageKey);
     } catch (e) {
       // Eviction is best-effort: a provider may key a sidecar copy off fields
       // this load never resolved. Losing it must not swallow the decode error.
@@ -210,7 +217,8 @@ abstract class BaseImageProvider<T extends BaseImageProvider<T>>
   ///
   /// A provider with its own sidecar cache must override this: that copy is
   /// read before [CacheManager] and would keep serving the bad bytes.
-  Future<void> evictCorruptedCache() => CacheManager().delete(diskCacheKey);
+  Future<void> evictCorruptedCache([String? pageKey]) =>
+      CacheManager().delete(pageKey ?? diskCacheKey);
 
   @override
   bool operator ==(Object other) {

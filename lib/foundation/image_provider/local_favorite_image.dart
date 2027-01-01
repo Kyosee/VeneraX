@@ -74,8 +74,8 @@ class LocalFavoriteImageProvider
 
   /// The sidecar copy is read before [CacheManager], so it has to go too.
   @override
-  Future<void> evictCorruptedCache() async {
+  Future<void> evictCorruptedCache([String? pageKey]) async {
     LocalFavoriteImageProvider.delete(id, intKey);
-    await super.evictCorruptedCache();
+    await super.evictCorruptedCache(pageKey);
   }
 }

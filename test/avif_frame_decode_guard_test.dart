@@ -34,7 +34,7 @@ class _Provider extends BaseImageProvider<_Provider> {
   String? get fallbackUrl => url;
 
   @override
-  Future<void> evictCorruptedCache() async => evicted = true;
+  Future<void> evictCorruptedCache([String? pageKey]) async => evicted = true;
 
   static bool evicted = false;
 }
