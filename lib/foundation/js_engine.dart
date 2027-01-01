@@ -116,6 +116,9 @@ class JsEngine with _JSEngineApi, JsUiApi, Init {
       }
       _engine!.evaluate(utf8.decode(jsInit), name: "<init>");
     } catch (e, s) {
+      // Pool workers supply their own bootstrap. Their caller needs to know
+      // whether it completed before publishing the worker's send port.
+      if (_jsInitCache != null) rethrow;
       Log.error('JS Engine', 'JS Engine Init Error:\n$e\n$s');
     }
   }
